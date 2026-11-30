@@ -4,7 +4,7 @@ import { basename } from "node:path";
 import { userMessage } from "../../core/messages.ts";
 import { MAX_TASK_TITLE, taskTitle } from "../../core/plans/plan.ts";
 import { Key, Markdown, matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
-import { wrap, W, safeText, fitTo } from "../theme/paint.ts";
+import { wrap, W, safeText, fitTo, spread } from "../theme/paint.ts";
 import { Sheet, chips, choiceCards, filterText, diff, listRow } from "./sheet.ts";
 import { matchesText, matching, itemRow } from "./library.ts";
 import { modalBox, viewportKey } from "./modal-frame.ts";
@@ -12,13 +12,12 @@ import { dropdownCard } from "./dropdown.ts";
 import { dialogHint, dialogRow } from "./dialog.ts";
 import { questionPane, chooseQuestion } from "./question-pane.ts";
 import { isListModal, type Ctx, type Modal, type Nav, type State } from "../shell/state.ts";
-import { optionsCard, ruleLabel } from "../pages/settings/options.ts";
+import { settingsCard, ruleLabel } from "../pages/settings/settings.ts";
 import { chooseSetup, setupCard } from "../pages/work/setup.ts";
 import { fieldKey, inputField } from "./text-input.ts";
 import { formColumn, formRow } from "./form.ts";
 import { reviewCard } from "./review/navigator.ts";
 import { briefCard } from "../pages/plans/brief.ts";
-import { globalKeys, modalKeys, type KeyRow } from "../shell/keys.ts";
 
 type Choice = Extract<Modal, { kind: "choice" }>;
 const readers = new WeakMap<Choice, { theme: Ctx["t"]; text: string; body: Markdown }>();
@@ -45,12 +44,14 @@ function readingCard(c: Ctx, m: Choice, width: number, maxH: number): Sheet {
 const matchingRules = (m: Extract<Modal, { kind: "rules" }>) => m.items.filter((rule) => matchesText(ruleLabel(rule), m.filter.query));
 const matchingProjects = (m: Extract<Modal, { kind: "projects" }>) => m.items.filter((project) => matchesText(`${basename(project.root)} ${project.root}`, m.filter.query));
 const projectChoices = (m: Extract<Modal, { kind: "projects" }>) => [...(m.tab === "choose" && !m.filter.query ? [{ id: "all", root: "All projects" }] : []), ...matchingProjects(m)];
-export const modalOptions = (m: Modal): string[] => m.kind === "review" ? m.visible().map((index) => m.files[index].path) : m.kind === "options" ? m.controls.map((control) => control.id) : m.kind === "work-setup" ? m.controls.map((control) => control.label) : m.kind === "choice" ? [...m.choices?.map((choice) => choice.label) ?? [], ...m.options.map(([label]) => label)] : m.kind === "keys" || m.kind === "plan-brief" ? ["Close"] : m.kind === "form" ? [m.purpose === "task" ? "Add draft" : "Create plan", "Cancel"]
-	: m.kind === "list" ? matching(m.items, m.filter.query).map((item) => item.title) : m.kind === "rules" ? matchingRules(m).map(ruleLabel) : m.kind === "projects" ? projectChoices(m).map((project) => project.root)
+const listLabels = (m: Extract<Modal, { kind: "list" | "rules" | "projects" }>) => m.kind === "list" ? matching(m.items, m.filter.query).map(item => item.title)
+	: m.kind === "rules" ? matchingRules(m).map(ruleLabel) : projectChoices(m).map(project => project.root);
+export const modalOptions = (m: Modal): string[] => m.kind === "review" ? m.visible().map((index) => m.files[index].path) : m.kind === "settings" ? m.controls.map((control) => control.id) : m.kind === "work-setup" ? m.controls.map((control) => control.label) : m.kind === "choice" ? [...m.choices?.map((choice) => choice.label) ?? [], ...m.options.map(([label]) => label)] : m.kind === "plan-brief" ? ["Close"] : m.kind === "form" ? [m.purpose === "task" ? "Add draft" : "Create plan", "Cancel"]
+	: isListModal(m) ? [...listLabels(m), "Close"]
 	: m.kind === "grade" ? [...m.options.map((option) => option.text), ...(m.selected ? ["Submit answer"] : [])] : [];
 function listCard(c: Ctx, m: Extract<Modal, { kind: "list" | "rules" | "projects" }>, width: number): Sheet {
-	const { p, s } = c, sheet = new Sheet(), count = modalOptions(m).length;
-	s.modalSel = Math.max(0, Math.min(s.modalSel, count - 1));
+	const { p, s } = c, sheet = new Sheet(), count = listLabels(m).length;
+	s.modalSel = Math.max(0, Math.min(s.modalSel, count));
 	const items = m.kind === "list" ? matching(m.items, m.filter.query) : [], mixed = items.some((item) => item.kind !== items[0]?.kind);
 	const lines = m.kind === "list" ? items.map((item, i) => itemRow(c, item, width - 3, 1, { focused: i === s.modalSel, index: i, showKind: mixed }))
 		: m.kind === "rules" ? matchingRules(m).map((rule, i) => ` ${i === s.modalSel ? `${p.fg("controlFocus", "▌")}${p.fg("text", safeText(ruleLabel(rule)))}` : ` ${p.fg("muted", safeText(ruleLabel(rule)))}`}`)
@@ -62,25 +63,18 @@ function listCard(c: Ctx, m: Extract<Modal, { kind: "list" | "rules" | "projects
 		sheet.sticky = [...tabs.lines, ""]; sheet.stickyRects = tabs.rects;
 	} else if (m.kind !== "rules") sheet.sticky = [""];
 	sheet.add(lines.length ? lines : [" Nothing matches."]); for (let i = 0; i < count; i++) sheet.place(`opt:${i}`, i, 1, width - 4, 1);
-	sheet.fixed = new Sheet(); sheet.fixed.add([` ${p.fg("dim", count ? `${count} items` : "Nothing matches.")}`]);
+	sheet.fixed = dialogRow(c, ["Close"], s.modalSel, width - 2, [], count);
+	sheet.fixed.lines[0] = spread(sheet.fixed.lines[0], p.fg("dim", `${count} ${count === 1 ? "item" : "items"}`), width - 3);
 	const framed = modalBox(p, sheet, width, { title: m.kind === "rules" ? title : truncateToWidth(title, Math.max(0, width - W(right) - 6), "…"), right });
 	if (m.kind !== "rules") framed.stickyRects.push({ id: "list-filter", x: width - W(right) - 2, y: 0, w: W(right), h: 1, region: "modal", mouseOnly: true });
 	return framed;
 }
 export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet {
 	const { p, s } = c, m = s.modal!, sheet = new Sheet(), tw = Math.max(1, width - 4);
-	if (m.help || m.kind === "keys") {
-		const everywhere = globalKeys(c), here = (m.kind === "keys" ? m.here : modalKeys(m)).filter(([key]) => !everywhere.some(([global]) => global === key || global.startsWith(`${key} / `)));
-		const column = Math.min(Math.floor(tw / 2), Math.max(12, ...[...here, ...everywhere].map(([key]) => W(key))) + 2);
-		const row = ([key, value]: KeyRow) => wrap(p.fg("muted", value), Math.max(1, tw - column)).map((line, i) => ` ${i ? " ".repeat(column) : fitTo(p.bold(p.fg("key", key)), column)}${line}`);
-		sheet.add([" Here", ...here.flatMap(row), "", " Everywhere", ...everywhere.flatMap(row)]);
-		sheet.fixed = dialogRow(c, ["Close"], 0, width - 2);
-		return modalBox(p, sheet, width, { title: ` ${p.bold(p.fg("pageHeading", "Keys"))} ` });
-	}
 	if (m.kind === "choice" && m.anchor) return dropdownCard(c, m, width);
-	if (m.kind === "review") return reviewCard(c, m, width, maxH);
+	if (m.kind === "review") return reviewCard(c, m, width, maxH, nav.close);
 	if (m.kind === "plan-brief") return briefCard(c, m, width);
-	if (m.kind === "options") return optionsCard(c, nav, width);
+	if (m.kind === "settings") return settingsCard(c, nav, width);
 	if (m.kind === "work-setup") return setupCard(c, width, nav);
 	if (isListModal(m)) return listCard(c, m, width);
 	if (m.kind === "choice" && m.reading) return readingCard(c, m, width, maxH);
@@ -99,7 +93,7 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 	} else if (m.kind === "grade") {
 		sheet.add(["", ...wrap(safeText(m.question), tw).map((line) => ` ${p.fg("text", line)}`), "", " Choose an answer, then Submit. One attempt.", ""]);
 		choiceCards({ ...c, w: tw + 1 }, sheet, m.options.map((option, i) => ({ id: `opt:${i}`, label: option.text, selected: option.id === m.selected, focused: s.modalSel === i })), 1);
-		if (m.selected) sheet.fixed = dialogRow(c, ["Submit answer"], s.modalSel, width - 2, [], m.options.length);
+		sheet.fixed = dialogRow(c, ["Submit answer"], s.modalSel, width - 2, m.selected ? [] : ["Submit answer"], m.options.length);
 	} else {
 		sheet.add(["", ...safeText(m.text).split("\n").flatMap((line) => wrap(p.fg("muted", line), tw).map((text) => ` ${text}`)), ...(m.diff ? ["", ...diff(c, safeText(m.diff), tw).map((line) => ` ${line}`)] : []), ""]);
 		if (m.choices?.length) {
@@ -107,20 +101,23 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 			sheet.add([""]);
 			sheet.fixed = dialogRow(c, m.options.map(([label]) => label), s.modalSel, width - 2, m.disabled, m.choices.length);
 		} else {
-			const actions = dialogRow(c, modalOptions(m), s.modalSel, width - 2, m.disabled);
-			// Long pick lists must scroll; a normal confirmation stays pinned below its disclosure.
-			if (actions.lines.length > Math.max(2, maxH - 5)) { sheet.take(actions, 0, sheet.lines.length, width - 2); sheet.add(actions.lines); } else sheet.fixed = actions;
+			const labels = modalOptions(m), actions = dialogRow(c, labels, s.modalSel, width - 2, m.disabled);
+			if (actions.lines.length > Math.max(1, maxH - 5) && labels.at(-1) === "Cancel") {
+				// Many choices can scroll, but their dismissal stays in the footer. Keep the original option indices.
+				const picks = dialogRow(c, labels.slice(0, -1), s.modalSel, width - 2, m.disabled);
+				sheet.take(picks, 0, sheet.lines.length, width - 2); sheet.add(picks.lines);
+				sheet.fixed = dialogRow(c, ["Cancel"], s.modalSel, width - 2, m.disabled, labels.length - 1);
+			} else sheet.fixed = actions;
 		}
 	}
 	return modalBox(p, sheet, width, { title, right: dialogHint(c) });
 }
 export function choose(s: State, nav: Nav, i: number) {
 	const m = s.modal; if (!m) return;
-	if (m.help) { m.help = false; return; }
 	if (m.kind === "ask") return chooseQuestion(s, nav, m, i);
 	if (m.kind === "review") return m.open();
 	if (m.kind === "work-setup") return chooseSetup(s, i);
-	if (m.kind === "options") { const control = m.controls[i]; if (control) { s.sel.options = control.id; s.modalSel = i; return control.act?.(); } return; }
+	if (m.kind === "settings") { const control = m.controls[i]; if (control) { s.sel.settings = control.id; s.modalSel = i; return control.act?.(); } return; }
 	if (m.kind === "choice") {
 		const choice = m.choices?.[i];
 		if (choice) { choice.selected = !choice.selected; choice.set(choice.selected); return; }
@@ -131,7 +128,7 @@ export function choose(s: State, nav: Nav, i: number) {
 		const option = m.options[i]; if (option) { m.selected = option.id; s.modalSel = m.options.length; return; }
 		if (i === m.options.length && m.selected) { nav.close(); return m.submit(m.selected); } return;
 	}
-	if (m.kind === "keys" || m.kind === "plan-brief") return nav.close();
+	if (m.kind === "plan-brief" || isListModal(m) && i === listLabels(m).length) return nav.close();
 	if (m.kind === "list") { const item = matching(m.items, m.filter.query)[i]; if (item) { nav.close(); return nav.pick(item, m.from); } return; }
 	if (m.kind === "rules") { const rule = matchingRules(m)[i]; if (rule) { nav.close(); return m.done(rule); } return; }
 	if (m.kind === "projects") { const project = projectChoices(m)[i]; if (project) { nav.close(); return m.tab === "manage" ? m.manage(project as import("../../core/storage/global/catalog.ts").GlobalProject) : m.done(project.id); } return; }

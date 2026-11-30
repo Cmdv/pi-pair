@@ -64,7 +64,7 @@ export function briefCard(c: Ctx, m: BriefReader, width: number): Sheet {
 		sheet.stickyRects.push({ id: `brief-tab:${i}`, x, y: 0, w: label.length, h: 1, region: "modal", act: () => briefTab(c, m, i as 0 | 1) }); x += label.length + 3;
 	}
 	if (task && plan && planReview(c, plan, task).writing && !m.tab) sheet.sticky.push(...wrap(p.fg("muted", "The model is still writing this brief; it may change."), Math.max(1, width - 4)).map((line) => ` ${line}`), "");
-	sheet.fixed = dialogRow(c, ["Close"], 0, width - 2); sheet.fixed.add([""]); // The viewport fills this row with exact scroll progress.
+	sheet.fixed = dialogRow(c, ["Close"], 0, width - 2);
 	return modalBox(p, sheet, width, { title: ` ${p.bold(p.fg("pageHeading", safeText(`Task ${m.taskId} · ${task?.name ?? "Brief"}`)))} ` });
 }
 function briefTab(c: Ctx, m: BriefReader, tab: 0 | 1) {

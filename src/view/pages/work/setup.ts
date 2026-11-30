@@ -45,7 +45,8 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 		for (const rect of row.rects) rect.row = `actions:${start}`;
 		target.take(row, 0, target.lines.length, tw); target.add(row.lines);
 	};
-	const actions = (...buttons: Button[]) => actionRow(body, ...buttons);
+	body.fixed = new Sheet();
+	const actions = (...buttons: Button[]) => actionRow(body.fixed!, ...buttons);
 	const take = (section: Sheet) => {
 		const base = m.controls.length;
 		for (const [i, rect] of section.rects.entries()) { m.controls.push({ label: rect.id, act: () => rect.act?.() }); rect.id = `opt:${base + i}`; }
@@ -98,7 +99,7 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 			dropdownSetting({ ...c, w: tw, controlFocus: focused, openDropdown: open }, localNav, plans, "Plan", "plan", m.plans.length ? m.plans.map((plan) => plan.title) : ["No accepted Plan"], Math.max(0, m.plans.findIndex((plan) => plan.id === m.plan?.id)), (i) => { m.plan = m.plans[i]; m.mode = "plan"; m.selectPlan(m.plan); }, undefined, !m.plans.length ? "No Plan has every task accepted yet." : undefined);
 			take(plans);
 		}
-		body.add([""]); actions(["Continue to profile", () => { validate(); setupStep(s, m, "profile"); }], cancel);
+		actions(["Continue to profile", () => { validate(); setupStep(s, m, "profile"); }], cancel);
 	} else if (m.step === "goal") {
 		input("Goal", m.intent, undefined, true);
 		actions(["Continue to start", continueStart], ["Back to profile", () => setupStep(s, m, "profile")], cancel);
@@ -110,7 +111,7 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 		lines(m.name.getExpandedText().trim(), "text");
 		if (m.plan) lines(`Plan: ${m.plan.title}`);
 		if (m.intent.getExpandedText().trim()) lines(m.intent.getExpandedText().trim());
-		body.add([""]); actions(["Start work", commit], [m.mode === "none" ? "Back to goal" : "Back to profile", beforeStart], cancel);
+		actions(["Start work", commit], [m.mode === "none" ? "Back to goal" : "Back to profile", beforeStart], cancel);
 	} else {
 		const sections = profileSections({ ...c, w: tw, controlFocus: focused, openDropdown: open }, m.profile, (change) => { m.profile = { ...m.profile, ...change }; }, localNav);
 		take(sections.pairing); take(sections.tests);
@@ -118,22 +119,22 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 			lines("Learning goals", "text");
 			for (const [i, goal] of m.goals.entries()) {
 				input(`Goal ${i + 1}`, goal.input, () => { goal.origin = "explicit"; });
-				actions([`Remove goal ${i + 1}`, () => { m.goals.splice(i, 1); }]);
+				actionRow(body, [`Remove goal ${i + 1}`, () => { m.goals.splice(i, 1); }]);
 			}
-			if (m.goals.length < MAX_SETUP_GOALS) actions(["Add goal", () => { m.goals.push(goalDraft({ id: randomUUID(), text: "", origin: "explicit", status: "active", evidenceIds: [] }, m.newInput())); }]);
+			if (m.goals.length < MAX_SETUP_GOALS) actionRow(body, ["Add goal", () => { m.goals.push(goalDraft({ id: randomUUID(), text: "", origin: "explicit", status: "active", evidenceIds: [] }, m.newInput())); }]);
 		}
 		// Keep the contextual explanation and actions visible even while the profile rows scroll.
-		body.fixed = new Sheet();
+		body.aboveFooter = new Sheet();
 		const description = profileExplanation(m.profile, focused, open === focused ? c.dropdownPreview : undefined);
-		body.fixed.add([` ${p.fg("dim", fitTo(description, Math.max(0, tw - 1)))}`]);
-		actionRow(body.fixed, [m.editing ? "Save Work options" : m.mode === "none" ? "Continue to goal" : "Continue to start", () => {
+		body.aboveFooter.add([` ${p.fg("dim", fitTo(description, Math.max(0, tw - 1)))}`]);
+		actions([m.editing ? "Save Work settings" : m.mode === "none" ? "Continue to goal" : "Continue to start", () => {
 			validate(); if (m.editing) return commit();
 			if (m.mode === "none") return setupStep(s, m, "goal");
 			continueStart();
 		}], [m.editing ? "Back to name and goal" : "Back to name and Plan", () => setupStep(s, m, "details")], cancel);
 	}
-	if (m.focusAction) { m.focusAction = false; s.modalSel = Math.max(0, m.controls.findIndex((control) => /^(Continue|Start work|Save Work options|Keep memory off)/.test(control.label))); return setupCard(c, width, nav); }
-	const title = m.editing ? "Work options" : `New work${m.step === "details" ? "" : ` · ${m.step === "profile" ? "Profile" : m.step === "goal" ? "Goal" : m.step === "memory" ? "Learning memory" : "Start"}`}`;
+	if (m.focusAction) { m.focusAction = false; s.modalSel = Math.max(0, m.controls.findIndex((control) => /^(Continue|Start work|Save Work settings|Keep memory off)/.test(control.label))); return setupCard(c, width, nav); }
+	const title = m.editing ? "Work settings" : `New work${m.step === "details" ? "" : ` · ${m.step === "profile" ? "Profile" : m.step === "goal" ? "Goal" : m.step === "memory" ? "Learning memory" : "Start"}`}`;
 	const sheet = modalBox(p, body, width, { title: ` ${p.bold(p.fg("pageHeading", title))} `, right: dialogHint(c) });
 	m.rects = [...sheet.rects, ...(sheet.fixed?.rects ?? []).map((rect) => ({ ...rect, y: rect.y + sheet.lines.length }))];
 	s.modalSel = Math.max(0, Math.min(s.modalSel, m.controls.length - 1)); return sheet;

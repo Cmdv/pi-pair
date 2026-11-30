@@ -11,7 +11,7 @@ type Harness = Awaited<ReturnType<typeof harness>>;
 function footer(h: Harness) {
 	const rows = h.draw().map(stripTerminalSequences);
 	assert.match(rows.at(-1) ?? "", /Manage Plan/); assert.equal(rows.at(-2)?.trim(), "", "the page bar has its own blank row");
-	assert.doesNotMatch(stripTerminalSequences(h.draw().at(-1) ?? ""), /\bBack\b|Options/, "Back and Options are keys, not page actions");
+	assert.doesNotMatch(stripTerminalSequences(h.draw().at(-1) ?? ""), /\bBack\b|Settings/, "Back and Settings are not page-bar actions");
 	assert.doesNotMatch(stripTerminalSequences(h.draw().at(-1) ?? ""), /\bAsk\b|Next task/, "no duplicate composer or cyclic navigation");
 }
 async function oneTaskPlan(h: Harness) {

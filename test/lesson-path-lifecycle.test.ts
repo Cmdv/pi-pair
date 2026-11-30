@@ -18,7 +18,7 @@ for (const driver of ["user", "model"] as const) test(`Guided walkthrough under 
 	assert.ok(h.result("write")?.isError); assert.equal(h.read("a.txt"), "before\n");
 	await h.say("Now I want optional reading practice: a binding is separate from its value", plan(h.cwd, e.id, e.task, "read"), teach, []);
 	assert.equal(h.result("plan")?.isError, false); assert.equal(e.path()!.position, 0);
-	h.key("s"); h.state.script = [teach, []]; h.key("n"); h.key("n"); await until(() => e.path()?.position === 1 && !h.session.isStreaming); await h.turn();
+	h.key("o"); h.state.script = [teach, []]; h.key("n"); h.key("n"); await until(() => e.path()?.position === 1 && !h.session.isStreaming); await h.turn();
 	assert.deepEqual(e.work().cards, {}); assert.ok(!Object.values(e.record().evidence).some((x) => x.kind === "code" || x.kind === "question")); assert.deepEqual(h.errors, []);
 });
 for (const driver of ["user", "model"] as const) test(`checked ${driver} begins explicitly, captures an ungraded probe and saves a code-free path`, async (t) => {

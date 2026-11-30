@@ -11,7 +11,7 @@ are not live editor/OS or real-model acceptance; see the [evidence ledger](accep
 
 ## Storage and controls
 
-Open **Options → Learning memory → Manage memory**. The displayed database is
+Open **Settings → Learning memory → Manage memory**. The displayed database is
 `<Pi agent directory>/pi-pair/workspace.sqlite`, normally
 `~/.pi/agent/pi-pair/workspace.sqlite`. `PI_CODING_AGENT_DIR` changes the agent
 base for both workspace and memory storage. There is no separate memory location.

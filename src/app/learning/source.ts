@@ -3,7 +3,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import { changedSince } from "../../core/files/changed.ts";
 import { sha256 } from "../../core/files/hash.ts";
 import { projectFiles } from "../../core/files/project-files.ts";
-import { codeGuidance, guidanceVersion } from "../../core/learning/code.ts";
+import { codeGuidance } from "../../core/learning/code.ts";
 import { assessedBaseline } from "../../core/learning/saved-changes.ts";
 import { journeyFor, type Journey } from "../../core/learning/lesson.ts";
 import { checkFeedback, warning, type Snapshot } from "../../core/learning/precheck.ts";

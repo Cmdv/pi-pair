@@ -1,4 +1,4 @@
-import { CustomEditor, type ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import { CustomEditor, type ExtensionUIContext, type KeybindingsManager } from "@earendil-works/pi-coding-agent";
 import { compositeTuiLine, foregroundAnsi, rgbColor, stripTerminalSequences, truncateToWidth, visibleWidth, type EditorComponent } from "@earendil-works/pi-tui";
 import { fitTo, painter, safeText, type Tone } from "../../view/theme/paint.ts";
 import { allowPromptCollapse } from "./layout.ts";
@@ -16,9 +16,10 @@ type NativeEditor = EditorComponent & {
 export function pairPrompt(ui: ExtensionUIContext, inactive: () => boolean, visible: () => boolean, describe: () => PromptDock) {
 	const previous = ui.getEditorComponent();
 	let current: (EditorComponent & { isShowingAutocomplete?: () => boolean }) | undefined;
+	let keybindings: KeybindingsManager | undefined;
 	let stopAnimation = () => {}, reset = () => {}, height: number | undefined;
 	const factory: Parameters<ExtensionUIContext["setEditorComponent"]>[0] = (tui, theme, keys) => {
-		stopAnimation();
+		stopAnimation(); keybindings = keys;
 		const editor = (previous ? previous(tui, theme, keys) : new CustomEditor(tui, theme, keys, { embedWorkingStatus: true })) as NativeEditor;
 		current = editor;
 		const original = editor.render, render = original.bind(editor);
@@ -105,6 +106,7 @@ export function pairPrompt(ui: ExtensionUIContext, inactive: () => boolean, visi
 	};
 	ui.setEditorComponent(factory);
 	return {
+		keybindings: () => keybindings,
 		isCompleting: () => current?.isShowingAutocomplete?.() ?? false,
 		height: () => height,
 		native: () => reset(),

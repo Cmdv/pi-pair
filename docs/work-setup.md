@@ -1,7 +1,7 @@
-# New work and Options
+# New work and Settings
 
 Work has one draft-only setup flow, reached through **New work** or a Plan's
-**Start work** action. See the [contract](work-and-learning-contract.md) and
+**New work** (`Shift+W`) action. See the [contract](work-and-learning-contract.md) and
 [runtime](work-runtime.md).
 
 ## Name, profile, Goal, then Start work
@@ -12,7 +12,7 @@ Work has one draft-only setup flow, reached through **New work** or a Plan's
    Plan is prefilled with the Plan's name. Later names start empty, and names
    already used by another Work from that Plan are refused, including finished
    Works. The storage transaction rechecks this too.
-2. Choose the profile through the same dropdowns as Options: **Driving**,
+2. Choose the profile through the same dropdowns as Settings: **Driving**,
    **Learning**, **Approach**, **Help**, **Model pauses**, **Test style** and
    **Run tests**. Approach is shown only while Learning is On; its saved choice
    returns if Learning is turned back on. Help and the test and pause settings
@@ -27,8 +27,8 @@ Work has one draft-only setup flow, reached through **New work** or a Plan's
    memory off** in a separate step. Consent is only a draft until starting.
 5. **Start work** saves the Work and starts it. Cancel before saving publishes
    neither Work nor memory changes. The main action is focused and first;
-   Cancel is last. `k` opens keys outside a text field; in a field it types
-   normally. Other typing on a choice goes to Name or Goal rather than vanishing.
+   Cancel is last. Letters in a text field type normally. Typing on a choice
+   goes to Name or Goal when that step has a text field.
 
 Starting uses the current conversation silently if it is free or already owns
 this Work. Only a conflicting owner opens **Which Pi session?**; Resume appears
@@ -47,17 +47,19 @@ If starting fails after saving, the dialog says that the name, Goal and profile
 were saved. **Reopen Work** opens that same record passively; it never makes a
 second Work or retries an uncertain request automatically. Plan revisions,
 current ownership, idle state and memory consent are rechecked before saving.
-Opening existing Work, browsing tasks or changing Options never auto-starts it.
+Opening existing Work, browsing tasks or changing Settings never auto-starts it.
 
-## Options edits the viewed Work
+## Settings for the viewed Work
 
-Use the **Options** action-bar chip or `o`. The title names the Work being
-edited; Work profile and Tests say **This Work**. Browsing another Work and
-editing its Options does not adopt it or switch conversations. Without a Work,
-profile settings are unavailable; permissions and memory remain accessible.
-**Edit intent and goals** uses a cancellable draft for that Work only.
+Use **Settings** in the top header, `/pair:settings`, or `s` while browsing.
+In **Sections**, ↑/↓ selects the editor. → or Enter moves into it; ← returns
+to Sections. Esc dismisses a dropdown without choosing, or closes the main
+dialog. The title names the Work being edited; Work profile and Tests say
+**This Work**. Editing another Work does not adopt it or switch conversations.
+Without a Work, permissions and memory remain accessible. **Edit goals** uses
+a cancellable draft for that Work only.
 
-Every available profile row is a dropdown with the same label in setup and Options;
+Every available profile row is a dropdown with the same label in setup and Settings;
 Approach is hidden when Learning is Off. Walkthrough offers explanation without mandatory quizzes; practice adds checks
 and feedback. Neither changes Driving. Inapplicable preferences remain saved.
 **Tests first (TDD)** fixes the effective run policy to **After each change**

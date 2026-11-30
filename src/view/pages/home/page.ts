@@ -7,7 +7,7 @@ import { dropdownField, dropdownState, focusMark } from "../../components/dropdo
 import { inputField } from "../../components/text-input.ts";
 import { projectChooser, scopedEntries } from "../projects/selector.ts";
 
-/** Home's keys, at the right of the trail row wherever focus is; Keys lists every control. */
+/** Home's keys, at the right of the trail row wherever focus is. */
 export const HOME_HINT = "↑↓ Plans and Works · → a Plan's Works · Enter open · m manage";
 
 export function homePage(c: Ctx, nav: Nav): Sheet {
@@ -34,8 +34,8 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	Object.assign(sheet.rects.at(-1)!, { row: "home:controls", dropdown: true, key: "v", label: "View" });
 	sheet.add([""]); sheet.sticky = sheet.lines; sheet.lines = []; sheet.stickyRects = sheet.rects; sheet.rects = [];
 	sheet.fixed = new Sheet();
-	chips(c, sheet.fixed, ["New plan", "Start work"], (label) => label === "New plan" ? nav.newPlan() : nav.startWork(),
-		{ pageBar: true, lead: "", keys: { "New plan": "n", "Start work": "s" } });
+	chips(c, sheet.fixed, ["New plan", "New work"], (label) => label === "New plan" ? nav.newPlan() : nav.startWork(focused?.item.kind === "plan" ? focused.item : undefined),
+		{ pageBar: true, lead: "", keys: { "New plan": "P", "New work": "W" } });
 	// The sections share what the toolbar, the details (with a blank row either side) and the page bar leave.
 	const listed = homeCount(groups) > 0, details = listed ? 2 : 0;
 	const room = c.h === undefined ? Infinity : c.h - Math.max(0, sheet.fixed.lines.length - 1) - details - sheet.sticky.length;

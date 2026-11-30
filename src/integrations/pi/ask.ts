@@ -5,6 +5,7 @@ import { Key, matchesKey, type Editor, type TUI, type TuiMouseEvent } from "@ear
 
 import { inputField, textEditor } from "../../view/components/text-input.ts";
 import { filledChip } from "../../view/components/chip.ts";
+import { dialogRow } from "../../view/components/dialog.ts";
 import { painter, safeText, wrap } from "../../view/theme/paint.ts";
 import { Sheet } from "../../view/components/sheet.ts";
 import { modalBox, modalViewport, viewportKey, viewportState, scrollViewport } from "../../view/components/modal-frame.ts";
@@ -124,9 +125,10 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 			handleMouse(event: TuiMouseEvent) {
 				if (finished) return { handled: true };
 				if (event.type === "wheel") { scrollViewport(view, event.wheelDelta ?? 0, bar); reveal = false; tui.requestRender(); }
-				else if (!typing && event.type === "click" && event.button === "left") {
-					const hit = rects.find((r) => event.x >= r.x && event.x < r.x + r.w && event.y >= r.y && event.y < r.y + r.h && r.id.startsWith("opt:"));
-					if (hit) { row = Number(hit.id.slice(4)); this.handleInput("\r"); }
+				else if (event.type === "click" && event.button === "left") {
+					const hit = rects.find((r) => event.x >= r.x && event.x < r.x + r.w && event.y >= r.y && event.y < r.y + r.h);
+					if (hit?.act) hit.act();
+					else if (!typing && hit?.id.startsWith("opt:")) { row = Number(hit.id.slice(4)); this.handleInput("\r"); }
 				}
 				return { handled: true };
 			},
@@ -143,15 +145,20 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 					...(question?.context ? [...safeText(question.context).split("\n").map((line) => p.fg("muted", line)), ""] : []),
 					...review].flatMap((line) => wrap(line, inner)).map((line) => ` ${line}`));
 				if (typing) body.add([p.fg("muted", "Your answer"), ...inputField(theme, typing, inner, focused, "", { box: true })].map((line) => ` ${line}`));
-				else for (const [i, text] of rows().entries()) {
-					const own = !!question && i === question.options.length, typed = current?.typed && own ? ` ${current.answer}` : "";
-					const picked = question ? !!current && (current.typed ? own : current.answer === question.options[i]) : undefined;
+				else if (question) for (const [i, text] of rows().entries()) {
+					const own = i === question.options.length, typed = current?.typed && own ? ` ${current.answer}` : "";
+					const picked = !!current && (current.typed ? own : current.answer === question.options[i]);
 					// The rulebook's filled answer chips: ○/●, focus on the amber ▏, a long answer wrapping onto a second row.
 					if (i) body.add([""]);
 					body.add(filledChip(p, { label: `${i + 1}. ${safeText(text + typed)}`, selected: picked, focused: i === row }, inner, 2).map((line) => ` ${line}`), `opt:${i}`);
 				}
 				const hint = typing ? "Enter to answer · Shift+Enter new line · Esc to go back" : `↑↓ row · Enter select · ${tabbed ? "Tab/←→ question · " : ""}Esc cancel`;
-				body.fixed = new Sheet(); body.fixed.add(wrap(p.fg("dim", hint), inner).map((line) => ` ${line}`));
+				body.aboveFooter = new Sheet(); body.aboveFooter.add(wrap(p.fg("dim", hint), inner).map((line) => ` ${line}`));
+				body.fixed = dialogRow({ p }, question ? typing ? ["Answer", "Back"] : ["Cancel"] : SUBMIT, question ? -1 : row, width - 2);
+				// Submit-tab buttons keep their normal option indices. On answer tabs the footer mirrors Enter/Esc.
+				if (question) body.fixed.rects.forEach((r, i) => {
+					r.id = `ask-action:${i}`; r.act = typing && i === 0 ? () => this.handleInput("\r") : () => this.handleInput("\x1b");
+				});
 				const shown = modalViewport(p, modalBox(p, body, width, { title: ` ${safeText(title ?? "Question")} ` }), width, Math.floor(tui.terminal.rows * .8), view,
 					{ choice: row, target: `opt:${row}`, tab, reveal, caret: !!typing && reveal, bar, redraw: () => tui.requestRender() });
 				rects = shown.rects; reveal = false; return shown.lines;

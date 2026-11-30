@@ -19,13 +19,13 @@ are the rulebook's scene 5: ▌ and a bold name for focus, no stripes, kind in i
 page colour, an 8-cell bar below 100%. Ready for review is amber everywhere, so it
 stands apart from blue selection and [Current]. Refresh cannot
 activate a replacement with the Enter intended for a deleted row. Home's bar has
-New plan and Start work; `/pair:stop` leaves Pair.
+New plan (`Shift+P`) and New work (`Shift+W`); `/pair:stop` leaves Pair.
 
 Tabs read **Home · Plan · Work · π**, without names or breadcrumbs. Unavailable Plan
 and Work tabs are dim. Each remembers its chosen item, task/step/card, panel folds,
 focus and reading position. Opening another Plan leaves the chosen Work alone.
 With no Work chosen, `w` uses the chosen Plan's Works: one opens directly, several
-open a dropdown, and none explains that **Start work** creates one. `p` can find the
+open a dropdown, and none explains that **New work** creates one. `p` can find the
 chosen Work's Plan. Project selection lives on Home, not on detail pages.
 
 A Work has tasks on the left, the selected task in the centre and a side panel:
@@ -72,9 +72,9 @@ panel navigation never acquire execution authority. Esc/`b` backs out one level
 through dialog, side/bar focus, step, task list and Home on the originating row.
 Esc on Home does nothing, and Pair navigation never interrupts a running model.
 
-## Setup and current-Work Options
+## Setup and current-Work Settings
 
-Name and Plan choice lead to the same seven dropdown profile rows as Options.
+Name and Plan choice lead to the same seven dropdown profile rows as Settings.
 Without an accepted Plan, Without a plan is selected and With a plan shows its
 unavailable reason. Only the first linked Work is prefilled with its Plan's name;
 later linked Works need distinct names. Standalone Goal is multi-line with a dim
@@ -89,26 +89,31 @@ title only in the frame. A newly linked Plan must be open, nonempty and fully
 accepted. Plan tasks are drafting, ready or accepted; their progress counts valid
 acceptances, never Work completion.
 
-The Options chip or `o` opens the viewed Work's saved profile for inspection or
-mid-Work changes without switching conversations. The title names that Work;
+The Settings link in the top header, `/pair:settings`, or `s` opens Settings
+without switching conversations. The title names the viewed Work;
 profile and Tests use This Work. New Work always starts with a fresh profile.
 Without a Work, only permissions and memory are editable. Driving, Learning On/Off, the
 two approaches, help, model pauses and testing preferences remain independent.
-All profile rows remain visible; inapplicable choices survive switching. Tests
+Approach is shown only with Learning On; inapplicable choices survive switching. Tests
 first (TDD) effectively runs tests after each change
 without overwriting the prior run preference. Work profile changes invalidate affected old requests,
-including across awaited dialogs/editor checks. An amber ▌ left of its label marks
-the focused Options setting; a focused button keeps its fill, turns lighter and
-shows an amber ▏. Up/Down skips adjacent buttons and moves to the next row or section;
-Left/Right moves focus between buttons, keeping the others normal.
-Enter/Space selects. Tab/Shift+Tab still visits individual controls.
+including across awaited dialogs/editor checks.
+
+Settings opens on **Sections**. Up/Down selects a section without changing
+values; Right or Enter moves into its editor. Left returns to Sections from any
+closed field or action. The rail stays beside the editor as its fields scroll;
+narrow dialogs put the section list above the editor. An amber ▌ marks a focused
+field and ▏ a focused button. Tab/Shift+Tab visits individual controls. Enter
+opens a dropdown; Enter chooses the highlighted value, Esc discards it.
 
 ### Shared modal frame and navigation
 
 All Pair dialogs use the same bounded frame and content viewport, including
-Options, setup, lists, questions, reference readers, reviews, text entry and
+Settings, setup, lists, questions, reference readers, reviews, text entry and
 permission overlays. A page modal fits between Pair's header and footer. Its
-outer borders/title and pinned footer stay stationary; only the body scrolls.
+outer borders and title stay stationary. A muted inset rule separates the body
+from the left-aligned action buttons directly below it. The rule and buttons stay
+together while the body scrolls; dropdown menus have neither.
 Resize clamps the viewport, and PgUp/PgDn or the wheel reads long content without
 moving focus or snapping back. Input keeps the caret visible when editing.
 Native fallback dialogs use the same frame within the available terminal area.
@@ -139,6 +144,12 @@ entries scroll with the caret, with ↑/↓ on its border marking hidden rows. S
 Esc cancels. In forms, Tab/Shift+Tab moves between controls; arrows edit text
 while a field is selected and navigate controls otherwise. List filters remain
 inline search controls.
+
+Ctrl+V pastes clipboard images into these fields as local file paths, just like
+Pi's prompt (or use your configured `app.clipboard.pasteImage` binding). Images
+are saved in the system temp directory and remain available after submitting
+the dialog. Clipboard files and plain text are supported too; normal terminal
+text paste is unchanged.
 
 Dialog text never borrows or clears Pi's unsent chat draft, and submitting it is
 not a chat message or slash command. Cancellation, stopping Pair and session
@@ -242,10 +253,10 @@ unavailable until every question has an answer and Pi is idle; it never queues
 behind another request, and a delivered Submit acknowledges only what it carried.
 
 Actions live in the fixed, wrapping page bar: step advance/check, task/Work
-completion, learning/card tools and Manage. Plan, Options and Back are keys. Unavailable
+completion, learning/card tools and Manage. Plan and Settings are in the header; Esc or `b` goes back. Unavailable
 actions are dim and have no mouse target or active shortcut. Previous/Next card
 remain visible and dim at collection boundaries. Plan's bar offers Edit plan,
-New task, Change order, Start work and Manage Plan; Accept and View brief
+New task, Change order, New work and Manage Plan; Accept and View brief
 remain in the centre's brief block.
 
 The live feed opens/closes with the prompt's 100 ms row animation and disappears
@@ -322,7 +333,7 @@ the conversation, with done/to-do marks and a control that opens the first of
 them. Narrow pages fold the side panel instead of replacing the centre.
 
 A click on a card's title (or Enter on it), the **Cards** band's heading, or
-**See cards** (`s`) on the page bar opens the **Cards reader** on that card (the
+**See cards** (`o`) on the page bar opens the **Cards reader** on that card (the
 band's heading and the bar open the interval's newest). The reader has no task
 list: numbered titles sit beside the card, with its immutable saved code in a
 filename-titled border, under one **Cards** heading that ends in `<` `>`. The
@@ -597,7 +608,7 @@ Unused Plans retain normal drafting/approval. See [Shared additions](shared-appe
 
 ## Reviewed memory and deletion
 
-**Options → Learning memory → Manage memory** is enabled by default, preserving
+**Settings → Learning memory → Manage memory** is enabled by default, preserving
 an explicit Off preference. New learning Work asks before enabling it if it is
 off; keeping it off still allows local learning. Either-driver teaching can propose actual local
 reasoning, a submitted question or eligible settled learner-code evidence. Reject

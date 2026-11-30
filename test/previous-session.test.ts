@@ -22,7 +22,7 @@ for (const kind of ["work", "plan"] as const) test(`restart input stays gated an
 	assert.equal(saved?.id, original); assert.equal(saved?.file, h.session.sessionManager.getSessionFile());
 	await h.runtime.newSession(); const current = h.session.sessionManager.getSessionId();
 	assert.notEqual(current, original); const previousOwner = owner(h); assert.equal(previousOwner, undefined);
-	await h.command(`/pair:start ${id}`); h.key(KEY.focus); h.key("o");
+	await h.command(`/pair:start ${id}`); h.key(KEY.focus); h.key("s");
 	const turns = h.state.contracts.length, before = h.snapshot();
 	await h.say("Continue this saved item", [{ type: "text", text: "RESUMED_REPLY" }]);
 	assert.match(h.text(), /Which Pi session/); await previousOption(h);

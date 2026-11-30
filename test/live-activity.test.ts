@@ -540,7 +540,7 @@ test("live Changes survives an external write, resize and Escape, and still revi
 		for (const [width, rows] of [[95, 30], [72, 22], [140, 46]]) {
 			h.resize(rows); assert.doesNotMatch(h.text(width), /Pair error|No file changes were recorded/);
 		}
-		h.key("k"); assert.match(h.text(), /Here[\s\S]*Everywhere/); h.key(KEY.esc);
+		h.key("s"); assert.match(h.text(), /Sections/); h.key(KEY.esc);
 		assert.doesNotMatch(h.text(), /Pair error|Everywhere/);
 		more.release(); await finish.entered; assert.equal(h.result("inside").isError, false);
 		assert.match(h.text(), /Some changes aren't shown[\s\S]*\+ inside\.txt/);

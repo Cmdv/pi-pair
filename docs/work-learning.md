@@ -76,14 +76,14 @@ when the current preference changes to Guided walkthrough.
   code steps and end with one; a walkthrough may still explain that code without
   requiring an exercise. In Guided practice with Model drives, steps are **Explain
   it back** questions about the model's code; **I'll write this one** hands a single
-  step to you without changing the profile. Setup and Options show the model-driving
+  step to you without changing the profile. Setup and Settings show the model-driving
   nudge only for Guided practice, not Guided walkthrough.
 - Learning Work follows its task source's order: later, unbegun tasks wait (preview only) until
   you **Skip ahead**. The Next card on the overview says Start learning, Start
   task for an unstarted task; open an existing task to continue through the native
   prompt. Lifecycle actions live under **Manage Work**.
 - A learning task opens on its brief, numbered Steps and task conversation.
-  If there is no path, start learning or send a prompt. Once started, `s`,
+  If there is no path, start learning or send a prompt. Once started, `o`,
   Enter on a row, or a click opens the highlighted available step. Later steps
   do not unlock by browsing. A Build sibling has its own chat and Interval.
 
@@ -145,7 +145,7 @@ pickers or a transcript without replacing the passage.
   teaching from a step's conversation goes to the current step only. Displaying a
   card's detail marks only that card read, also in a Work you browse; it never
   selects the Work or changes progress.
-- For a goal, `s` opens **Step info**; close it without advancing, continue an
+- For a goal, `o` opens **Step info**; close it without advancing, continue an
   eligible reading, or view the final summary. In a task, `n` (**Next step**)
   advances an eligible current reading. A submitted answer or a revalidated
   code pass finishes its checked step once and asks for the next teaching when

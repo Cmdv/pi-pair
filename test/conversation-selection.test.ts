@@ -94,7 +94,7 @@ for (const place of ["work", "plan", "task", "learn"]) test(`real Pair ${place} 
 	const y = lines.findIndex((line, row) => row >= box.rect.y && row < box.rect.y + box.rect.height && stripTerminalSequences(line).includes("Paragraph"));
 	assert.equal(h.mouse({ type: "click", button: "left", x: box.rect.x + 2, y }), undefined, "word selection release never invokes a message action");
 	h.screen.hasActiveSelection = () => false;
-	h.key("k");
+	h.key("s");
 	const dialog = snapshot().boxes;
 	assert.equal(dialog.length, 1, "an open dialog is the only selectable part");
 	assert.doesNotMatch(dialog[0].scrollContentLines.join("\n"), /Paragraph|[│╭╮╰╯]/, "the dialog copies its own text, without its frame");

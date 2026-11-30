@@ -151,8 +151,11 @@ test("permission keys decide once after the arm delay; Esc is an unadvertised No
 test("opt-in double press and editable Always retain their input guards", async (t) => {
 	const h = await harness(t, { pairOn: false }); let now = 0; const answers: PermissionAnswer[] = [];
 	const prompt = new PermissionPrompt({ ...request(), destinations: { global: "/private/global/config.json", project: "/project/.pi/config.json" }, options: { doublePressToConfirm: true } }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
-	prompt.renderContent(100, 24); prompt.handleInput(KEY.enter); now = ARM_MS - 1; prompt.handleInput(KEY.esc); assert.equal(answers.length, 0);
+	const before = prompt.renderContent(100, 24).map(stripVTControlCharacters), dividerY = before.findIndex(line => /^ ─+ $/.test(line));
+	assert.ok(dividerY > 0); prompt.handleInput(KEY.enter); now = ARM_MS - 1; prompt.handleInput(KEY.esc); assert.equal(answers.length, 0);
 	now = ARM_MS; prompt.handleInput("y"); assert.equal(answers.length, 0);
+	const confirming = prompt.renderContent(100, 24).map(stripVTControlCharacters);
+	assert.match(confirming[dividerY - 1], /Press y again/); assert.deepEqual(confirming.slice(dividerY), before.slice(dividerY));
 	prompt.handleInput(KEY.down); prompt.handleInput(KEY.down); prompt.handleInput(KEY.enter);
 	let lines = prompt.renderContent(100, 24).map(stripVTControlCharacters).join("\n"); assert.match(lines, /Save in: This project/); assert.doesNotMatch(lines, /config\.json|this directory|\bglobal\b/);
 	prompt.handleInput(KEY.enter); assert.equal(answers.length, 0);
@@ -174,7 +177,9 @@ test("opt-in double press and editable Always retain their input guards", async 
 	const mouse = new PermissionPrompt(request(), h.screen, h.theme, (answer) => answers.push(answer), () => now);
 	now += ARM_MS; const rows = mouse.renderContent(100, 24).map(stripVTControlCharacters), row = rows.findIndex((line) => line.includes("○ s Yes for this task"));
 	assert.ok(row >= 0); const x = rows[row].indexOf("s Yes for this task");
-	mouse.handleMouse({ type: "click", button: "left", x, y: row, screenX: x, screenY: row, width: 100, height: 24, shift: false, alt: false, ctrl: false });
+	const click = (y: number) => mouse.handleMouse({ type: "click", button: "left", x, y, screenX: x, screenY: y, width: 100, height: 24, shift: false, alt: false, ctrl: false });
+	assert.match(rows[row - 1], /^ ─+ $/); click(row - 1); assert.equal(answers.length, 3, "the divider cannot choose a permission");
+	click(row);
 	assert.deepEqual(answers.at(-1), { kind: "scope" });
 	const directional = new PermissionPrompt({ ...request(), checks: [{ ...request().checks[0], surface: "external_directory_read" }], options: { doublePressToConfirm: false } }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
 	directional.renderContent(100, 24); now += ARM_MS; directional.handleInput("b");
@@ -229,7 +234,7 @@ test("diff asks have no scope/Always shortcuts and a too-short prompt cannot app
 		const lines = prompt.renderContent(width, 20); assert.ok(lines.every((line) => visibleWidth(line) <= width)); assert.ok(lines.length <= 12);
 		assert.doesNotMatch(lines.map(stripVTControlCharacters).join("\n"), /Always|Yes for this/);
 	}
-	prompt.handleInput("k"); assert.match(prompt.renderContent(100, 20).map(stripVTControlCharacters).join("\n"), /Tab \/ Ctrl\+O\s+Show or hide details/); prompt.handleInput(KEY.esc);
+	prompt.handleInput("k"); assert.doesNotMatch(prompt.renderContent(100, 20).map(stripVTControlCharacters).join("\n"), /Keys/);
 	now = ARM_MS; prompt.handleInput("\x0f"); assert.match(prompt.renderContent(100, 20).map(stripVTControlCharacters).join("\n"), /printf hello/);
 	prompt.renderContent(42, 3); prompt.handleInput(KEY.enter); assert.deepEqual(answers, []);
 	prompt.handleInput(KEY.esc); assert.deepEqual(answers, [{ kind: "no" }]);
@@ -359,14 +364,14 @@ test("queued asks get their own arm and timeout; input stops the timer, and expi
 	assert.match(events, /Nobody answered the permission prompt before it timed out/); assert.deepEqual(h.errors, []);
 });
 
-test("Options (o) names and edits the viewed Work without adoption; scopes and permission rows are plain and files opt-in", async (t) => {
+test("Settings (s) names and edits the viewed Work without adoption; scopes and permission rows are plain and files opt-in", async (t) => {
 	const h = await harness(t), owner = h.workId, before = structuredClone(h.record()), session = h.session;
-	h.state.editorText = "Keep this unsent draft"; h.key("o");
-	assert.ok(h.text().includes(`Options · ${before.title}`), h.text()); assert.equal(h.state.editorText, "Keep this unsent draft");
-	h.key(KEY.esc); assert.doesNotMatch(h.text(), /Options ·/);
+	h.state.editorText = "Keep this unsent draft"; h.key("s");
+	assert.ok(h.text().includes(`Settings · ${before.title}`), h.text()); assert.equal(h.state.editorText, "Keep this unsent draft");
+	h.key(KEY.esc); assert.doesNotMatch(h.text(), /Settings ·/);
 	const other = (await h.edit(async (storage) => await storage.createWork({ title: "Viewed Work B" }))).value;
-	h.key("h"); await h.pick("Viewed Work B"); h.key("o");
-	assert.match(h.text(), /Options · Viewed Work B/); assert.match(h.text(), /This Work/);
+	h.key("h"); await h.pick("Viewed Work B"); h.key("s");
+	assert.match(h.text(), /Settings · Viewed Work B/); assert.match(h.text(), /This Work/);
 	h.key("2"); h.draw(); h.click("[ Only when asked"); h.click("○ With changes"); await h.turn();
 	assert.equal(h.snapshot().works[other.id].profile.create, "with"); assert.deepEqual(h.record(), before);
 	h.key("3"); h.draw(); assert.match(h.text(), /Ask before edits/); assert.match(h.text(), /Ask before other tools/); assert.match(h.text(), /Show diffs/);
@@ -379,9 +384,11 @@ test("Options (o) names and edits the viewed Work without adoption; scopes and p
 	assert.deepEqual(h.record(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("Options edits real session policy; sequential rule inputs preserve the draft, and filtered rules can be removed", async (t) => {
-	const h = await harness(t); await h.command("/pair:options"); h.key("3"); h.text();
-	h.key(KEY.enter); h.click("Until Pi closes", true); h.draw();
+test("Settings edits real session policy; sequential rule inputs preserve the draft, and filtered rules can be removed", async (t) => {
+	const h = await harness(t); await h.command("/pair:settings"); h.key("3"); h.text();
+	// Switch directly between two dropdowns: the Save to callback must change the live scope.
+	h.click("[ Never"); assert.match(h.text(), /○ Always/);
+	h.click("[ This project"); h.click("○ Until Pi closes"); assert.match(h.text(), /Save to\s+\[ Until Pi closes/);
 	h.state.editorText = "keep my draft"; h.click("Add rule");
 	await until(() => h.dialogText().includes("tool/surface")); h.key("bash"); h.key(KEY.enter);
 	await until(() => h.dialogText().includes("pattern (*")); h.key("printf *"); h.key(KEY.enter); await h.turn();
@@ -393,15 +400,15 @@ test("Options edits real session policy; sequential rule inputs preserve the dra
 	assert.deepEqual(h.errors, []);
 });
 
-test("permission Keys uses actual choices, reserves k, and never decides while help is open", async (t) => {
+test("a retired help key cannot approve, and the prompt still shows the actual decision shortcuts", async (t) => {
 	const h = await harness(t, { pairOn: false }); let now = 0; const answers: PermissionAnswer[] = [];
 	const prompt = new PermissionPrompt({ ...request(), options: { permissionDialogKeys: { approve: "k" } } }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
 	assert.match(prompt.renderContent(100, 24).map(stripVTControlCharacters).join("\n"), /settings need attention/);
 	prompt.handleInput("k");
 	for (const [width, height] of [[100, 24], [38, 12]]) {
 		const rows = prompt.renderContent(width, height), text = rows.map(stripVTControlCharacters).join("\n");
-		assert.ok(rows.length <= height); assert.ok(rows.every((row) => visibleWidth(row) <= width)); assert.match(text, /Keys/); assert.match(text, /y\s+Yes/);
+		assert.ok(rows.length <= height); assert.ok(rows.every((row) => visibleWidth(row) <= width)); assert.doesNotMatch(text, /Keys/); assert.match(text, /y\s+Yes/);
 	}
-	now = ARM_MS + 1; prompt.handleInput("y"); assert.deepEqual(answers, []);
-	prompt.handleInput(KEY.esc); prompt.renderContent(100, 24); prompt.handleInput("y"); assert.deepEqual(answers, [{ kind: "yes" }]);
+	now = ARM_MS + 1; prompt.handleInput("k"); assert.deepEqual(answers, []);
+	prompt.renderContent(100, 24); prompt.handleInput("y"); assert.deepEqual(answers, [{ kind: "yes" }]);
 });

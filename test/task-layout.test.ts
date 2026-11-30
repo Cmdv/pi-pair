@@ -37,9 +37,10 @@ test("Brief and Research share a read-only reader while task text stays inline",
 	const bottom = rows(h).findIndex((line, i) => i > top && line.includes("╰"));
 	assert.equal(top, 5); assert.equal(bottom, pairFooter - 2, "the reader stops above the page bar's spacer");
 	assert.equal(rows(h)[pairFooter - 1].trim(), "");
-	const title = rows(h)[top], close = rows(h)[bottom - 2], firstBody = withoutBars(rows(h)[top + 2]); assert.match(close, /Close/);
+	const title = rows(h)[top], divider = rows(h)[bottom - 2], firstBody = withoutBars(rows(h)[top + 2]);
+	assert.match(divider, /│ ─+ │/); assert.match(rows(h)[bottom - 1], /Close/);
 	h.mouse({ type: "wheel", x: 65, y: top + 3, wheelDelta: 1000 });
-	assert.match(h.text(), /Last research paragraph/); assert.equal(rows(h)[top], title); assert.equal(rows(h)[bottom - 2], close);
+	assert.match(h.text(), /Last research paragraph/); assert.equal(rows(h)[top], title); assert.equal(rows(h)[bottom - 2], divider); assert.match(rows(h)[bottom - 1], /Close.*100%/);
 	const right = visibleWidth(title.slice(0, title.indexOf("╮") + 1)) - 1, lastBody = rows(h)[bottom - 3];
 	assert.equal(sliceByColumn(lastBody, right - 1, 1), "┃", "scrollbar is in the last cell inside the border");
 	assert.equal(sliceByColumn(lastBody, right, 1), "│", "right border remains intact");

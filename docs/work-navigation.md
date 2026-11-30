@@ -25,9 +25,9 @@ say what is left to accept or how their Works stand. The Work Pi has loaded show
 its live state; other open Works show ● Paused. A dim hint at the trail row's
 right always names Home's keys, and the focused row's details sit above the page
 bar with a blank row either side. With one project there is no Project line.
-Enter browses, m opens Manage, and s starts Work from a selected Plan. Renaming
+Enter browses, m opens Manage, and `Shift+W` opens New work with the selected Plan. Renaming
 never changes an identity; refresh cannot activate a replacement for a deleted row.
-Home's bar has New plan and Start work. `/pair:stop` leaves Pair, with
+Home's bar has New plan (`Shift+P`) and New work (`Shift+W`). `/pair:stop` leaves Pair, with
 confirmation only while Pi is working; `/pair:start` returns.
 
 Tabs read **Home · Plan · Work · π**, without item names. Below the two Pair bands a
@@ -40,7 +40,7 @@ opened. Opening another Plan does not replace the chosen Work.
 - `p` returns to the chosen Plan, or the chosen Work's Plan if none was chosen.
 - `w` returns to the chosen Work. With none chosen, it uses the chosen Plan's
   Works: one opens directly, several open a dropdown under Work, and none produces
-  a short note explaining that **Start work** creates one. Open Works come first,
+  a short note explaining that **New work** creates one. Open Works come first,
   newest first, then finished Works. Each choice shows name, mode, status and time.
 - Each tab retains its item, selected task/step/card, panel folds, focus and reading
   position. Opening another item changes that tab, not the other one.
@@ -63,7 +63,7 @@ or focus stop: its conversation is the centre and Back returns Home. Otherwise:
   half and **Cards** in the lower half, each scrolling independently. The latest
   interval opens first, with `<` `>` for older ones. Successful edits
   appear live. A card opens the Cards reader, which has no task list; one Back,
-  even from the card's chat, returns to the row that opened it. **See cards** (`s`)
+  even from the card's chat, returns to the row that opened it. **See cards** (`o`)
   also opens the selected interval's cards with the panel folded. Activity stays
   under the chat only while its request is running.
 - A learning task has its Steps in the centre and its task chat on the right.
@@ -121,7 +121,7 @@ rows, the existing small-terminal fallback applies.
 
 There is no overview or idle Next block. Actions live on the wrapping page bar;
 short guidance belongs in the chat. The bar holds only the page's own actions;
-Plan (`p`), Options (`o`) and Back (Esc or `b`) are keys, not buttons. The title
+Plan (`p`) and Settings (`s`) live in the header; Esc or `b` goes back. The title
 line and the task list show the Work's progress. `/pair:start --tasks` opens the separate **Task-list changes**
 discussion page with chat and the native prompt. Opening it sends nothing; its
 requests discuss progress rather than authorize source implementation. Existing
@@ -138,7 +138,7 @@ Task N · name**; elsewhere on a Plan they read **Send to Plan · name**.
 
 The **π** tab is **Pi chat**, using Pi's original transcript and prompt. Pair
 request briefs collapse to one dim line and Pair tool traffic is hidden by default;
-**Show details** (`s`) restores those details. Ordinary Pi messages and tools stay
+**Show details** (`d`) restores those details. Ordinary Pi messages and tools stay
 visible. Esc returns to Pair; Ctrl+Alt+/ opens Pi's native chat and shows the way back.
 
 ## Focus, Back and the native prompt
@@ -167,7 +167,7 @@ controls. Text inputs retain editing keys. Navigation alone never changes a sett
 The first prompt to a Work/Plan in a fresh, unowned Pi session opens **Which Pi
 session?**, as does a prompt to a different item. Continuing the same active item
 does not ask again. This gate covers typed prompts and prompt-sending buttons,
-before request admission, adoption or renaming. Browsing, Options, saving answers
+before request admission, adoption or renaming. Browsing, Settings, saving answers
 and accepting a Plan task do not choose or switch the native session; submitting
 answers does, because it sends a prompt. Creating an empty Build Work is also passive.
 Current adopts in place; New starts a fresh conversation; Previous is offered only

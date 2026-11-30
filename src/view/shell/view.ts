@@ -28,16 +28,16 @@ import { painter, safeText } from "../theme/paint.ts";
 import { isLabel, stateMark } from "../components/status.ts";
 import { pageColour } from "../theme/pages.ts";
 import { frame, atPage } from "./frame.ts";
-import { homeOf, pageKey, unreadKey, TALK, type Home, type Place } from "../../app/requests/routing.ts";
+import { homeOf, unreadKey, TALK, type Home, type Place } from "../../app/requests/routing.ts";
 import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, workDetail, hasTaskWorkflow, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, tabAvailable, planOf, type Ask, type CardsReturn, type LessonPlace, type LessonReturn, type Ctx, type Modal, type Nav, type Rect, type State } from "./state.ts";
 import { presentWork } from "./presentation.ts";
 import { lessonView } from "../pages/learning/page.ts";
-import { lessonOverview, nativeLessonOf, overviewRow } from "../pages/learning/overview.ts";
+import { lessonOverview, overviewRow } from "../pages/learning/overview.ts";
 import { hit, move, moveRows, scrollbar, hideScrollbars, scrollTo, scrollKey } from "./navigation.ts";
 import { choose, formKey, modalOptions } from "../components/modal.ts";
 import { openQuestionsPane, questionKey } from "../components/question-pane.ts";
 import { dialogOptions, manageMenu } from "../components/dialog.ts";
-import { moveOptions } from "../pages/settings/options.ts";
+import { moveSettings, selectSection } from "../pages/settings/settings.ts";
 import { boundChat, boundSelection, chatRows, nativeChatRows, nativeInputFocused, scrollNativeChat, watchLayout, watchPromptMouse } from "../../integrations/pi/layout.ts";
 import { pairTheme } from "../theme/native.ts";
 import { pairPrompt, type PromptDock } from "../../integrations/pi/prompt.ts";
@@ -48,11 +48,11 @@ import { lessonOf, readerIdentity, savedCardsOf } from "../pages/learning/cards.
 import { readingOf, readingQuestion, stepListKey, stepTextKey } from "../pages/learning/steps.ts";
 import { threadTitle } from "../pages/learning/reader.ts";
 import { referenceIds } from "../../core/learning/subjects.ts";
-import { currentStep, findLesson, journeyFor, lessonOfCard, lessonsOf, stepOfCard } from "../../core/learning/lesson.ts";
+import { findLesson, journeyFor, lessonOfCard, lessonsOf, stepOfCard } from "../../core/learning/lesson.ts";
 import { shortTaskName, workspaceColumns } from "../components/workspace-layout.ts";
 import { workPanel, workTaskRows } from "../components/task-layout.ts";
 import { cardsView, collectionFor, collectionOf, EARLIER, intervalPages, openReader, selectedPage } from "../pages/work/cards.ts";
-import { planTalk, showTask, taskPanels, savedPlanConversation } from "../pages/plans/page.ts";
+import { showTask, savedPlanConversation } from "../pages/plans/page.ts";
 import { chooseSetup, goalDraft, setupKey, type WorkSetup } from "../pages/work/setup.ts";
 import { textDialog, textEditor } from "../components/text-input.ts";
 import { viewportKey } from "../components/modal-frame.ts";
@@ -74,7 +74,7 @@ class SavedWorkActivationError extends Error {
 }
 const TOGGLE = "\x1b[47;7u";
 const arrow = (data: string) => matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : matchesKey(data, Key.left) ? "left" : matchesKey(data, Key.right) ? "right" : undefined;
-const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: false, frame: 0, rects: [], navRects: [], scroll: {}, scrollbars: {}, filters: {}, modalSel: 0, unread: new Set(), replyHomes: new Map(), legend: [] });
+const fresh = (): State => ({ place: "home", visited: {}, sel: {}, open: new Set(), prompt: false, frame: 0, rects: [], navRects: [], scroll: {}, scrollbars: {}, filters: {}, modalSel: 0, unread: new Set(), replyHomes: new Map() });
 export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: ExtensionContext) => void, permissions: import("../../permissions/index.ts").Permissions, start: (ctx: ExtensionContext) => Promise<void>, switchProject: (ctx: ExtensionContext, project: GlobalProject, mark: { activity: number; generation: number }) => Promise<void>, activity: () => number) {
 	let ctx: ExtensionContext | undefined, tui: TUI | undefined, handle: OverlayHandle | undefined, foreign = false;
 	let s = fresh(), last = { w: 100, h: 30 }, unsub: (() => void) | undefined, restoreMouse: (() => void) | undefined, restoreLayout: (() => void) | undefined, timer: ReturnType<typeof setInterval> | undefined;
@@ -91,6 +91,26 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	const native = () => s.place === "talk" && !!s.nativeChat;
 	const composing = () => s.prompt && !s.error && !s.modal;
 	const textInputs = new Map<AbortController, Modal | undefined>();
+	function newInput() {
+		const state = s, generation = shell.generation;
+		const active = () => {
+			if (s !== state || generation !== shell.generation || !tui || !shell.on || foreign || s.error || (s.prompt && !s.modal) || !online() || nativeInputFocused(tui)) return false;
+			const modal = s.modal;
+			if (modal?.kind === "work-setup") return !modal.committed && modal.controls[s.modalSel]?.input === input;
+			if (modal?.kind === "form") return !modal.pending && (modal.field === 0 ? modal.name : modal.field === 1 ? modal.goal : undefined) === input;
+			if (modal?.kind === "ask") return modal.input === input;
+			if (isListModal(modal)) return modal.filter.typing && modal.filter.input === input;
+			return !modal && (filterOf(s).typing && filterOf(s).input === input || (s.place === "plan" || s.place === "task") && s.planQuestions?.ask.input === input);
+		};
+		const input = textEditor(tui!, ctx!.ui.theme, { keybindings: () => prompt?.keybindings(), isActive: active, onError: (message) => ctx?.ui.notify(message, "error"), onPaste() {
+			const modal = s.modal, filter = isListModal(modal) ? modal.filter : filterOf(s);
+			if (filter.input === input) filter.query = input.getExpandedText().replace(/\n/g, " ");
+			if (modal?.kind === "work-setup") { modal.controls[s.modalSel]?.changed?.(); modal.error = ""; }
+			if (modal?.kind === "form") modal.error = "";
+			s.reveal = true; redraw();
+		} });
+		return input;
+	}
 	async function readText(next: ExtensionContext, label: string, signal?: AbortSignal, initial?: string, title?: string) {
 		const controller = new AbortController(), state = s, generation = shell.generation;
 		const cancelled = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
@@ -173,23 +193,23 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function close(restore = true) {
 		const modal = s.modal;
 		s.scrollbars.modal?.dispose(); delete s.scrollbars.modal;
-		if (modal?.kind === "options") { modal.top = s.scroll.modal ?? 0; s.scroll["options:main"] = modal.top; }
+		if (modal?.kind === "settings") modal.top = s.scroll.modal ?? 0;
 		s.modal = undefined; s.modalSel = 0; delete s.scroll.modal; delete s.scroll.modalChoice; delete s.scroll.modalTab;
 		if (modal?.kind === "choice" || modal?.kind === "review") modal.close?.();
 		if (restore && modal?.returnSetup) {
 			s.modal = modal.returnSetup.draft; s.modalSel = modal.returnSetup.selected; s.scroll.modal = modal.returnSetup.top;
-		} else if (restore && modal?.returnOptions) {
-			s.modal = modal.returnOptions; s.scroll.modal = modal.returnOptions.top;
-			s.modalSel = Math.max(0, modal.returnOptions.controls.findIndex((control) => control.id === s.sel.options));
-		} else if (restore && modal?.kind === "options") s.prompt = modal.prompt;
+		} else if (restore && modal?.returnSettings) {
+			s.modal = modal.returnSettings; s.scroll.modal = modal.returnSettings.top;
+			s.modalSel = Math.max(0, modal.returnSettings.controls.findIndex(control => control.id === s.sel.settings));
+		} else if (restore && modal?.kind === "settings") s.prompt = modal.prompt;
 	}
 	function go(place: Place, resume = false, preserveScroll = false) {
-		if (place !== s.place) shell.unwatch();
 		selection?.reset();
-		if (place === "options") {
-			const modal: Extract<Modal, { kind: "options" }> = { kind: "options", controls: [], jumps: [], prompt: s.prompt, top: s.scroll["options:main"] ?? 0 };
-			s.sel.options = "who"; askModal(modal); s.scroll.modal = modal.top; toPrompt(false); return;
+		if (place === "settings") {
+			s.sel.settings = "section:1";
+			askModal({ kind: "settings", section: 1, controls: [], prompt: s.prompt, top: 0 }); toPrompt(false); return;
 		}
+		if (place !== s.place) shell.unwatch();
 		if (place === "task" && !s.task) return;
 		if (s.previewProject?.kind !== (PARENT[place] ?? place)) s.previewProject = undefined;
 		keepCard(); close(false); hideScrollbars(s); s.chatFocus = undefined;
@@ -244,7 +264,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				askModal({ kind: "choice", title: "Works in this Plan", text: "", anchor: "tab:work", options: works.map((work) => [ `${work.title} · ${work.learning ? "Learning" : "Build"} · ${work.status} · ${work.changed.slice(0, 16).replace("T", " ")}`, () => pick(store.entryOf(ctx!.cwd, work.id)!) ]) }); return;
 			}
 		}
-		if (!tabAvailable(c(), place)) { s.note = place === "work" ? "Start work in the chosen Plan to make a Work." : "Choose a Plan on Home first."; redraw(); return; }
+		if (!tabAvailable(c(), place)) { s.note = place === "work" ? "Choose New work in the selected Plan to create one." : "Choose a Plan on Home first."; redraw(); return; }
 		const id = place === "plan" ? s.routes.plan?.planId : place === "work" ? s.routes.work?.workId : undefined;
 		const saved = id ? s.bookmarks?.[id] : undefined;
 		if (saved?.task) s.task = saved.task;
@@ -254,9 +274,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function askModal(modal: Modal) {
 		if (modal.kind === "ask") { presentedAsk = modal; s.prompt = false; }
-		const options = s.modal?.kind === "options" ? s.modal : s.modal?.returnOptions;
+		const settings = s.modal?.kind === "settings" ? s.modal : s.modal?.returnSettings;
 		const setup = s.modal?.kind === "work-setup" ? { draft: s.modal, selected: s.modalSel, top: s.scroll.modal ?? 0 } : s.modal?.returnSetup;
-		close(false); modal.returnOptions = options; modal.returnSetup = setup; s.modal = modal;
+		close(false); modal.returnSettings = settings; modal.returnSetup = setup; s.modal = modal;
 		if (modal.kind === "choice" && !modal.anchor && !modal.reading) modal.options = dialogOptions(modal.options);
 		s.modalSel = modal.kind === "choice" ? modal.anchor ? modal.selected ?? 0 : modal.choices?.length ? 0 : modal.selected !== undefined && modal.options[modal.selected] && !modal.disabled?.includes(modal.options[modal.selected][0]) ? modal.selected : Math.max(0, modal.options.findIndex(([label]) => !modal.disabled?.includes(label))) : 0;
 		if (modal.kind === "ask") openQuestionsPane(s, modal, modal.tab >= modal.questions.length);
@@ -318,7 +338,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		go(view && goalSteps(view.shell.work(ctx!.cwd).origin!.record) ? "learn" : "work"); toPrompt(focusPrompt); enterAfter = Date.now() + 500;
 	}
 	/** Opening the task list starts on its topmost box; coming Back from a task lands on that task's card. */
-	function workOverview(back = false) {
+	function workOverview() {
 		const selected = s.browseTask?.id ?? shell.selection;
 		s.listFocus = true; s.chatFocus = undefined; s.inPanel = false;
 		s.sel[s.place] = selected ? `work-task:${selected}` : "work-setup"; s.reveal = true; toPrompt(false); redraw();
@@ -341,7 +361,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function setupWork(entry?: store.Entry, linkedPlan?: store.Entry) {
 		const owner = shell.subject, generation = shell.generation, before = { place: s.place, prompt: s.prompt }, cwd = ctx!.cwd;
 		const saved = entry ? store.workRecord(cwd, entry.id) : undefined, initialPlan = linkedPlan ?? (saved?.planId ? store.entryOf(cwd, saved.planId) : undefined);
-		const newInput = () => textEditor(tui!, ctx!.ui.theme), name = newInput(), intent = newInput(), memory = new LearningMemory();
+		const name = newInput(), intent = newInput(), memory = new LearningMemory();
 		const hasLinkedWorks = (planId: string) => Object.values(store.snapshot(cwd)?.works ?? {}).some((work) => work.planId === planId);
 		const suggestedName = (plan: store.Entry) => hasLinkedWorks(plan.id) ? "" : plan.title.slice(0, store.MAX_WORK_TITLE).replace(/[\uD800-\uDBFF]$/, "");
 		let prefilled = linkedPlan ? suggestedName(linkedPlan) : "";
@@ -356,7 +376,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			validate(title, plan) {
 				currentSession();
 				if (plan && Object.values(store.snapshot(cwd)?.works ?? {}).some((work) => work.id !== saved?.id && work.planId === plan.id && work.title.trim().toLowerCase() === title.trim().toLowerCase())) throw new Error("A Work from this Plan already uses that name.");
-				if (saved && store.workRecord(cwd, saved.id).revision !== saved.revision) throw new Error("This Work changed; reopen its options before saving.");
+				if (saved && store.workRecord(cwd, saved.id).revision !== saved.revision) throw new Error("This Work changed; reopen its settings before saving.");
 				if (!saved && plan) {
 					const current = store.planRecord(cwd, plan.id);
 					if (current.revision !== revisions.get(plan.id)) throw new Error("The chosen Plan changed. Reopen setup and review its current context.");
@@ -596,7 +616,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			try { return await startCreatedWork(item); } catch (error) { throw savedWorkError(item, error); }
 		}
 		if (item.kind === "work" && request.task) await shell.selectTask(ctx!, request.task);
-		const parent = s.lesson?.back, overview = s.lesson?.overview;
+		const overview = s.lesson?.overview;
 		s.browseTask = undefined; startItem(item);
 		if (item.kind === "work") {
 			// Sending from a card keeps the reader open on it, still returning where it was opened.
@@ -811,8 +831,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function newPlan() {
 		if (!tui || !ctx) return;
 		const current = ctx, generation = shell.generation, owner = shell.subject, state = s, place = s.place, beforePrompt = s.prompt;
-		const goal = textEditor(tui, current.ui.theme);
-		const form: Extract<Modal, { kind: "form" }> = { kind: "form", name: textEditor(tui, current.ui.theme), goal, field: 0, error: "", done: (name, text) => {
+		const goal = newInput();
+		const form: Extract<Modal, { kind: "form" }> = { kind: "form", name: newInput(), goal, field: 0, error: "", done: (name, text) => {
 			// Choosing a session is still reversible: do not persist the Plan until confirmation.
 			if (shell.subject && workBusy(c())) throw new Error(busyMessage());
 			close();
@@ -1173,7 +1193,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		retryPlanTask(id, revision) { const item = subjectOf(c()); if (item?.kind === "plan" && s.task === id) openItem(item, { retryRevision: revision }); }, lesson: openLesson, lessonChoice(choice) { run(() => chooseLesson(choice)); }, cards: openCards, fold,
 		chooseProject() { run(() => chooseProjects()); },
 		changes(id) { run(() => showPage(id)); },
-		newInput: () => textEditor(tui!, ctx!.ui.theme),
+		newInput,
 		async type(label, submit, initial) {
 			const state = s, modal = s.modal, text = await readText(ctx!, label, undefined, initial);
 			if (text !== undefined && s === state && s.modal === modal) return submit(text);
@@ -1245,10 +1265,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			const cwd = ctx!.cwd, generation = shell.generation, owner = shell.subject, state = s;
 			const selected = ["work", "learn", "tasks"].includes(s.place) && showsItem(c()) ? subjectOf(c()) : undefined;
 			const current = () => {
-				if (ctx!.cwd !== cwd || generation !== shell.generation || shell.subject !== owner || !shell.active || s !== state || selected?.kind === "work" && (!showsItem(c()) || subjectOf(c())?.id !== selected.id || foreignWork(c()))) throw new Error("The Work or current item changed; reopen Options before saving.");
+				if (ctx!.cwd !== cwd || generation !== shell.generation || shell.subject !== owner || !shell.active || s !== state || selected?.kind === "work" && (!showsItem(c()) || subjectOf(c())?.id !== selected.id || foreignWork(c()))) throw new Error("The Work or current item changed; reopen Settings before saving.");
 			};
 			run(async () => {
-				if (target.workId !== (selected?.kind === "work" ? selected.id : owner)) throw new Error("The Work changed; reopen Options before saving.");
+				if (target.workId !== (selected?.kind === "work" ? selected.id : owner)) throw new Error("The Work changed; reopen Settings before saving.");
 				if (selected?.kind === "work" && foreignWork(c())) return openForeignWork(selected);
 				current();
 				await shell.runtime(cwd).controlWork({ workId: target.workId, revision: target.revision }, { profile }, current);
@@ -1303,8 +1323,6 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.reveal = reveal;
 	}
 	/** Message focus never enters the footer or replaces the remembered task control. */
-	/** Work's task page (conversation and card panel), or a request's cards. */
-	const workCardsPage = () => s.place === "work" && !!ctx && subjectOf(c())?.kind === "work" && workDetail(c()) && s.navRects.some((rect) => rect.id === "fold:talk" || rect.id.startsWith("cgroup:") || rect.id.startsWith("wcard:"));
 	function chatKey(data: string, dir: ReturnType<typeof arrow>): boolean {
 		if (s.listFocus) { if (dir !== "right") return false; s.listFocus = false; s.chatFocus = s.navRects.some((rect) => rect.chat && !rect.lane) ? "main" : undefined; return true; }
 		// Setup's static centre has no chat focus, but Left still returns the keys to its task rail.
@@ -1389,15 +1407,16 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (rect.key === "b") s.sel[s.place] = undefined;
 		return expand ? rect.expand?.() : rect.act?.();
 	}
-	/** The π tab's key: π as a Mac types it with ⌥P, or Alt+P (also ⌥P where the terminal sends Option as Alt). */
-	const piKey = (data: string) => data === "π" || matchesKey(data, "alt+p");
+	// Accept both literal capitals and the modified key sequences sent by extended-keyboard terminals.
+	const pageKeypress = (data: string) => matchesKey(data, "alt+p") ? "π" : matchesKey(data, "shift+p") ? "P" : matchesKey(data, "shift+w") ? "W" : matchesKey(data, "shift+s") ? "S" : data;
 	function input(data: string): boolean { return store.painting(() => handleInput(data)); }
 	function handleInput(data: string): boolean {
 		if (!ctx || !tui) return false;
 		const selectedBefore = s.sel[s.place]; frame(c(), nav, last.h);
 		// A refresh may move focus off a removed/filtered row, but that is not activation of its replacement.
 		if (!s.modal && !filterOf(s).typing && selectedBefore && selectedBefore !== s.sel[s.place] && (matchesKey(data, Key.enter) || matchesKey(data, Key.tab))) { redraw(); return true; }
-		const dir = arrow(data), filter = filterOf(s), modal = s.modal;
+		const dir = arrow(data), filter = filterOf(s), modal = s.modal, key = pageKeypress(data);
+		const tab = PLACES.find(([, , k]) => k === key)?.[0];
 		s.userScroll = !!dir || matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown);
 		if (s.error) { if (matchesKey(data, Key.escape) || matchesKey(data, Key.enter)) dismissError(); else if (dir === "left" || dir === "right") scrollError((dir === "left" ? -1 : 1) * Math.max(1, last.h - 4)); redraw(); return true; }
 		// The visible header action is navigation, including from a foreign preview. Never intercept typed text.
@@ -1408,12 +1427,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		// A foreign preview is presentation only: none of the owning session's keyboard actions apply.
 		if (s.previewProject && !foreignWork(c()) && !modal) {
 			if (matchesKey(data, Key.escape) || data === "b") back();
-			else if (data === "h") visit("home");
-			else if (data === "p") visit("plan");
-			else if (data === "w") visit("work");
-			else if (data === "k") askModal({ kind: "keys", here: s.legend });
-			else if (data === "o") go("options");
-			else if (piKey(data)) visit("talk");
+			else if (tab) visit(tab);
+			else if (data === "s") go("settings");
 			else if (data === "[") fold("cards");
 			else if (data === "]") fold("talk");
 			else if (data === "a" && s.task) run(approve);
@@ -1423,24 +1438,18 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else if (matchesKey(data, Key.enter) || matchesKey(data, Key.tab)) run(() => s.navRects.find((rect) => !rect.mouseOnly && rect.id === s.sel[s.place])?.act?.());
 			redraw(); return true;
 		}
-		const textFocused = modal?.kind === "form" && modal.field < 2 || modal?.kind === "ask" && !!modal.input || modal?.kind === "work-setup" && !!modal.controls[s.modalSel]?.input || isListModal(modal) && modal.filter.typing || modal?.kind === "review" && modal.typing;
-		if (modal?.help) { if (data === "k" || matchesKey(data, Key.escape) || matchesKey(data, Key.enter)) modal.help = false; }
-		else if (modal && modal.kind !== "keys" && data === "k" && !textFocused) modal.help = true;
-		else if (modal?.kind === "ask") { if (modal.input || !pageModal(data)) run(() => questionKey(s, nav, modal, data)); }
+		if (modal?.kind === "ask") { if (modal.input || !pageModal(data)) run(() => questionKey(s, nav, modal, data)); }
 		else if (modal?.kind === "review") run(() => reviewKey(modal, data, close));
 		else if (modal?.kind === "plan-brief") briefKey(c(), modal, data, close);
 		else if (modal?.kind === "work-setup") run(() => setupKey(s, data));
-		else if (modal?.kind === "options") {
-			if (matchesKey(data, Key.escape) || data === "b" || data === "o") close();
-			else if (dir) moveOptions(s, dir);
-			else if (matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) {
-				const n = modal.controls.length, by = matchesKey(data, "shift+tab") ? -1 : 1;
-				if (n) { s.modalSel = (s.modalSel + by + n) % n; s.sel.options = modal.controls[s.modalSel].id; }
-			} else if (matchesKey(data, Key.enter) || data === " ") run(() => choose(s, nav, s.modalSel));
-			else if (pageModal(data)) { /* Shared content viewport; the frame stays pinned. */ }
-			else if (/^[1-4]$/.test(data)) run(() => modal.jumps.find((rect) => rect.key === data)?.act?.());
-			else { const i = modal.controls.findIndex((rect) => rect.key === data); if (i >= 0) run(() => choose(s, nav, i)); }
-			if (s.modal === modal) s.modalSel = Math.max(0, modal.controls.findIndex((control) => control.id === s.sel.options));
+		else if (modal?.kind === "settings") {
+			if (matchesKey(data, Key.escape) || data === "b") close();
+			else if (dir) moveSettings(s, dir);
+			else if (matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) moveSettings(s, matchesKey(data, "shift+tab") ? "backtab" : "tab");
+			else if (matchesKey(data, Key.enter) || data === " ") {
+				if (s.sel.settings?.startsWith("section:")) moveSettings(s, "right"); else run(() => choose(s, nav, s.modalSel));
+			} else if (/^[1-4]$/.test(data)) selectSection(s, Number(data), true);
+			else if (!pageModal(data)) { const i = modal.controls.findIndex(r => r.key === data); if (i >= 0) run(() => choose(s, nav, i)); }
 		}
 		else if (modal?.kind === "choice" && modal.anchor) {
 			const n = (modal.choices?.length ?? 0) + modal.options.length;
@@ -1450,10 +1459,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else if (matchesKey(data, Key.enter) || data === " ") run(() => choose(s, nav, s.modalSel));
 			else if (matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) {
 				if (modal.returnSetup) { const parent = modal.returnSetup; close(); s.modalSel = Math.max(0, Math.min(parent.draft.controls.length - 1, parent.selected + (matchesKey(data, "shift+tab") ? -1 : 1))); s.reveal = true; }
+				else if (modal.returnSettings) { close(); moveSettings(s, matchesKey(data, "shift+tab") ? "backtab" : "tab"); }
 				else {
-				const controls = modal.returnOptions?.controls ?? s.navRects.filter((rect) => rect.region === "page" && !rect.mouseOnly && rect.w > 0), at = controls.findIndex((rect) => rect.id === modal.anchor);
-				close(); const next = controls[Math.max(0, Math.min(controls.length - 1, at + (matchesKey(data, "shift+tab") ? -1 : 1)))];
-				if (next) { s.sel[modal.returnOptions ? "options" : s.place] = next.id; s.reveal = true; }
+					const controls = s.navRects.filter(rect => rect.region === "page" && !rect.mouseOnly && rect.w > 0), at = controls.findIndex(rect => rect.id === modal.anchor);
+					close(); const next = controls[Math.max(0, Math.min(controls.length - 1, at + (matchesKey(data, "shift+tab") ? -1 : 1)))];
+					if (next) { s.sel[s.place] = next.id; s.reveal = true; }
 				}
 			}
 		}
@@ -1496,18 +1506,16 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (next) { s.modalSel = Number(next.id.slice(4)); s.reveal = true; }
 			}
 			else if (matchesKey(data, Key.enter)) run(() => choose(s, nav, s.modalSel));
-			else if (data === "k" && modal.kind === "keys") close();
 		} else if (data === "a" && (s.place === "task" || s.place === "plan") && s.task && subjectOf(c())?.kind === "plan") run(approve);
 		else if (data === "b") back();
 		else if ((data === "f" || data === "/") && listy(c())) nav.filter();
 		else if (s.place === "home" && data === "m") { const item = s.navRects.find((rect) => rect.id === s.sel.home)?.tree?.item; if (item) nav.manage(item); }
-		else if (s.place === "home" && data === "s") { const item = s.navRects.find((rect) => rect.id === s.sel.home)?.tree?.item; nav.startWork(item?.kind === "plan" ? item : undefined); }
-		else if (s.place === "talk" && data === "s") nav.toggle("pi-details");
+		else if (s.place === "talk" && data === "d") nav.toggle("pi-details");
 		else if (data === "k" && s.place === "learn" && readingOf(ownsView(c()) ? c() : presentWork(c())).selected?.kind === "try") nav.learningAction?.("Check my changes");
-		else if (data === "k") askModal({ kind: "keys", here: s.legend });
-		else if (data === "o") go("options");
+		else if (data === "s") go("settings");
+		else if (tab) visit(tab);
 		else if (data === "?") { if (s.ask) askModal(s.ask); else if (s.place === "task" || s.place === "plan" && s.task) run(() => requestAnswer()); }
-		else if (native() && !/^[a-z0-9? ]$/.test(data) && !piKey(data)) {
+		else if (native() && !/^[a-z0-9? ]$/.test(data)) {
 			if (dir === "up" || dir === "down") scrollNativeChat(tui, dir === "up" ? -1 : 1);
 			else if (!dir && !matchesKey(data, Key.enter) && !matchesKey(data, Key.tab)) return false;
 		} else if ((dir || matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown)) && chatKey(data, dir)) { /* Chat consumed the navigation key. */ }
@@ -1555,14 +1563,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (rect?.reading && matchesKey(data, Key.tab)) move(s, "down", true);
 			else if (rect) run(() => activate(rect, matchesKey(data, Key.tab)));
 		}
-		else if (piKey(data)) visit("talk");
-		else if (/^[a-z0-9<>!]$/.test(data)) {
-			const place = PLACES.find(([, , key]) => key === data);
-			if (place) visit(place[0]);
-			else {
-				const option = s.navRects.find((r) => r.key === data);
-				if (option) run(() => activate(option));
-			}
+		else if (key.length === 1) {
+			const option = s.navRects.find((r) => r.key === key);
+			if (option) run(() => activate(option));
 		}
 		followCard(); redraw(); return true;
 	}
@@ -1707,7 +1710,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (s.prompt && event.type === "click") {
 			const target = hit(s.rects, event.x, event.y);
 			// Open the captured chip before collapsing the prompt moves the page bar.
-			if (target?.id.startsWith("activity:error") || target?.id === "activity:details" || target?.id.endsWith(":Options")) { run(() => activate(target)); return { handled: true }; }
+			if (target?.id.startsWith("activity:error") || target?.id === "activity:details" || target?.id === "utility:settings") { run(() => activate(target)); return { handled: true }; }
 			toPrompt(false);
 			if (s.place !== "talk" && target?.region !== "place") return { handled: true };
 		}
@@ -1733,7 +1736,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const rect = hit(s.rects.filter((r) => !s.modal || r.region === "modal"), event.x, event.y);
 		if (s.modal?.kind === "choice" && s.modal.anchor && !rect) {
 			const anchor = s.modal.anchor, field = hit(s.rects.filter((r) => r.dropdown), event.x, event.y);
-			const parent = s.modal.returnOptions, setup = s.modal.returnSetup;
+			const parent = s.modal.returnSettings, setup = s.modal.returnSetup;
 			close(); if (field && field.id !== anchor) run(() => setup ? chooseSetup(s, Number(field.id.slice(4))) : parent ? choose(s, nav, parent.controls.findIndex((rect) => rect.id === field.id)) : activate(field));
 			redraw(); return { handled: true }; // Dismiss without activating a list row underneath.
 		}
@@ -1940,13 +1943,13 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		get state() { return s; },
 		home: () => shell.on && ctx ? home() : TALK,
 		show, hide,
-		async options(command: ExtensionCommandContext) {
-			if (!shell.active) { command.ui.notify("Start Pair with /pair:start before opening Options.", "info"); return; }
-			if (ctx?.cwd !== command.cwd) throw new Error("The current item changed; reopen Options.");
-			if (s.modal?.kind === "options") return;
-			if (s.modal || s.error) throw new Error("Close the current Pair dialog before opening Options.");
+		async settings(command: ExtensionCommandContext) {
+			if (!shell.active) { command.ui.notify("Start Pair with /pair:start before opening Settings.", "info"); return; }
+			if (ctx?.cwd !== command.cwd) throw new Error("The current item changed; reopen Settings.");
+			if (s.modal?.kind === "settings") return;
+			if (s.modal || s.error) throw new Error("Close the current Pair dialog before opening Settings.");
 			await show();
-			if (online()) go("options");
+			if (online()) go("settings");
 		},
 		sent, interact,
 		/** Setup cannot accidentally dispatch a native prompt; dialog text never enters this path. */

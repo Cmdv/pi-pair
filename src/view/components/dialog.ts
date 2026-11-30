@@ -7,14 +7,14 @@ import { Sheet } from "./sheet.ts";
 type Choice = Extract<Modal, { kind: "choice" }>;
 export type Action = Choice["options"][number];
 const noop = () => {};
-export const dialogHint = (c: Ctx) => ` ${c.p.fg("dim", "k keys · esc cancels")} `;
+export const dialogHint = (c: Ctx) => ` ${c.p.fg("dim", "esc cancels")} `;
 export function dialogOptions(options: Action[]): Action[] {
 	const cancel = options.find(([label]) => label === "Cancel" || label === "Back");
 	const main = options.filter((option) => option !== cancel);
 	if (main.length === 1 && main[0][0] === "Close" && !cancel) return main;
 	return [...main, [main.length ? "Cancel" : "Close", cancel?.[1] ?? noop]];
 }
-export function dialogRow(c: Ctx, labels: string[], selected: number, width: number, disabled: readonly string[] = [], offset = 0) {
+export function dialogRow(c: Pick<Ctx, "p">, labels: string[], selected: number, width: number, disabled: readonly string[] = [], offset = 0) {
 	const sheet = new Sheet();
 	const row = chipRow(c.p, labels.map((label, i) => ({ label, focused: selected === offset + i, disabled: disabled.includes(label), danger: /^(Delete|Forget|Remove)(?:$|…| )/.test(label) })), width);
 	sheet.add(row.lines);

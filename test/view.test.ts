@@ -23,8 +23,8 @@ test("the native prompt owns focus and destination cues, not the Pair footer", a
 			assert.ok(!h.draw(width).join("\n").includes(cue), "Pair does not duplicate prompt hints");
 		}
 	}
-	h.key("h"); h.key("f"); assert.match(h.text(), /Filter/); assert.match(h.text(), /New plan.*Start work/);
-	h.key(KEY.esc); h.key("k"); assert.match(h.text(), /Everywhere/);
+	h.key("h"); h.key("f"); assert.match(h.text(), /Filter/); assert.match(h.text(), /New plan.*New work/);
+	h.key(KEY.esc); h.key("s"); assert.match(h.text(), /Sections/);
 	assert.deepEqual(h.errors, []);
 });
 
@@ -61,9 +61,9 @@ test("Pi's π key takes priority on the page; Manage has a primary-first row and
 	const h = await harness(t, { place: "plan" });
 	h.key("π"); assert.match(h.text(), /\[π\]/); assert.notEqual(h.plan().closed, true);
 	h.key("p"); h.key("\x1bp"); assert.match(h.text(), /\[π\]/, "Alt+P, and ⌥P where it is Alt, opens the π tab too");
-	h.key("p"); h.key("m"); assert.match(h.text(), /▏Leave\s+Finish\s+Delete…\s+Cancel/); assert.match(h.text(), /k keys · esc cancels/);
+	h.key("p"); h.key("m"); assert.match(h.text(), /▏Leave\s+Finish\s+Delete…\s+Cancel/); assert.match(h.text(), /esc cancels/);
 	h.key("e"); h.key("d"); assert.match(h.text(), /▏Leave/); assert.notEqual(h.plan().closed, true);
-	h.key("k"); assert.match(h.text(), /Move between choices and actions/); h.key(KEY.esc); h.key(KEY.right); assert.match(h.text(), /▏Finish/); h.key(KEY.enter); await h.turn(); assert.equal(h.plan().closed, true);
+	h.key("k"); assert.match(h.text(), /▏Leave/); h.key(KEY.right); assert.match(h.text(), /▏Finish/); h.key(KEY.enter); await h.turn(); assert.equal(h.plan().closed, true);
 });
 
 test("clicking π from another Work's task keeps the native prompt and breadcrumb independent of the saved preview", async (t) => {
@@ -119,7 +119,7 @@ test("i opens the prompt, Esc returns with its draft, and hidden Pair leaves bot
 	assert.match(h.text(), /Esc Back/); assert.equal(h.state.editorText, "my unsent draft");
 	assert.equal(h.key(KEY.esc), true);
 	assert.match(h.text(), /i Write/);
-	h.key("k"); assert.match(h.text(), /Everywhere/); h.key(KEY.esc);
+	h.key("s"); assert.match(h.text(), /Sections/); h.key(KEY.esc);
 	assert.equal(h.key(KEY.esc), true, "Esc on Home stays in Pair");
 	assert.equal(h.key(KEY.esc), true, "a second Esc cannot reach Pi's abort or session tree");
 	h.key(KEY.focus); assert.doesNotMatch(h.text(), /Esc Back/, "Shift+Esc remains an alias");
@@ -147,7 +147,7 @@ test("focus reports follow composing, filters, modals and hidden Chat; sending n
 	assert.doesNotMatch(h.text(), /Esc Back/, "i remains literal filter input");
 	// Esc clears the filter and keeps typing; Esc in the empty filter returns to the list.
 	h.key(KEY.esc); await navigation(false); h.key(KEY.esc); await navigation(true); h.key("p");
-	h.key("k"); await navigation(false); h.key(KEY.esc); await navigation(true);
+	h.key("s"); await navigation(false); h.key(KEY.esc); await navigation(true);
 	h.key(KEY.toggle); await navigation(false); h.key(KEY.toggle); await navigation(true);
 	h.key(KEY.focus); await navigation(true);
 	const blocked = h.block("release");
@@ -173,7 +173,7 @@ test("focus reports follow composing, filters, modals and hidden Chat; sending n
 
 test("the overlay follows Pi's chat rows and empty spacer, survives narrow/short resizes, and leaves status rows visible", async (t) => {
 	const h = await harness(t);
-	for (const place of ["h", "p", "w", "l", "c", "o"]) {
+	for (const place of ["h", "p", "w", "l", "c", "s"]) {
 		h.key(place);
 		for (const width of [42, 64, 80, 100, 130]) for (const rows of [8, 16, 30, 48]) {
 			h.resize(rows); const lines = h.draw(width);
@@ -236,17 +236,17 @@ test("foreign extension dialogs receive keys and restore the view's focus withou
 	assert.equal(h.key("h"), true); assert.equal(h.state.editorText, "retained");
 });
 
-test("profile options show the current Work, preserve the native draft and never send a request", async (t) => {
+test("profile settings show the current Work, preserve the native draft and never send a request", async (t) => {
 	const h = await harness(t); h.state.editorText = "keep these words"; const original = structuredClone(h.record());
-	await h.command("/pair:options"); assert.match(h.text(), /This Work/); assert.doesNotMatch(h.text(), /Choose scope|Future Work defaults/);
-	const firstScope = h.draw(); h.key(KEY.tab); const nextScope = h.draw(); h.key("\x1b[Z");
-	assert.deepEqual(h.draw(), firstScope); h.key(KEY.right); h.key(KEY.left); assert.deepEqual(h.draw(), firstScope, "closed dropdowns ignore horizontal arrows");
+	await h.command("/pair:settings"); assert.match(h.text(), /This Work/); assert.doesNotMatch(h.text(), /Choose scope|Future Work defaults/);
+	const rail = h.draw(); h.key(KEY.right); const firstScope = h.draw(); h.key(KEY.left); assert.deepEqual(h.draw(), rail, "Left returns to Sections without editing");
+	h.key(KEY.enter); h.key(KEY.tab); const nextScope = h.draw(); h.key("\x1b[Z"); assert.deepEqual(h.draw(), firstScope);
 	h.key(KEY.down); assert.deepEqual(h.draw(), nextScope); assert.match(h.text(), /▌Learning\s+\[/);
 	h.key(KEY.up); assert.deepEqual(h.draw(), firstScope); h.key(KEY.enter); assert.match(h.text(), /▌Driving\s+\[ .*▾ \]/);
 	const highlight = backgroundAnsi(paletteFor(h.theme).control.text, h.theme.getColorMode());
 	h.key(KEY.up); assert.ok(h.draw().some((line) => stripTerminalSequences(line).includes("○ You drive") && line.includes(highlight)), "Up highlights an option without choosing it"); h.key(KEY.esc); assert.deepEqual(h.draw(), firstScope); h.key(KEY.esc);
 	assert.equal(h.state.editorText, "keep these words"); assert.deepEqual(h.record(), original); assert.equal(h.state.contracts.length, 0);
-	await h.command("/pair:options"); h.key("2"); h.key(KEY.enter); await h.pick("Tests first (TDD)");
+	await h.command("/pair:settings"); h.key("2"); h.key(KEY.enter); await h.pick("Tests first (TDD)");
 	assert.equal(h.record().profile.create, "tdd"); assert.equal(h.record().profile.run, "handback"); assert.match(h.text(), /Fixed by Tests first/);
 	h.key(KEY.down); h.key(KEY.enter); assert.match(h.text(), /Fixed by Tests first/); await h.pick("Close"); assert.equal(h.record().profile.run, "handback"); h.key("2"); h.key(KEY.enter); await h.pick("With changes");
 	assert.equal(h.record().profile.run, "handback"); assert.equal(h.state.contracts.length, 0); assert.equal(h.state.editorText, "keep these words");
@@ -286,7 +286,7 @@ test("Interval opens one frozen comparison per file, with one editor preview or 
 		h.key(KEY.enter); await h.turn(); assert.equal(previews().length, 1); assert.equal(previews()[0].files.length, 1);
 		assert.equal(previews()[0].focus, undefined); assert.equal(previews()[0].files[0].before, "before\n"); assert.equal(previews()[0].files[0].after, "SECOND_MODEL_VERSION\n");
 		if (failed) { assert.match(h.text(), /SECOND_MODEL_VERSION/); assert.doesNotMatch(h.text(), /UNIQUE_REVIEW_AFTER|My intervening edit|const b/); outlined(); }
-		else { h.key("k"); assert.match(h.text(), /Esc/); h.key(KEY.esc); }
+		else { h.key("s"); assert.match(h.text(), /Sections/); h.key(KEY.esc); }
 		h.key(" "); h.key(KEY.enter); await h.turn();
 		assert.equal(previews().length, 1, "repeated Enter keeps the same editor preview or local reader open");
 		if (failed) assert.match(h.text(), /SECOND_MODEL_VERSION/);
@@ -325,7 +325,7 @@ test("Interval opens one frozen comparison per file, with one editor preview or 
 	});
 });
 
-test("terminal reviews and Keys open at the top, page with arrows, and do not snap back during wheel scrolling", async (t) => {
+test("terminal reviews and Settings open at the top, page with arrows, and do not snap back during wheel scrolling", async (t) => {
 	const h = await harness(t), before = Array.from({ length: 2500 }, (_, i) => `BEFORE ${i}`).join("\n"), after = Array.from({ length: 2500 }, (_, i) => `AFTER ${i}`).join("\n");
 	const cache = reviewText(), file = { path: "a.txt", before, after }, c = { t: h.theme, p: painter(h.theme, true), w: 40 };
 	assert.match(cache.text(file), /exact full-file replacement/); assert.match(cache.text(file), /No newline at end of file/);
@@ -348,9 +348,9 @@ test("terminal reviews and Keys open at the top, page with arrows, and do not sn
 	assert.doesNotMatch(h.text(), /Notes and guidance on your code/, "an empty Cards section reserves no rows beside the local reader");
 	h.key(KEY.esc); assert.match(h.text(), /▌~ a\.txt[^\n]*✓/); assert.doesNotMatch(h.text(), /AFTER 2499/, "Esc returns to the viewed file row");
 	h.key(KEY.esc); await h.turn(); assert.equal(h.state.views.some(([method]) => method === "diff_close"), false);
-	h.key("k"); assert.match(h.text(), /Here/);
-	h.key("\x1b[6~"); assert.doesNotMatch(h.text(), /\bHere\b/); assert.match(h.text(), /▏Close/, "Close stays pinned while paging");
-	h.key("\x1b[5~"); assert.match(h.text(), /\bHere\b/);
+	h.key("s"); h.key("3"); assert.match(h.text(), /▌Save to/);
+	h.key("\x1b[6~"); assert.doesNotMatch(h.text(), /▌Save to/); assert.match(h.text(), /Close/, "Close stays pinned while paging");
+	h.key("\x1b[5~"); assert.match(h.text(), /▌Save to/);
 	assert.deepEqual(h.errors, []);
 });
 
@@ -383,7 +383,7 @@ test("a different subject uses a fresh session only by choice; returning restore
 
 test("saving an empty Work stays passive; its first request asks and can start separately", async (t) => {
 	const h = await harness(t); await h.say("Previous subject"); const first = h.session.sessionFile, calls = h.state.contracts.length;
-	h.key("h"); h.click("Start work"); for (const ch of "Work title") h.key(ch);
+	h.key("h"); h.click("New work"); for (const ch of "Work title") h.key(ch);
 	h.click("Without a plan"); h.click("Continue to profile"); h.click("Continue to goal"); h.click("Continue to start"); await h.turn();
 	assert.equal(h.session.sessionFile, first); assert.equal(h.state.contracts.length, calls);
 	assert.match(h.text(), /New work · Start/); await h.pick("Start work");

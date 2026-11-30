@@ -3,8 +3,8 @@ import { sliceByColumn, stripTerminalSequences, truncateToWidth } from "@earendi
 import { fitTo, height, spread, W, wrap, safeText, type Status, type Tone } from "../theme/paint.ts";
 import { chipRow, filledChip } from "./chip.ts";
 import { paletteFor } from "../theme/palette.ts";
-import { isOn, type Ctx, type Filter, type Nav, type Rect } from "../shell/state.ts";
-export const RESERVED = ["h", "p", "w", "o", "k", "b", "?", "i", "r"];
+import { isOn, type Ctx, type Filter, type Rect } from "../shell/state.ts";
+export const RESERVED = ["h", "p", "w", "s", "b", "?", "i", "r"];
 /** Conversation text starts after a message's one column of padding. */
 export const CHAT_TEXT_INSET = 1;
 const EDGE = "│╎┃║▌▐▏▕", FRAME = /^[\s\u2500-\u259f]*$/u;
@@ -88,6 +88,11 @@ export const bar = (c: Ctx, id: string) => isOn(c, id) ? c.p.fg("controlFocus", 
 export const hot = (c: Pick<Ctx, "p">, label: string, at: number | undefined, base: Tone = "text") => at === undefined || !c.p.active ? c.p.fg(base, label) : c.p.fg(base, label.slice(0, at)) + c.p.bold(c.p.fg("key", label[at])) + c.p.fg(base, label.slice(at + 1));
 export const statusText = (c: Ctx, st: Status) => c.p.fg(st.tone, `${st.glyph ? `${st.glyph} ` : ""}${st.word}`);
 export const section = (c: Ctx, title: string, info = "") => ` ${c.p.bold(c.p.fg("pageHeading", title))}  ${c.p.fg("muted", info)}`;
+/** A band heading inside a panel: its title on a full-width fill. */
+export function subhead(c: Pick<Ctx, "p" | "t">, title: string, width: number): string {
+	const text = fitTo(` ${c.p.bold(title)}`, width);
+	return c.p.active ? c.p.surface(text, width, paletteFor(c.t).card) : text;
+}
 /** A list section's heading: its title in the page colour, a dim count, then a quiet rule to the edge. */
 export function sectionRule(c: Pick<Ctx, "p">, title: string, count: number, width: number): string {
 	const head = ` ${c.p.bold(c.p.fg("pageHeading", title))}  ${c.p.fg("dim", String(count))} `;
@@ -132,9 +137,10 @@ export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: strin
 	const focusable = opts.focusable ?? !opts.plain;
 	const items = labels.map((label) => {
 		const at = auto.get(label), key = opts.noKeys ? undefined : opts.keys?.[label] ?? (at === undefined ? undefined : label[at]?.toLowerCase());
-		const id = `${opts.id ?? "a"}:${label}`, initial = key !== undefined && label[0]?.toLowerCase() === key;
-		// Keep existing non-initial bindings visible without colouring the middle of a word.
-		return { id, label, focused: focusable && isOn(c, id), keyAt: initial ? 0 : undefined, prefixKey: initial ? undefined : key,
+		const id = `${opts.id ?? "a"}:${label}`;
+		// A plain mnemonic can start any word. Show modified bindings explicitly (e.g. ⇧P New plan).
+		const initial = key && /^[a-z]$/.test(key) ? [...label.matchAll(/\b[a-z]/gi)].find(m => m[0].toLowerCase() === key)?.index : undefined;
+		return { id, label, focused: focusable && isOn(c, id), keyAt: initial, prefixKey: initial !== undefined ? undefined : key && /^[A-Z]$/.test(key) ? `⇧${key}` : key,
 			key, disabled: opts.disabled?.includes(label), selected: opts.chosen === undefined ? undefined : opts.chosen === label };
 	});
 	const row = chipRow(c.p, items, c.w, opts.lead ? fitTo(` ${c.p.fg("muted", opts.lead)}`, 12) : opts.lead === "" || opts.id === "foot" || opts.id === "reserve" ? "" : " ");

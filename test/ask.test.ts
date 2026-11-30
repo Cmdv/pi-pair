@@ -86,7 +86,7 @@ test("tabs move back and forth, keep answers, and submit with skipped questions"
 	assert.match(screens[10], /✓ Visibility[\s\S]*✓ Licence[\s\S]*3\. Other… AGPL/);
 	assert.match(screens[11], /Your answer[\s\S]*─+[\s\S]*AGPL/);
 	assert.match(screens[15], /✓ Visibility[\s\S]*1\. Public/);
-	assert.match(screens.at(-1)!, /Submit[\s\S]*Check user answers[\s\S]*Visibility: Private[\s\S]*Licence: AGPL![\s\S]*npm: skipped[\s\S]*1\. Submit answers/);
+	assert.match(screens.at(-1)!, /Submit[\s\S]*Check user answers[\s\S]*Visibility: Private[\s\S]*Licence: AGPL![\s\S]*npm: skipped[\s\S]*│ ─+ │\n│ ▏Submit answers +Cancel/);
 	assert.deepEqual(answers, [{ answer: "Private", typed: false }, { answer: "AGPL!", typed: true }, null]);
 });
 

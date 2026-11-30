@@ -35,10 +35,10 @@ for (const [width, height] of SIZES) {
 	test(`the trail row keeps Home's keys wherever focus is, and drops them when they don't fit (${width}×${height})`, async (t) => {
 		const { h } = await home(t, height), before = h.snapshot();
 		const hint = () => { const row = plain(h, width)[2]; assert.match(row, /^ Home {2,}/); assert.ok(row.endsWith(HOME_HINT), `${row} ends with ${HOME_HINT}`); };
-		// The list, a Plan's Works, Filter, View (closed and open), the page bar and Keys.
+		// The list, a Plan's Works, Filter, View (closed and open), the page bar and Settings.
 		hint(); for (const key of [KEY.down, KEY.right, "f", KEY.tab, KEY.enter]) { h.key(key); hint(); }
 		h.key(KEY.esc); for (let i = 0; i < 7; i++) h.key(KEY.down);
-		hint(); h.key("k"); hint(); h.key(KEY.esc);
+		hint(); h.key("s"); hint(); h.key(KEY.esc);
 		assert.equal(plain(h, 50)[2], " Home", "a hint that doesn't fit is left out");
 		assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.snapshot(), before); assert.deepEqual(h.errors, []);
 	});
@@ -92,7 +92,7 @@ for (const [width, height] of SIZES) {
 	test(`the focused row's details sit above the bar, with a blank row either side (${width}×${height})`, async (t) => {
 		const { h } = await home(t, height);
 		const details = () => {
-			const rows = plain(h, width), bar = rows.findIndex((row) => /New plan\s+Start work/.test(row));
+			const rows = plain(h, width), bar = rows.findIndex((row) => /⇧P New plan\s+⇧W New work/.test(row));
 			assert.equal(rows[bar - 1], "", "a blank row above the page bar"); assert.equal(rows[bar - 3], "", "a blank row below the list"); return rows[bar - 2];
 		};
 		h.key(KEY.down); assert.match(details(), /^ Shimmer plugin  Goal: Do the flow\.  Tasks: 2 of 2 accepted  Made \S/);
@@ -108,7 +108,7 @@ for (const [width, height] of SIZES) {
 		await h.edit(async (s) => { for (let i = 0; i < 30; i++) await s.createWork({ title: `Extra ${i}` }); });
 		const rows = () => plain(h, width), heading = (name: string) => rows().find((row) => row.startsWith(` ${name}  `)) ?? "";
 		// The row under the last section, just above the details.
-		const under = () => { const all = rows(); return all[all.findIndex((row) => /New plan\s+Start work/.test(row)) - 3]; };
+		const under = () => { const all = rows(); return all[all.findIndex((row) => /⇧P New plan\s+⇧W New work/.test(row)) - 3]; };
 		const focused = () => rows().find((row) => row.includes("▌")) ?? "";
 		assert.match(heading("Plans"), /^ Plans  2 ─+/); assert.match(heading("Works without a plan"), /^ Works without a plan  32 ─+$/);
 		assert.match(under(), /↓ more$/); assert.doesNotMatch(rows().join("\n"), /Extra 0\b/, "the long section shows only its share");
@@ -128,7 +128,7 @@ for (const [width, height] of SIZES) {
 test("reaching Filter by arrows or Tab puts the cursor in it, as f does", async (t) => {
 	const { h } = await home(t, 40), before = h.snapshot(), toolbar = () => plain(h, 120)[4];
 	h.key(KEY.up); assert.match(toolbar(), /^ Filter \[/); assert.doesNotMatch(toolbar(), /▌/, "the field's own focus shows; no ▌ beside it");
-	h.key("s"); h.key("k"); assert.match(toolbar(), /Filter \[ sk\s+\] {2}3 shown/, "letters are typed, not Start work or Keys");
+	h.key("s"); h.key("k"); assert.match(toolbar(), /Filter \[ sk\s+\] {2}3 shown/, "letters are typed, not page shortcuts");
 	// Esc clears and keeps the cursor; Esc in an empty filter returns to the list.
 	h.key(KEY.esc); assert.match(toolbar(), /Filter \[ name, goal or task/); h.key("x"); assert.match(toolbar(), /Filter \[ x\s+\]/);
 	h.key(KEY.esc); h.key(KEY.esc); assert.match(plain(h, 120).find((row) => row.includes("▌")) ?? "", /Unused plan/);

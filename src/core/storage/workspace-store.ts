@@ -1,11 +1,11 @@
 /** Canonical workspace persistence. SQLite serializes writes; effects and cancellation stay session-local. */
 import { randomUUID } from "node:crypto";
-import { constants, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync, type BigIntStats } from "node:fs";
+import { constants, closeSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync, type BigIntStats } from "node:fs";
 import { WorkspaceLeaseError } from "./lease.ts";
 export { WorkspaceLeaseError } from "./lease.ts";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { recordAnswers, submitAnswers, approved, markdown, taskHash, taskTitle, type Plan, type Task } from "../plans/plan.ts";
+import { recordAnswers, submitAnswers, approved, markdown, taskTitle, type Plan, type Task } from "../plans/plan.ts";
 import { allocatedAdditions, checkAppend, validateAdditions, type AppendBatch } from "../plans/append.ts";
 import type { Profile } from "../work/profile.ts";
 import { codeChunk } from "../work/cards.ts";

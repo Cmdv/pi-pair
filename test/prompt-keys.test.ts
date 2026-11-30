@@ -58,7 +58,7 @@ test("Ctrl+C leaves a Pair filter for the prompt without bypassing a modal", asy
 	assert.equal(h.key("z"), false, "Ctrl+C opens the prompt even while filtering");
 	h.key(KEY.esc); h.key("i");
 	assert.equal(h.key("z"), false, "returning to Pair must not resume filter typing");
-	h.key(KEY.esc); h.key("k");
+	h.key(KEY.esc); h.key("s");
 	assert.equal(h.key("\x03"), true);
 	assert.equal(h.key("z"), true, "a modal still owns its input");
 	assert.match(h.text(), /Everywhere/);

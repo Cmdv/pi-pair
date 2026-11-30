@@ -38,7 +38,9 @@ export function contentViewport(p: Paint, lines: string[], width: number, rows: 
 }
 /** A dialog's frame is page-coloured with a bold title on the left and a dim hint on the right; an open menu's frame is amber. */
 export type FrameTone = "pageBorder" | "controlFocus";
-/** Callers supply unframed content and optional pinned rows, never their own outer scroll logic. A plain title is styled here. */
+/** One quiet inset rule, in the same cells as the action row (width excludes any frame edges). */
+export const footerRule = (p: Paint, width: number) => ` ${p.fg("borderMuted", "─".repeat(Math.max(0, width - 2)))}`;
+/** `aboveFooter` holds pinned context; `fixed` holds actions. Menus with no actions get only the bottom edge. */
 export function modalBox(p: Paint, body: Sheet, width: number, opts: { title?: string; right?: string; tone?: FrameTone } = {}): Sheet {
 	const tone = opts.tone ?? "pageBorder", styled = opts.title && !opts.title.includes("\x1b") ? ` ${p.bold(p.fg("pageHeading", opts.title.trim()))} ` : opts.title;
 	const sheet = new Sheet(), room = Math.max(0, width - 6), title = styled ? truncateToWidth(styled, room, "…") : undefined;
@@ -49,8 +51,13 @@ export function modalBox(p: Paint, body: Sheet, width: number, opts: { title?: s
 	sheet.sticky = [top, ...body.sticky.map(line)];
 	sheet.stickyRects = body.stickyRects.map((r) => ({ ...r, x: r.x + 1, y: r.y + 1 }));
 	sheet.lines = body.lines.map(line); sheet.take(body, 1, 0, width - 2);
-	sheet.fixed = new Sheet(); sheet.fixed.lines = [...(body.fixed?.lines ?? []).map(line), bottom];
-	if (body.fixed) sheet.fixed.take(body.fixed, 1, 0, width - 2);
+	const foot = sheet.fixed = new Sheet();
+	if (body.aboveFooter) { foot.take(body.aboveFooter, 1, 0, width - 2); foot.add(body.aboveFooter.lines.map(line)); }
+	if (body.fixed?.lines.length) {
+		foot.add([line(footerRule(p, width - 2))]);
+		foot.take(body.fixed, 1, foot.lines.length, width - 2); foot.add(body.fixed.lines.map(line));
+	}
+	foot.add([bottom]);
 	return sheet;
 }
 export function modalViewport(p: Paint, card: Sheet, width: number, maxHeight: number, state: ViewportState,
@@ -70,17 +77,27 @@ export function modalViewport(p: Paint, card: Sheet, width: number, maxHeight: n
 	const body = contentViewport(p, card.lines.map((line) => sliceByColumn(line, 1, Math.max(0, width - 2), true)), width - 2, rows, state,
 		{ focus, reveal, caret: opts.caret, bar: opts.bar, redraw: opts.redraw, activity: opts.activity });
 	state.choice = opts.choice; state.tab = opts.tab;
-	// Readers reserve a footer row before the bottom edge; position is based on this exact viewport, including after resize.
+	// The brief reader's progress shares the Close row, never the divider or the button's cells.
 	if (opts.progress && fixed.length >= 2) {
 		const position = `${state.end ? Math.round((state.top + state.rows) / Math.max(1, card.lines.length) * 100) : 100}%`;
 		const status = [state.top ? "↑ more" : "", state.top < state.end ? "↓ more" : "", position].filter(Boolean).join(" · ");
-		fixed[fixed.length - 2] = p.fg(edge, "│") + fitTo(` ${p.fg("dim", status)}`, width - 2) + p.fg(edge, "│");
+		const i = fixed.length - 2, end = Math.max(1, ...(card.fixed?.rects ?? []).filter(r => r.y === fixedCut + i).map(r => r.x + r.w));
+		const text = W(status) <= width - end - 3 ? status : position, start = width - W(text) - 2;
+		if (start > end) fixed[i] = sliceByColumn(fixed[i], 0, start, true) + p.fg("dim", text) + " " + p.fg(edge, "│");
+	}
+	const rects: Rect[] = [...card.stickyRects.filter((r) => r.y + r.h <= head.length)];
+	// A section rail stays beside the editor when the editor scrolls. On a short terminal keep the selected section in view.
+	if (card.rail) {
+		const rail = card.rail, current = rail.rects.find(r => r.current), top = Math.max(0, (current?.y ?? 0) + Math.min(current?.h ?? 1, rows) - rows);
+		for (let i = 0; i < rows; i++) body[i] = fitTo(rail.lines[top + i] ?? "", card.railW) + sliceByColumn(body[i], card.railW, width - 2 - card.railW, true);
+		for (const r of rail.rects) if (r.y + r.h > top && r.y < top + rows) rects.push({ ...r, x: 1 + r.x,
+			y: head.length + Math.max(0, r.y - top), h: Math.min(r.y + r.h, top + rows) - Math.max(top, r.y) });
 	}
 	const lines = [...head, ...body.map((line) => p.fg(edge, "│") + line + p.fg(edge, "│")), ...fixed].map((line) => p.modal(line, width));
-	const rects: Rect[] = [...card.stickyRects.filter((r) => r.y + r.h <= head.length)];
 	for (const r of card.rects) if (r.y + r.h > state.top && r.y < state.top + rows) rects.push({ ...r,
 		y: Math.max(r.y, state.top) - state.top + head.length, h: Math.min(r.y + r.h, state.top + rows) - Math.max(r.y, state.top) });
-	for (const r of card.fixed?.rects ?? []) if (r.y + r.h > fixedCut) rects.push({ ...r, y: r.y - fixedCut + head.length + rows });
+	for (const r of card.fixed?.rects ?? []) if (r.y + r.h > fixedCut) rects.push({ ...r,
+		y: Math.max(0, r.y - fixedCut) + head.length + rows, h: r.y + r.h - Math.max(fixedCut, r.y) });
 	if (state.end && opts.bar?.visible) rects.push({ id: "modal-scroll", x: width - 2, y: head.length, w: 1, h: rows, region: "modal" });
 	return { lines, rects, bodyY: head.length, bodyH: rows };
 }

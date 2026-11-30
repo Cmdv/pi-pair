@@ -11,7 +11,7 @@ In a pi-pair **source checkout** with dependencies installed, run `npm run galle
 | Without Plan, Learning off | **3A** — standalone guidance on the Plan acceptance guard | **3B** — a delivered change followed by a blocked handback |
 | Without Plan, Learning on | **4A** — goal-only Walkthrough; **4B** — Work-local outline, Practice with a failed then passed code check | **4C** — completed goal-only Walkthrough; **4D** — missed prediction with a follow-up review question |
 
-**Start with 2A and 2C**. Open **Trace cadence** in each: the task brief belongs to the same Plan, but only 2C has completed it. In 2A open the step, read the first prose-only lesson, then go to the next lesson (**Read the policy**) and open its Cards. There is a plain Read card, an updated Code card, a follow-up card with its own conversation, and a separate step Reference. Compare with 2B’s practice steps or 1B’s Build cards. **Options** shows each Work’s driver, help or pauses, and test settings; 1B has TDD with a saved handback cadence.
+**Start with 2A and 2C**. Open **Trace cadence** in each: the task brief belongs to the same Plan, but only 2C has completed it. In 2A open the step, read the first prose-only lesson, then go to the next lesson (**Read the policy**) and open its Cards. There is a plain Read card, an updated Code card, a follow-up card with its own conversation, and a separate step Reference. Compare with 2B’s practice steps or 1B’s Build cards. **Settings** shows each Work’s driver, help or pauses, and test settings; 1B has TDD with a saved handback cadence.
 
 ## Other states to inspect
 

@@ -189,11 +189,11 @@ for (const kind of ["work", "plan"] as const) test(`a fresh conversation gates t
 	assert.doesNotMatch(h.text(), /Which Pi session/); assert.deepEqual(h.errors, []);
 });
 
-test("a later conflicting restart asks again, while browsing and Options never do", async (t) => {
+test("a later conflicting restart asks again, while browsing and Settings never do", async (t) => {
 	const e = await navigation(t), { h } = e, current = h.session;
 	await h.command(`/pair:start ${e.beta}`); await h.pick("Manage Work");
 	assert.doesNotMatch(h.text(), /Which Pi session/); h.key(KEY.esc);
-	await h.command("/pair:options"); assert.doesNotMatch(h.text(), /Pi session|\bsession\b/i); h.key(KEY.esc);
+	await h.command("/pair:settings"); assert.doesNotMatch(h.text(), /Pi session|\bsession\b/i); h.key(KEY.esc);
 	await h.say("Start beta here");
 	assert.match(h.text(), /Which Pi session/); assert.match(h.text(), /Sketch alpha is open/);
 	assert.match(h.text(), /leaves Sketch alpha saved/); await h.turn();

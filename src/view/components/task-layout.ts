@@ -1,7 +1,7 @@
 /** Work's tasks/cards, selected task and task-specific side panel share one geometry. */
 import { fitTo, safeText, W, wrap } from "../theme/paint.ts";
 import { mountActivity } from "../conversation/activity.ts";
-import { Sheet, chips, hotkeys } from "./sheet.ts";
+import { Sheet, chips } from "./sheet.ts";
 import { actionLabel } from "./action-labels.ts";
 import { conversation, type ChatNotes } from "../conversation/conversation.ts";
 import { intervalPanel } from "../pages/work/changes.ts";
@@ -92,18 +92,14 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	const labels = [...new Set([...step.labels, ...footer.labels.filter((label) => label !== "Learning" || !content?.setup)])];
 	const display = (label: string) => actionLabel(label, mode === "work" && !s.workCards);
 	const keys = Object.fromEntries(Object.entries({ ...footer.keys, ...step.keys }).map(([label, key]) => [display(label), display(label) === label ? key : display(label)[0].toLowerCase()]));
-	// Mirror the actual page-bar allocation: See cards can reserve s, so never advertise a key that starts another action.
-	const shown = labels.map(display), bound = Object.fromEntries(Object.entries(keys).filter(([label]) => shown.includes(label)));
-	const automatic = hotkeys(shown.filter((label) => !bound[label]), Object.values(bound));
-	const startKey = keys["Start task"] ?? (automatic.has("Start task") ? "s" : undefined);
 	// Offer the existing explicit action where an unstarted Build task is opened, without changing its page-bar shortcut or guards.
 	const start = mode === "work" && !content && step.labels.includes("Start task");
 	if (start) {
 		const top = new Sheet();
-		chips({ ...c, w: cols.centre }, top, ["Start task"], step.act, { id: "task-start", noKeys: startKey !== "s", keys: { "Start task": "s" }, plain: true, disabled: [...step.disabled ?? [], ...footer.disabled ?? []] });
+		chips({ ...c, w: cols.centre }, top, ["Start task"], step.act, { id: "task-start", keys, plain: true, disabled: [...step.disabled ?? [], ...footer.disabled ?? []] });
 		const y = sheet.sticky.length;
 		sheet.sticky.push(...top.lines, "");
-		// The page bar owns the shortcut and Keys entry; this is only a second mouse target for the same action.
+		// The page bar owns the shortcut; this is only a second mouse target for the same action.
 		sheet.stickyRects.push(...top.rects.map((rect) => ({ ...rect, y: rect.y + y, key: undefined, label: undefined })));
 	}
 	if (mode === "learn" || content) {

@@ -7,7 +7,7 @@ import { filledChip } from "../src/view/components/chip.ts";
 import { dialogHint, dialogOptions, dialogRow } from "../src/view/components/dialog.ts";
 import { dropdownCard, dropdownControl, dropdownField } from "../src/view/components/dropdown.ts";
 import { formColumn, formRow } from "../src/view/components/form.ts";
-import { modalBox } from "../src/view/components/modal-frame.ts";
+import { modalBox, modalViewport, viewportState } from "../src/view/components/modal-frame.ts";
 import { Sheet } from "../src/view/components/sheet.ts";
 import { stateMark } from "../src/view/components/status.ts";
 import { fieldKey, inputField, textEditor } from "../src/view/components/text-input.ts";
@@ -44,9 +44,9 @@ for (const appearance of ["dark", "light"] as const) {
 		const [unavailable] = filledChip(p, { label: "Delete…", disabled: true, focused: true, danger: true, keyAt: 0 }, 40);
 		assert.equal(plain(unavailable), " Delete… "); assert.ok(unavailable.includes(bg(palette.chip)) && unavailable.includes(dim), "unavailable keeps its fill with dim text");
 		for (const colour of [palette.key, palette.danger, palette.control.focus]) assert.ok(!unavailable.includes(fg(colour)), "no key letter, red text or focus marker");
-		const [destructive] = filledChip(p, { label: "Delete…", danger: true }, 40), [keyed] = filledChip(p, { label: "New plan", keyAt: 0 }, 40);
+		const [destructive] = filledChip(p, { label: "Delete…", danger: true }, 40), [keyed] = filledChip(p, { label: "New plan", keyAt: 4 }, 40);
 		assert.ok(destructive.includes(fg(palette.danger)) && !destructive.includes(fg(palette.buttonText)));
-		assert.ok(keyed.includes(`${fg(palette.key)}N`) && keyed.includes(fg(palette.buttonText)), "only the shortcut letter is red");
+		assert.ok(keyed.includes(`${fg(palette.key)}p`) && keyed.includes(fg(palette.buttonText)), "only the shortcut letter is red");
 		const wrapped = filledChip(p, { label: "Keep the existing public scope for everyone", selected: false }, 24, 2);
 		assert.equal(wrapped.length, 2); assert.ok(wrapped.every((line) => visibleWidth(line) === visibleWidth(wrapped[0])));
 		assert.match(plain(wrapped[0]), /^ ○ Keep/); assert.match(plain(wrapped[1]), /^ {3}\S/, "a wrapped answer hangs under its first line's text");
@@ -58,8 +58,9 @@ for (const appearance of ["dark", "light"] as const) {
 		assert.deepEqual(labels, ["Finish", "Delete…", "Cancel"]);
 		const body = new Sheet(); body.add(["Finish this Plan?"]); body.fixed = dialogRow(c, labels, 0, 40);
 		const card = modalBox(p, body, 44, { title: "Manage Plan", right: dialogHint(c) }), rows = [...card.sticky, ...card.lines, ...card.fixed!.lines];
-		assert.match(plain(rows[0]), /^╭─ Manage Plan ─+ k keys · esc cancels ─╮$/); assert.equal(visibleWidth(rows[0]), 44);
+		assert.match(plain(rows[0]), /^╭─ Manage Plan ─+ esc cancels ─╮$/); assert.equal(visibleWidth(rows[0]), 44);
 		assert.ok(rows[0].includes(fg(palette.pages.plans)) && rows[0].includes(dim), "a page-coloured frame and title, with a dim hint");
+		assert.equal(plain(rows.at(-3)!), `│ ${"─".repeat(40)} │`); assert.ok(rows.at(-3)!.includes(theme.getFgAnsi("borderMuted")));
 		assert.match(plain(rows.at(-2)!), /^│ ▏Finish {3}Delete… {3}Cancel\s+│$/); assert.match(plain(rows.at(-1)!), /^╰─+╯$/);
 		const [finish, remove] = filledChip(p, { label: "Finish", focused: true }, 40).concat(filledChip(p, { label: "Delete…", danger: true }, 40));
 		assert.ok(rows.at(-2)!.includes(finish) && rows.at(-2)!.includes(remove), "the focused main action and the red destructive action");
@@ -118,6 +119,26 @@ for (const appearance of ["dark", "light"] as const) {
 		assert.deepEqual(narrow.lines.map(plain), ["▌Name", " [ field ]"]);
 	});
 }
+
+test("modal action rows stay below one inset rule, with matching hit cells after scrolling and resizing", () => {
+	const { p } = look("dark"), body = new Sheet(), width = 22;
+	body.add(Array.from({ length: 35 }, (_, i) => `Content ${i}`));
+	body.aboveFooter = new Sheet(); body.aboveFooter.add(["Pinned context"]);
+	body.fixed = dialogRow({ p }, ["Save changes", "Cancel"], 0, width - 2);
+	const card = modalBox(p, body, width), view = viewportState();
+	for (const h of [10, 7, 5, 4, 10]) {
+		view.top = 20;
+		const { lines, rects } = modalViewport(p, card, width, h, view), rows = lines.map(plain);
+		assert.equal(rows.length, h); assert.ok(rows.some(s => s.includes("Content 20")));
+		const cancel = rects.find(r => r.id === "opt:1")!;
+		assert.equal(cancel.y, h - 2); assert.match(rows[cancel.y].slice(cancel.x, cancel.x + cancel.w), /Cancel/);
+		if (h >= 7) {
+			assert.equal(rows[h - 4], `│ ${"─".repeat(width - 4)} │`); assert.ok(rows[h - 5].includes("Pinned context"));
+			assert.ok(!rects.some(r => r.y === h - 4), "the divider is never a button");
+		}
+		for (const r of rects) assert.ok(r.y > 0 && r.y + r.h <= h - 1);
+	}
+});
 
 test("text fields leave typing, the cursor and multi-line keys to Pi's editor", () => {
 	initTheme("dark");

@@ -9,7 +9,7 @@ import { comparisonKey } from "../../../app/reviews.ts";
 import { fitTo, safeText, spread, wrap } from "../../theme/paint.ts";
 import { contentViewport, modalBox } from "../modal-frame.ts";
 import { Sheet, hot } from "../sheet.ts";
-import { dialogHint } from "../dialog.ts";
+import { dialogHint, dialogRow } from "../dialog.ts";
 import { reviewText } from "./text.ts";
 import type { Ctx } from "../../shell/state.ts";
 
@@ -253,43 +253,42 @@ export function reviewKey(m: Review, data: string, close: () => void) {
 	else if (matchesKey(data, Key.enter)) m.open();
 }
 
-export function reviewCard(c: Ctx, m: Review, width: number, maxH: number): Sheet {
+export function reviewCard(c: Ctx, m: Review, width: number, maxH: number, close: () => void): Sheet {
 	const { p } = c, sheet = new Sheet(), w = Math.max(1, width - 4);
-	const line = (text: string) => p.fg("pageBorder", "│") + ` ${fitTo(text, w)} ` + p.fg("pageBorder", "│");
+	const line = (text: string) => ` ${fitTo(text, w)}`;
 	const file = m.file(), selected = m.files[m.selected], visible = m.visible();
 	// Leave room for headings/details, but do not stretch a two-file review into a screen of blank rows.
 	const h = Math.max(1, Math.min(maxH, m.reader ? maxH : Math.max(4, visible.length) + 14));
 	const title = `${width < 60 ? m.title.replace("Review changes · ", "") : m.title}${m.handback ? ` · ${m.handback.index + 1}/${m.handback.total}` : ""}`;
-	const frame = modalBox(p, new Sheet(), width, { title: ` ${p.bold(p.fg("pageHeading", truncateToWidth(title, width - 6)))} `, right: dialogHint(c) });
-	const top = frame.sticky[0], bottom = frame.fixed!.lines.at(-1)!;
+	const frame = () => modalBox(p, sheet, width, { title: ` ${p.bold(p.fg("pageHeading", truncateToWidth(title, width - 6)))} `, right: dialogHint(c) });
+	const back = m.reader || m.overview && m.showing;
+	sheet.fixed = dialogRow(c, [back ? "Back" : "Close"], -1, width - 2);
+	sheet.fixed.rects[0].act = () => { if (!back) close(); else if (m.overview) m.hide(); else m.reader = false; };
 	const filterLabel = m.unreviewed ? m.overview ? "Not viewed yet" : "Unreviewed" : "All recorded";
 	const header = [line(p.fg("muted", m.overview ? `${m.files.length} files · ${m.reviewed.size} viewed` : `${m.files.length} files · ${m.files.reduce((n, row) => n + row.records.length, 0)} diffs · ${m.reviewed.size} reviewed`)),
 		...(m.files.length && m.notice ? wrap(p.fg("muted", safeText(m.notice)), w).map(line) : []),
 		line(p.fg("dim", m.query || m.typing ? `Filter: ${safeText(m.query)}${m.typing ? "█" : ""} · ${filterLabel}`
 			: `${safeText(m.scope)} · ${filterLabel}`))];
-	const footer: string[] = [];
-	// Borders and handback controls stay pinned; shrink optional chrome before content.
+	// Borders and actions stay pinned; shrink optional chrome before content.
 	const toolbar = new Sheet();
-	if (m.handbacks && h >= 4) {
-		let x = 2, text = "";
+	if (m.handbacks && h >= 6) {
+		let x = 1, text = "";
 		for (const [id, label, act] of [["older", "← Older", m.handback?.older], ["handbacks", "Earlier handbacks", m.handbacks], ["newer", "Newer →", m.handback?.newer]] as const) {
 			text += (id === "handbacks" ? hot(c, label, 0) : p.fg(act ? "accent" : "dim", label)) + " ";
-			if (act) toolbar.place(`review:${id}`, 1, x, label.length, 1, act);
+			if (act) toolbar.place(`review:${id}`, 0, x, label.length, 1, act);
 			x += label.length + 1;
 		}
 		toolbar.lines = [line(text)];
 	}
-	const innerH = h - 2 - toolbar.lines.length;
-	const head = header.slice(0, Math.max(0, innerH - 3)), foot = footer.slice(0, Math.min(2, Math.max(0, innerH - head.length - 2)));
-	const room = Math.max(1, innerH - head.length - foot.length);
-	sheet.sticky = [top, ...toolbar.lines, ...head]; sheet.stickyRects = toolbar.rects; sheet.fixed = new Sheet();
+	const innerH = h - 4 - toolbar.lines.length; // two borders, divider, Close/Back
+	const head = header.slice(0, Math.max(0, innerH - 3)), room = Math.max(1, innerH - head.length);
+	sheet.sticky = [...toolbar.lines, ...head]; sheet.stickyRects = toolbar.rects;
 	if (m.reader) {
 		const body = m.lines(c, w);
 		const view = { top: m.readerTop, rows: m.readerRows, end: m.readerEnd };
 		sheet.lines = contentViewport(p, body, w, room, view).map(line);
 		m.readerTop = view.top; m.readerRows = view.rows; m.readerEnd = view.end;
-		sheet.fixed.lines = [...foot, bottom];
-		return sheet;
+		return frame();
 	}
 	const detailH = room >= 7 ? Math.min(8, Math.floor(room / 2)) : room >= 3 ? 1 : 0;
 	m.rows = Math.max(1, room - detailH - (detailH ? 1 : 0));
@@ -303,7 +302,7 @@ export function reviewCard(c: Ctx, m: Review, width: number, maxH: number): Shee
 	});
 	if (!files.length) files.push(...wrap(p.fg("dim", !m.files.length ? safeText(m.notice) : "No files match. Clear the filter or show all files."), w));
 	sheet.lines = contentViewport(p, files, w, m.rows, view, { focus: { y: visible.indexOf(m.selected), h: 1 }, reveal: true }).map(line); m.top = view.top;
-	visible.slice(m.top, m.top + m.rows).forEach((index, row) => sheet.place(`review:file:${index}`, row, 1, width - 2, 1, () => { m.pane = "files"; m.select(index); if (m.overview) m.open(); }));
+	visible.slice(m.top, m.top + m.rows).forEach((index, row) => sheet.place(`review:file:${index}`, row, 0, width - 2, 1, () => { m.pane = "files"; m.select(index); if (m.overview) m.open(); }));
 	const detail = file && selected ? [
 		p.fg("accent", safeText(selected.path)),
 		p.fg("muted", safeText(file.why ?? "No explanation was recorded for this file.")),
@@ -316,8 +315,10 @@ export function reviewCard(c: Ctx, m: Review, width: number, maxH: number): Shee
 	const detailView = { top: m.detailTop, end: m.detailEnd, rows: m.detailRows };
 	const detailLines = contentViewport(p, details, w, detailH, detailView).map(line);
 	m.detailTop = detailView.top; m.detailEnd = detailView.end; m.detailRows = Math.max(1, detailView.rows);
-	sheet.fixed.lines = [...(detailH ? [line(spread(p.fg(m.pane === "details" ? "controlFocus" : "borderMuted", "╌ Details"), p.fg("dim", `${visible.length ? visible.indexOf(m.selected) + 1 : 0}/${visible.length} files`), w)),
-		...detailLines] : []), ...foot, bottom];
-	if (detailH) sheet.fixed.place("review:details", 0, 1, width - 2, detailH + 1, () => { m.pane = "details"; });
-	return sheet;
+	if (detailH) {
+		const details = sheet.aboveFooter = new Sheet();
+		details.add([line(spread(p.fg(m.pane === "details" ? "controlFocus" : "borderMuted", "╌ Details"), p.fg("dim", `${visible.length ? visible.indexOf(m.selected) + 1 : 0}/${visible.length} files`), w)), ...detailLines]);
+		details.place("review:details", 0, 0, width - 2, detailH + 1, () => { m.pane = "details"; });
+	}
+	return frame();
 }

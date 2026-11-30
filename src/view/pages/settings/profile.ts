@@ -1,4 +1,4 @@
-/** One Work profile component for setup and Options. Moving focus never changes a value. */
+/** One Work profile component for setup and Settings. Moving focus never changes a value. */
 import { effectiveRun, type Profile } from "../../../core/work/profile.ts";
 import { approachLabel } from "../../../core/learning/approach.ts";
 import { isOn, type Ctx, type Nav } from "../../shell/state.ts";

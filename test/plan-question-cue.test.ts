@@ -174,14 +174,14 @@ test("long inline questions wrap and remain readable by scrolling at compact wid
 	h.key(KEY.esc); assert.equal(h.plan().tasks[0].questions[1].answer, undefined);
 });
 
-test("a live task question waits behind Keys; Cancel skips it without recording an answer", async (t) => {
+test("a live task question waits behind Settings; Cancel skips it without recording an answer", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
 	h.state.script = [[call("live", "pair_ask", { questions: [{ label: "Scope", question: "Which scope should this task cover?", options: ["Small", "Large"] }] })]];
-	h.key("k"); const running = h.session.prompt("Ask about the task scope");
+	h.key("s"); const running = h.session.prompt("Ask about the task scope");
 	try {
 		await until(() => h.nativeDock().includes("? questions"), "live task question");
 		assert.match(h.text(), /Everywhere/); assert.equal(h.result("live"), undefined);
-		h.key(KEY.esc); // Closing Keys reveals the pending ask; it isn't a decision.
+		h.key(KEY.esc); // Closing Settings reveals the pending ask; it isn't a decision.
 		assert.match(h.text(), /Which scope should this task cover\?/); assert.match(h.text(), /0 of 1 answered/);
 		h.click("Cancel", true); await running; await h.turn(); assert.deepEqual(h.result("live").details.answers, [null]);
 		assert.equal(h.result("live")?.isError, false);

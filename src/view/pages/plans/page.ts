@@ -5,7 +5,7 @@ import type { Said } from "../../../app/conversation.ts";
 import { SPIN, W, fitTo, wrap, safeText, type Status } from "../../theme/paint.ts";
 import { paletteFor } from "../../theme/palette.ts";
 import { taskLabel } from "../../../app/requests/task-status.ts";
-import { Sheet, cards, chips, section, statusText } from "../../components/sheet.ts";
+import { Sheet, chips, section, statusText } from "../../components/sheet.ts";
 import { isOn, ownsView, planOf, subjectOf, showsItem, viewSnapshot, type Ctx, type Nav } from "../../shell/state.ts";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { openTalk } from "../../components/task-layout.ts";
@@ -91,9 +91,9 @@ export function planPage(c: Ctx, nav: Nav): Sheet {
 	return sheet;
 }
 function planFooter(c: Ctx, nav: Nav, sheet: Sheet): void {
-	const { shell, ctx } = c, entry = subjectOf(c)!, plan = planOf(c), own = ownsView(c), outlining = !initialOutlineReady(plan), left = { ...c, w: Math.max(1, c.w - 2) };
+	const { shell, ctx } = c, entry = subjectOf(c)!, plan = planOf(c), outlining = !initialOutlineReady(plan), left = { ...c, w: Math.max(1, c.w - 2) };
 	sheet.fixed = new Sheet();
-	const busy = workBusy(c) || shell.checking, create = "Start work";
+	const busy = workBusy(c) || shell.checking, create = "New work";
 	const addTask = (before?: string) => {
 		const origin = shell.subject, generation = shell.generation, owner = shell.entry(ctx.cwd);
 		if (!owner || (owner.kind === "plan" ? owner.id !== entry.id : owner.planId !== entry.id)) throw new Error("Open this Plan or a linked Work before requesting additions.");
@@ -130,7 +130,7 @@ function planFooter(c: Ctx, nav: Nav, sheet: Sheet): void {
 		"Manage Plan",
 	];
 	chips(left, sheet.fixed, labels, (label) => label === "Edit plan" ? (nav.go("plan", true, true), nav.openItem(entry)) : label === "Manage Plan" ? manage() : label === "New task" ? addTask() : label === "Change order" ? changeOrder(c, nav, plan) : nav.work(label),
-		{ pageBar: true, keys: { [create]: "s", "Edit plan": "e", "New task": "n", "Change order": "c", "Manage Plan": "m" }, plain: true });
+		{ pageBar: true, keys: { [create]: "W", "Edit plan": "e", "New task": "n", "Change order": "c", "Manage Plan": "m" }, plain: true });
 }
 export const planTalk = (c: Pick<Ctx, "s">) => c.s.planChat ?? true;
 /** Project saved Plan discussion into a read-only conversation; this never changes the Pi session owner. */
@@ -172,9 +172,9 @@ export function showTask(c: Pick<Ctx, "s">, id: string) {
 }
 export const taskPanels = (c: Pick<Ctx, "s" | "w">, talk = planTalk(c)) => workspaceColumns(c, true, talk);
 export function taskPage(c: Ctx, nav: Nav): Sheet {
-	const { p, s, w, shell } = c, plan = planOf(c), task = findTask(plan, s.task ?? ""), sheet = new Sheet(), entry = subjectOf(c)!;
+	const { p, s } = c, plan = planOf(c), task = findTask(plan, s.task ?? ""), sheet = new Sheet(), entry = subjectOf(c)!;
 	if (!task) { sheet.add([` ${p.fg("warning", "This task is no longer in the plan.")}`]); return sheet; }
-	const outlining = !initialOutlineReady(plan), own = ownsView(c), readOnly = !!s.previewProject || !entry.open || outlining;
+	const outlining = !initialOutlineReady(plan), readOnly = !!s.previewProject || !entry.open || outlining;
 	const cols = workspaceColumns(c, true, planTalk(c)), lw = cols.centre;
 	attachPlanPanels(c, nav, sheet, task);
 	const compact = (c.h ?? 30) <= 14, status = p.bold(statusText(c, taskStatus(c, task, outlining))), focused = centreFocused(c);

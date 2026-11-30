@@ -96,7 +96,7 @@ export function cardRange(c: Pick<Ctx, "s" | "shell" | "ctx">, id: string): Rang
 }
 
 /** An open card: its text, inline question or result, or the code you write and its checks. */
-export function cardBody(c: Ctx, sheet: Sheet, card: StepCard, cards: StepCard[], step: LessonStep, work: Work, model: boolean, nav: Nav) {
+export function cardBody(c: Ctx, sheet: Sheet, card: StepCard, cards: StepCard[], step: LessonStep, work: Work, nav: Nav) {
 	const { p } = c, iw = Math.max(16, c.w - 2);
 	const text = (inner: Sheet, markdownText: string, style = (line: string) => line) => inner.add(markdown(markdownText, iw).map((line) => ` ${style(line)}`));
 	const gap = () => { if (sheet.lines.length && sheet.lines.at(-1) !== "") sheet.add([""]); };

@@ -12,14 +12,13 @@ import { checkCard, cardSchema } from "../work/cards.ts";
 import { approved, taskSchema, validPendingAnswers } from "../plans/plan.ts";
 import { defaultProfile, profileSchema } from "../work/profile.ts";
 import { checkReview, savedReviewSchema } from "../work/reviews.ts";
-import { lessonPathSchema, type LessonPath, type LessonReadReceipt, checkLessonReadReceipt } from "../learning/lesson-model.ts";
+import { lessonPathSchema, type LessonReadReceipt, checkLessonReadReceipt } from "../learning/lesson-model.ts";
 import { checkLessonHistory, lessonHistoryId, nativeSubject } from "./lesson-history.ts";
 
 const strict = { additionalProperties: false } as const;
 export const uuidSchema = Type.String({ pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" });
 const integer = (minimum = 0) => Type.Integer({ minimum, maximum: Number.MAX_SAFE_INTEGER });
 const text = Type.String({ minLength: 1 });
-const digest = Type.String({ pattern: "^[a-f0-9]{64}$" });
 const date = Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$" });
 const taskId = Type.String({ pattern: "^[1-9][0-9]*$" });
 const scope = { workId: uuidSchema, contextId: uuidSchema };

@@ -2,7 +2,7 @@ import { getAgentDir, type ExtensionAPI, type ExtensionContext, type ToolCallEve
 import { PathNormalizer } from "./path/path-normalizer.ts";
 import { contentText } from "../app/conversation.ts";
 import { DRIVE_UNAVAILABLE, ProjectUnavailable } from "../core/projects/directory.ts";
-import { entryOf, workRecord } from "../app/workspace.ts";
+import { workRecord } from "../app/workspace.ts";
 import type { Run } from "../app/requests/run.ts";
 import type { Shell } from "../app/session.ts";
 import { pathFlavorForPlatform } from "./path/path-flavor.ts";

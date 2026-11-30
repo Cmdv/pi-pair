@@ -11,12 +11,12 @@ export function registerCommand(pi: ExtensionAPI, view: PairView, stop: (ctx: Ex
 			} catch (error) { view.error(error); }
 		},
 	});
-	pi.registerCommand("pair:options", {
-		description: "Open Pair options",
+	pi.registerCommand("pair:settings", {
+		description: "Open Pair settings",
 		handler: async (_args, ctx) => {
 			try {
-				if (ctx.mode !== "tui") { ctx.ui.notify("Pair's options need Pi's terminal UI.", "info"); return; }
-				await view.options(ctx);
+				if (ctx.mode !== "tui") { ctx.ui.notify("Pair's settings need Pi's terminal UI.", "info"); return; }
+				await view.settings(ctx);
 			} catch (error) { view.error(error); }
 		},
 	});

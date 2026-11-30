@@ -697,7 +697,6 @@ export class Shell {
 			this.send(run, `Try again · Task ${id}`, false);
 		} catch (error) { run.close(); throw error; }
 	}
-	private runtimeRoot() { return this.workspace!.store.root; }
 	/** Appending to a linked Plan stays in its Work's conversation; every other destination needs session ownership. */
 	ownsDestination(cwd: string, subject: string, step?: Scope["step"]) {
 		return subject === this.subject || step === "append" && this.entry(cwd)?.kind === "work" && this.entry(cwd)?.planId === subject;

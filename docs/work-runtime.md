@@ -3,7 +3,7 @@
 The live UI and workflow tools now use the fresh v1 workspace. There is no old
 record loader or migration. See [storage](workspace-storage.md) and the reviewed
 [contract](work-and-learning-contract.md). Task 4 adds the unified
-[Work setup and profile options](work-setup.md). Task 5 connects
+[Work setup and profile settings](work-setup.md). Task 5 connects
 [teaching, practice and reviewed memory](work-learning.md) to the same Work.
 Task 6 adds independent [collections and identity-scoped navigation](work-navigation.md).
 Task 7 adds [guarded shared Plan additions](shared-append.md) without widening Work scope.

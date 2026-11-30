@@ -4,9 +4,9 @@ import { homeOf, pageKey, Queue, sendsTo, TALK, unreadKey, unreadPlace, type At 
 import { Conversation, ROUTE } from "../src/app/conversation.ts";
 
 const at: At = { place: "task", task: { id: "4", name: "Check questions" }, subject: { title: "Learning", onPlan: true, kind: "plan" } };
-test("a message's home is fixed from its page; lists, Options and Chat belong to Talk, not the selected task", () => {
+test("a message's home is fixed from its page; lists, Settings and Chat belong to Talk, not the selected task", () => {
 	assert.deepEqual(homeOf(at), { key: "task:4", label: "Task 4 · Check questions", place: "task" });
-	for (const place of ["home", "options", "talk"] as const) assert.equal(homeOf({ ...at, place }), TALK);
+	for (const place of ["home", "settings", "talk"] as const) assert.equal(homeOf({ ...at, place }), TALK);
 	const card = homeOf({ ...at, place: "work", card: { id: "c1", label: "Card 1 · Why" }, subject: { ...at.subject!, kind: "work" } });
 	assert.deepEqual([card.key, card.label, card.card], ["work", "Ask about Card 1 · Why", "c1"], "a card's question goes to the Work, tagged with its card");
 	for (const place of ["plan", "task"] as const) assert.equal(homeOf({ ...at, place, subject: { ...at.subject!, kind: "work" } }), TALK, "attached plans are read only");

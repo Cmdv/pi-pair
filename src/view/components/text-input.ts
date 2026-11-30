@@ -1,13 +1,46 @@
 /** Dialog text stays local: shared prompt-style fields, never Pi's unsent chat draft. */
-import { getSelectListTheme, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
+import { getSelectListTheme, type ExtensionContext, type KeybindingsManager, type Theme } from "@earendil-works/pi-coding-agent";
 import { CURSOR_MARKER, Editor, Key, matchesKey, renderFakeCursor, stripTerminalSequences, truncateToWidth, type TUI } from "@earendil-works/pi-tui";
 import { fitTo, painter, safeText, W, wrap } from "../theme/paint.ts";
 import { Sheet } from "./sheet.ts";
 import { chipRow } from "./chip.ts";
 import { modalBox, modalViewport, viewportKey, viewportState, scrollViewport } from "./modal-frame.ts";
 import { Scrollbar } from "../shell/scrollbar.ts";
+import { clipboard } from "../../integrations/pi/clipboard.ts";
 
-export const textEditor = (tui: TUI, theme: Theme) => new Editor(tui, { borderColor: (text) => theme.fg("accent", text), selectList: getSelectListTheme() }, { paddingX: 0 });
+type TextEditorOptions = {
+	keybindings?: () => KeybindingsManager | undefined;
+	isActive?: () => boolean;
+	onError?: (message: string) => void;
+	onPaste?: () => void;
+	paste?: () => Promise<string | undefined>;
+};
+export function textEditor(tui: TUI, theme: Theme, options: TextEditorOptions = {}) {
+	const editor = new Editor(tui, { borderColor: (text) => theme.fg("accent", text), selectList: getSelectListTheme() }, { paddingX: 0 });
+	const handleInput = editor.handleInput.bind(editor);
+	let pending = false, disposed = false, bracketed = false;
+	const active = () => !disposed && (options.isActive?.() ?? true);
+	const paste = async () => {
+		if (pending || !active()) return;
+		pending = true;
+		try {
+			const text = await (options.paste ?? clipboard.read)();
+			if (!text || !active()) return;
+			editor.insertTextAtCursor(text); options.onPaste?.(); tui.requestRender();
+		} catch (error) {
+			if (active()) options.onError?.(`Failed to paste from clipboard: ${error instanceof Error ? error.message : String(error)}`);
+		} finally { pending = false; }
+	};
+	editor.handleInput = (data) => {
+		// Bracketed text paste (including split packets) belongs entirely to the base editor.
+		if (data.includes("\x1b[200~")) bracketed = true;
+		if (bracketed) { if (data.includes("\x1b[201~")) bracketed = false; handleInput(data); return; }
+		const keys = options.keybindings?.();
+		if (keys ? keys.matches(data, "app.clipboard.pasteImage") : matchesKey(data, Key.ctrl("v"))) { void paste(); return; }
+		handleInput(data);
+	};
+	return Object.assign(editor, { dispose() { disposed = true; editor.focused = false; } });
+}
 /** Let the editor move through wrapped/multiline text first; only an arrow at its edge leaves the field. */
 export function fieldKey(input: Editor, data: string): "up" | "down" | undefined {
 	const dir = matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : undefined;
@@ -54,27 +87,25 @@ export function inputField(theme: Theme, input: Editor, width: number, focused: 
 export function textDialog(ctx: ExtensionContext, label: string, signal: AbortSignal, maxHeight?: () => number, initial = "", title = label): Promise<string | undefined> {
 	if (signal.aborted) return Promise.resolve(undefined);
 	if (ctx.mode !== "tui") return ctx.ui.input(label, "", { signal });
-	return ctx.ui.custom<string | undefined>((tui, theme, _keys, done) => {
-		const editor = textEditor(tui, theme), view = viewportState(), bar = new Scrollbar(); let finished = false, focused = true, reveal = true, control = -1, help = false;
+	return ctx.ui.custom<string | undefined>((tui, theme, keys, done) => {
+		let finished = false, focused = true, reveal = true, control = -1;
+		const editor = textEditor(tui, theme, { keybindings: () => keys, isActive: () => !finished && focused && control < 0, onError: (message) => ctx.ui.notify(message, "error") }), view = viewportState(), bar = new Scrollbar();
 		let rects: ReturnType<typeof modalViewport>["rects"] = [];
-		const showHelp = (value: boolean) => { help = value; view.top = 0; tui.requestRender(); };
 		if (initial) editor.setText(initial);
-		const finish = (value?: string) => { if (finished) return; finished = true; bar.dispose(); editor.focused = false; signal.removeEventListener("abort", cancel); done(value); };
+		const finish = (value?: string) => { if (finished) return; finished = true; bar.dispose(); editor.dispose(); signal.removeEventListener("abort", cancel); done(value); };
 		const cancel = () => finish();
 		editor.onSubmit = (text) => finish(text);
 		signal.addEventListener("abort", cancel, { once: true }); if (signal.aborted) queueMicrotask(cancel);
 		return {
-			get focused() { return focused; }, set focused(value: boolean) { focused = value; editor.focused = value && control < 0 && !help; },
+			get focused() { return focused; }, set focused(value: boolean) { focused = value; editor.focused = value && control < 0; },
 			invalidate() { editor.invalidate(); },
-			dispose() { finished = true; bar.dispose(); editor.focused = false; signal.removeEventListener("abort", cancel); },
+			dispose() { finished = true; bar.dispose(); editor.dispose(); signal.removeEventListener("abort", cancel); },
 			handleInput(data: string) {
 				if (finished) return;
-				if (help) { if (matchesKey(data, "k") || matchesKey(data, Key.escape) || matchesKey(data, Key.enter)) showHelp(false); else viewportKey(view, data, bar); tui.requestRender(); return; }
 				if (matchesKey(data, Key.escape)) cancel();
 				else if (matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) control = (control + (matchesKey(data, "shift+tab") ? 3 : 2)) % 3 - 1;
-				else if (control >= 0 && matchesKey(data, "k")) showHelp(true);
 				else if (control >= 0 && (matchesKey(data, Key.left) || matchesKey(data, Key.right))) control = 1 - control;
-				else if (control >= 0 && matchesKey(data, Key.enter)) { if (control) cancel(); else finish(editor.getText()); }
+				else if (control >= 0 && matchesKey(data, Key.enter)) { if (control) cancel(); else finish(editor.getExpandedText()); }
 				else { reveal = !viewportKey(view, data, bar); if (reveal && control < 0) editor.handleInput(data); }
 				tui.requestRender();
 			},
@@ -82,18 +113,17 @@ export function textDialog(ctx: ExtensionContext, label: string, signal: AbortSi
 				if (event.type === "wheel") { scrollViewport(view, event.wheelDelta ?? 0, bar); reveal = false; tui.requestRender(); return { handled: true }; }
 				const hit = rects.find((r) => event.x >= r.x && event.x < r.x + r.w && event.y >= r.y && event.y < r.y + r.h);
 				if (event.type !== "click" || !hit) return;
-				if (help) showHelp(false); else if (hit.id === "text:submit") finish(editor.getText()); else if (hit.id === "text:cancel") cancel();
+				if (hit.id === "text:submit") finish(editor.getExpandedText()); else if (hit.id === "text:cancel") cancel();
 				return { handled: true };
 			},
 			render(width: number) {
 				const p = painter(theme, true), inner = Math.max(1, width - 4), body = new Sheet();
 				const prompt = safeText(label), showPrompt = label !== title || W(prompt) + 2 > inner;
-				if (help) for (const [key, description] of [["tab", "Next field or action"], ["enter", "Submit or choose"], ["Shift+Enter", "Add a line"], ["esc", "Cancel"], ["k", "Keys, while an action is focused"]]) body.add(wrap(` ${p.fg("key", key)}  ${description}`, inner));
-				else body.add([...(showPrompt ? [...wrap(p.bold(p.fg("text", prompt)), inner), ""] : []), ...inputField(theme, editor, inner, focused && control < 0, "", { box: true })].map((line) => ` ${line}`));
+				body.add([...(showPrompt ? [...wrap(p.bold(p.fg("text", prompt)), inner), ""] : []), ...inputField(theme, editor, inner, focused && control < 0, "", { box: true })].map((line) => ` ${line}`));
 				body.fixed = new Sheet();
-				const labels = help ? ["Back"] : ["Submit", "Cancel"], buttons = chipRow(p, labels.map((label, i) => ({ label, focused: help || control === i })), inner);
-				body.fixed.add(buttons.lines); buttons.places.forEach((r, i) => body.fixed!.place(help ? "text:back" : i ? "text:cancel" : "text:submit", r.y, r.x, r.w, r.h));
-				const shown = modalViewport(p, modalBox(p, body, width, { title: safeText(help ? "Keys" : title), right: ` ${p.fg("dim", "k keys · esc cancels")} ` }), width,
+				const buttons = chipRow(p, ["Submit", "Cancel"].map((label, i) => ({ label, focused: control === i })), inner);
+				body.fixed.add(buttons.lines); buttons.places.forEach((r, i) => body.fixed!.place(i ? "text:cancel" : "text:submit", r.y, r.x, r.w, r.h));
+				const shown = modalViewport(p, modalBox(p, body, width, { title: safeText(title), right: ` ${p.fg("dim", "esc cancels")} ` }), width,
 					Math.min(maxHeight?.() ?? Infinity, Math.floor(tui.terminal.rows * .8)), view, { caret: reveal, bar, redraw: () => tui.requestRender() });
 				rects = shown.rects; reveal = false; return shown.lines;
 			},

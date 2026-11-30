@@ -7,7 +7,7 @@ import { taskCompleted } from "../../../core/work/status.ts";
 import { nextStepsAfter } from "../../../core/work/history.ts";
 import { actualShell, isPresentation, presentWork } from "../../shell/presentation.ts";
 import type { Sheet } from "../../components/sheet.ts";
-import { safeText, wrap } from "../../theme/paint.ts";
+import { safeText } from "../../theme/paint.ts";
 import { lessonOf } from "./cards.ts";
 import { highlightedLesson, lessonOverview, nativeLessonOf, overviewBody, type LessonSummary } from "./overview.ts";
 import { readerContent, stepsRail } from "./reader.ts";
@@ -23,12 +23,12 @@ export function learnPage(c: Ctx, nav: Nav): Sheet {
 	return taskView(c, nav, "learn", step, taskFooter(c, nav, "learn"), content);
 }
 const WRITE = "Do it myself";
-const KEYS: Record<string, string> = { Lessons: "s", "Open lesson": "s", "Start learning": "s", "Write lesson": "t", "Next lesson": "n", "Complete task": "c", "Choose answer": "enter", "Check my changes": "k", [WRITE]: "d" };
+const KEYS: Record<string, string> = { Lessons: "l", "Open lesson": "o", "Start learning": "l", "Write lesson": "t", "Next lesson": "n", "Complete task": "c", "Choose answer": "enter", "Check my changes": "k", [WRITE]: "d" };
 
 export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; continueGoal?: () => void } {
-	const { shell, ctx, s } = c, open = lessonOf(c), { work, task, goal, journey, step, stepIndex, card } = open, def = shell.selectedTask(ctx.cwd);
+	const { shell, ctx, s } = c, { work, task, goal, journey, step, stepIndex, card } = lessonOf(c), def = shell.selectedTask(ctx.cwd);
 	const can = !s.lessonSubmission && shell.lessonOpen(ctx.cwd, shell.subject, task) && ctx.isIdle() && !actualShell(shell).runs.serving?.open && !actualShell(shell).queue.length && !actualShell(shell).runs.pending.length;
-	const current = currentStep(journey), position = journey?.position ?? 0, record = work.origin!.record;
+	const current = currentStep(journey), record = work.origin!.record;
 	const base = { title: "Learning", lines: [], keys: KEYS }, model = record.profile.driver === "model";
 	const run = actualShell(shell).runs.serving, writing = run?.open && run.scope.workId === record.id && run.scope.contextId === work.origin!.contextId && run.home.key === "learn" && !!(run.scope.write || !journey || run.lesson && !run.scope.card && !run.scope.lesson && !taught(current));
 	const native = nativeLessonOf(c);
@@ -58,7 +58,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 				if (next.lesson) nav.lesson(next.lesson, next.step, { native: true, fresh: true });
 				else if (!goal) nav.lesson();
 			})().catch(nav.error);
-		} }, content: readerContent(c, nav, open, "") };
+		} }, content: readerContent(c, nav, "") };
 	}
 	if (!step || !journey) {
 		const overview = lessonOverview(work, task, shell.readCards(ctx.cwd)), hi = highlightedLesson(c, overview);
@@ -70,13 +70,13 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 			else if (def) nav.work("Start learning");
 			else if (isPresentation(shell)) nav.learningAction?.(label);
 			else beginLearning(c);
-		} }, content: { ...(def ? {} : { title: "Lessons" }), chat: def ? "Task chat" : "Goal chat", learningThread: {}, ...(goal ? { listed: false, ...(!native.path ? { list: (into: Ctx, folded: boolean) => stepsRail(into, nav, open, folded) } : {}) } : {}),
+		} }, content: { ...(def ? {} : { title: "Lessons" }), chat: def ? "Task chat" : "Goal chat", learningThread: {}, ...(goal ? { listed: false, ...(!native.path ? { list: (into: Ctx, folded: boolean) => stepsRail(into, nav, folded) } : {}) } : {}),
 			body(left, sheet) { overviewBody(left, sheet, overview, def?.text || work.lesson?.goal || record.intent, enter); } } };
 	}
 	const isCurrent = current === step, last = step.code?.attempts.at(-1), guide = step.code && work.cards[step.code.card];
 	const ready = taught(step) && (step.expectation !== "answer" || !!step.check) && (step.expectation !== "code" || !!step.code);
 	const eligible = isCurrent && ready && (step.expectation === "read" && !checked(work) || !!step.check?.attempt || last?.state === "passed" && !!guide && last.guidance === guidanceVersion(guide));
-	const final = stepIndex + 1 === journey.steps.length, summary = (completed: Journey) => nav.modal({ kind: "choice", reading: true, title: "Learning summary", text: `${work.lesson?.goal ?? record.title}\n\n${completed.steps.map((row, i) => `${i + 1}. ${row.title}`).join("\n")}\n\nThese steps are complete. Your Work stays open until you finish it.`, options: [["Close", () => {}]] });
+	const summary = (completed: Journey) => nav.modal({ kind: "choice", reading: true, title: "Learning summary", text: `${work.lesson?.goal ?? record.title}\n\n${completed.steps.map((row, i) => `${i + 1}. ${row.title}`).join("\n")}\n\nThese steps are complete. Your Work stays open until you finish it.`, options: [["Close", () => {}]] });
 	const advance = async () => {
 		if (!eligible || !can) return;
 		const from = s.lesson;
@@ -113,7 +113,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	}
 	const nextSteps = card?.kind === "write" && last?.state === "failed" ? nextStepsAfter(work, task, `${last.id}:result`, last.result?.nextSteps) : undefined;
 	const nextReason = !ready ? "Choose Write lesson to finish preparing this Lesson." : !eligible ? step.expectation === "read" ? "This checked Lesson needs a Try or Question before Next." : "1 check remaining." : undefined;
-	return { ...(goal && eligible && can && !card ? { continueGoal: () => void advance().catch(nav.error) } : {}), step: { ...base, labels, disabled, nextSteps, reasons: { "Next lesson": nextReason, "Check my changes": reason }, act }, content: readerContent(c, nav, open, ready ? "" : writing && isCurrent ? "Pair is writing this lesson…" : taught(step) ? `Write lesson will finish the ${step.expectation === "code" ? "code guidance" : "question"}.` : "This lesson has no teaching yet. Choose Write lesson to begin.") };
+	return { ...(goal && eligible && can && !card ? { continueGoal: () => void advance().catch(nav.error) } : {}), step: { ...base, labels, disabled, nextSteps, reasons: { "Next lesson": nextReason, "Check my changes": reason }, act }, content: readerContent(c, nav, ready ? "" : writing && isCurrent ? "Pair is writing this lesson…" : taught(step) ? `Write lesson will finish the ${step.expectation === "code" ? "code guidance" : "question"}.` : "This lesson has no teaching yet. Choose Write lesson to begin.") };
 }
 
 export function taskFooter(c: Ctx, nav: Nav, mode: Mode): Actions {

@@ -5,7 +5,7 @@ import { rgbColor } from "@earendil-works/pi-tui";
 const rgb = (hex: number) => rgbColor(hex >> 16, hex >> 8 & 255, hex & 255);
 const dark = {
 	/** Page identity never replaces focus, selection, message or status colours. */
-	pages: { home: rgb(0xa3adba), plans: rgb(0x91a6da), work: rgb(0x74c7b8), pi: rgb(0x63c9de), options: rgb(0xc4b19b), learning: rgb(0xbea2e8) },
+	pages: { home: rgb(0xa3adba), plans: rgb(0x91a6da), work: rgb(0x74c7b8), pi: rgb(0x63c9de), settings: rgb(0xc4b19b), learning: rgb(0xbea2e8) },
 	button: rgb(0x353b43), chip: rgb(0x3f4652), chipAlt: rgb(0x353c47), chipFocus: rgb(0x56606e), danger: rgb(0xea7f81), focus: rgb(0x41474f), buttonText: rgb(0xc4c9d0), edge: rgb(0x87919e), focusBorder: rgb(0x63c9de),
 	notice: rgb(0x8f6fd6), key: rgb(0xf0646e), surface: rgb(0x2f343c), card: rgb(0x393f47),
 	/** Home's ● Paused: a dim yellow, quieter than amber focus and Ready for review. */ paused: rgb(0xb3a05a), taskGreen: rgb(0x68b78d),
@@ -19,7 +19,7 @@ const dark = {
 	failure: { bg: rgb(0x7a343d), body: rgb(0x332b30), fg: rgb(0xffe0df), edge: rgb(0xeaa09c) },
 };
 const light: typeof dark = {
-	pages: { home: rgb(0x596675), plans: rgb(0x526ca6), work: rgb(0x227568), pi: rgb(0x087f9c), options: rgb(0x7a6450), learning: rgb(0x8056a6) },
+	pages: { home: rgb(0x596675), plans: rgb(0x526ca6), work: rgb(0x227568), pi: rgb(0x087f9c), settings: rgb(0x7a6450), learning: rgb(0x8056a6) },
 	button: rgb(0xe4e7ea), chip: rgb(0xdde2e8), chipAlt: rgb(0xe8ecf0), chipFocus: rgb(0xc6cfda), danger: rgb(0xc8253d), focus: rgb(0xd6dce2), buttonText: rgb(0x39414a), edge: rgb(0x6d7885), focusBorder: rgb(0x087f9c),
 	notice: rgb(0x6b4fb0), key: rgb(0xc8323f), surface: rgb(0xf0f2f4), card: rgb(0xe3e7eb), changed: rgb(0xe4efde), paused: rgb(0x8a7a3a), taskGreen: rgb(0x28734a),
 	list: { stripe: rgb(0xe9edf0) },

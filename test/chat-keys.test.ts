@@ -93,7 +93,7 @@ test("native Chat retains Pair navigation but forwards Pi tool, page and prompt 
 	for (const key of ["\x1b[5~", "\x1b[6~", "\x0f", "\x06", "\x1b[102;6u"]) assert.equal(h.key(key), false, "native shortcuts pass through");
 	assert.equal(h.mouse({ type: "wheel", x: 30, y: 10, wheelDelta: -3 }), undefined, "native body owns its mouse");
 	assert.equal(h.mouse({ type: "wheel", x: 30, y: 25, wheelDelta: -3 }), undefined, "last transcript row is native, not a reserved footer");
-	h.key("k"); assert.match(h.text(), /Keys/); assert.equal(h.key(KEY.down), true); h.key(KEY.esc);
+	h.key("s"); assert.match(h.text(), /Sections/); assert.equal(h.key(KEY.down), true); h.key(KEY.esc);
 	h.state.nativeOverlay = true;
 	for (const key of ["h", "i", KEY.esc, "\x03"]) assert.equal(h.key(key), false, "native search owns input, including letters and Escape");
 	assert.match(h.text(), /\[π\]/); h.state.nativeOverlay = false;

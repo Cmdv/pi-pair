@@ -83,7 +83,7 @@ for (const editor of [false, true]) test(`Enter on a code-linked read card ${edi
 
 test("approach dropdown keeps saved help until an explicit selection", async (t) => {
 	const e = await learning(t, { driver: "model", approach: "explain", linked: false }), { h } = e;
-	await h.command("/pair:options"); h.draw(200);
+	await h.command("/pair:settings"); h.draw(200);
 	h.click("Guided walkthrough"); await h.turn(); h.key(KEY.esc);
 	const description = () => h.text(200).replace(/[│┆]/g, " ").replace(/\s+/g, " ");
 	assert.match(description(), /\[ Guided walkthrough/); assert.doesNotMatch(h.text(), /you explain it back|Watching someone/i);

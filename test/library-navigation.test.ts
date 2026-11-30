@@ -12,14 +12,14 @@ test("Home owns project choice and filtering; empty Plan/Work tabs do not open l
 	const h = await harness(t, { seed: false });
 	assert.doesNotMatch(h.text(), /Choose project/);
 	for (const key of ["p", "w"]) { h.key(key); assert.match(h.text().split("\n")[0], /\[Home\]/); assert.doesNotMatch(h.text(), /Status:|Learning:.*Any/); }
-	h.key("f"); h.key("z"); assert.match(h.text(), /Filter/); assert.match(h.text(), /z/); assert.match(h.text(), /New plan.*Start work/); h.key(KEY.esc);
-	h.click("Start work"); assert.match(h.text(), /New work/); h.key(KEY.esc);
+	h.key("f"); h.key("z"); assert.match(h.text(), /Filter/); assert.match(h.text(), /z/); assert.match(h.text(), /New plan.*New work/); h.key(KEY.esc);
+	h.click("New work"); assert.match(h.text(), /New work/); h.key(KEY.esc);
 	assert.deepEqual(h.errors, []); assert.equal(h.state.contracts.length, 0);
 });
 
 test("w offers linked Works only until a Work is chosen, open newest first and finished last", async (t) => {
 	const h = await harness(t, { place: "plan" });
-	h.key("w"); assert.match(h.text(), /Start work.*make a Work/);
+	h.key("w"); assert.match(h.text(), /Choose New work.*create one/);
 	const works = await h.edit(async (s) => {
 		const make = async (title: string) => (await s.createWork({ title, plan: { planId: h.planId, revision: h.plan().revision } })).value;
 		const first = await make("First build"), second = await make("Second build"), last = await make("Finished build");
@@ -111,19 +111,24 @@ test("Home tree arrows leave a Plan's Works at either end, and its real filter e
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("Home Manage changes a captured Work without adopting it; s starts Work from the selected Plan", async (t) => {
+test("Home Manage changes a captured Work without adopting it; Shift+W opens New work with the selected Plan", async (t) => {
 	const e = await navigation(t), { h } = e, owner = h.workId, file = h.session.sessionFile;
 	e.list("work"); e.search("Study Work"); h.key("m"); assert.match(h.text(), /Manage Work/); assert.doesNotMatch(h.text(), /\bLeave\b(?! Pair)/);
 	h.key(KEY.enter); await h.turn(); assert.equal(h.snapshot().works[e.study].status, "finished");
 	assert.equal(h.session.sessionFile, file); assert.equal(h.record().id, owner);
 	h.key("m"); assert.match(h.text(), /Reopen/); h.key(KEY.enter); await h.turn(); assert.equal(h.snapshot().works[e.study].status, "open");
-	e.search("Shimmer"); h.key("s"); assert.match(h.text(), /New work/); assert.match(h.text(), /Shimmer plugin/); h.key(KEY.esc);
+	e.search("Shimmer"); h.key("W"); assert.match(h.text(), /╭─ New work/); assert.match(h.text(), /Plan\s+\[ Shimmer plugin/); h.key(KEY.esc);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("Home's bar has only New plan and Start work; no key there leaves Pair", async (t) => {
+test("Home offers New plan (Shift+P), New work (Shift+W) and Settings (s) without creating anything", async (t) => {
 	const h = await harness(t); h.key("h");
-	assert.match(h.text(), /New plan\s+Start work\s*\n/); assert.doesNotMatch(h.text(), /Leave Pair/);
+	assert.match(h.text(), /⇧P New plan\s+⇧W New work\s*\n/); assert.doesNotMatch(h.text(), /Leave Pair/);
+	const before = h.snapshot();
+	for (const [key, title] of [["P", /╭─ New plan/], ["W", /╭─ New work/], ["\x1b[112;2u", /╭─ New plan/], ["\x1b[119;2u", /╭─ New work/], ["s", /╭─ Settings/]] as const) {
+		h.key(key); assert.match(h.text(), title); h.key(KEY.esc);
+	}
+	assert.deepEqual(h.snapshot(), before);
 	h.key("l"); await h.turn(); assert.equal(h.shown(), true); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
@@ -213,7 +218,7 @@ for (const count of [0, 1, 2]) test(`w with ${count} linked Works keeps the chos
 	await h.pick("2  Second"); const before = h.snapshot(), file = h.session.sessionFile, dock = h.nativeDock();
 	assert.match(dock, /Send to Task 2 · Second/);
 	h.key("w"); const text = h.text(), top = text.split("\n");
-	if (!count) { assert.match(top[0], /\[Plan\]/); assert.match(top[4], /Start work in the chosen Plan to make a Work\./); }
+	if (!count) { assert.match(top[0], /\[Plan\]/); assert.match(top[4], /Choose New work in the selected Plan to create one\./); }
 	else if (count === 1) { assert.match(top[0], /\[Work\]/); assert.equal(top[2].trim(), "Work → Task"); assert.match(top[4], /^ Linked 1  Build Work · from Plan Flow/); }
 	else {
 		const options = top.filter((line) => /· Build · open ·/.test(line)); assert.equal(options.length, 2, text);

@@ -561,7 +561,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			if (params.kind === "ready" && (step !== "outline" || focus || Object.keys(params).some((key) => key !== "kind"))) throw new Error("Only the initial outline can mark its completed task set ready; use kind ready alone.");
 			if (params.kind === "tasks" && focus) throw new Error(`This request covers task ${focus} only; ask the user to open the plan to add tasks.`);
 			if (!run.scope.subject || !store.entryOf(ctx.cwd, run.scope.subject)?.onPlan) throw new Error("There is no plan open.");
-			const subject = run.scope.subject, file = shell.file(ctx.cwd, subject);
+			const subject = run.scope.subject;
 			const requireDraftPlan = () => {
 				const entry = store.entryOf(ctx.cwd, subject);
 				if (entry?.kind !== "plan" || !entry.open) throw new Error("Start this Plan and reopen it before editing definitions.");

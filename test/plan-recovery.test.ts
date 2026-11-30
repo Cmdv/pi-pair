@@ -90,6 +90,6 @@ test("Manage Plan Leave returns Home without changing saved work or sending a re
 	const h = await harness(t, { place: "plan" }); await h.say("Keep this Plan", [finished]);
 	const before = structuredClone(h.snapshot()), requests = h.state.contracts.length;
 	h.key("m"); h.click("Leave"); await h.turn();
-	assert.match(h.text(), /New plan\s+Start work/); assert.match(h.nativeDock(), /Send to Pi/);
+	assert.match(h.text(), /⇧P New plan\s+⇧W New work/); assert.match(h.nativeDock(), /Send to Pi/);
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, requests); assert.deepEqual(h.errors, []);
 });

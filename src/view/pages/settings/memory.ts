@@ -9,8 +9,8 @@ const identity = (o: Observation) => `Saved ${o.recordedAt}`;
 
 export function showMemory(c: Ctx, nav: Nav, store = new LearningMemory()) {
 	const generation = c.shell.generation, subject = c.shell.subject, session = c.ctx.sessionManager.getSessionId(), cwd = c.ctx.cwd;
-	const guard = () => c.ctx.cwd === cwd && c.shell.active && c.shell.on && c.shell.generation === generation && c.shell.subject === subject && c.ctx.sessionManager.getSessionId() === session && !!c.s.modal && (c.s.modal.kind === "options" || !!c.s.modal.returnOptions);
-	const check = () => { if (!guard()) throw new Error("The memory action was cancelled; reopen Options."); };
+	const guard = () => c.ctx.cwd === cwd && c.shell.active && c.shell.on && c.shell.generation === generation && c.shell.subject === subject && c.ctx.sessionManager.getSessionId() === session && !!c.s.modal && (c.s.modal.kind === "settings" || !!c.s.modal.returnSettings);
+	const check = () => { if (!guard()) throw new Error("The memory action was cancelled; reopen Settings."); };
 	const read = async (label: string) => { check(); const value = await c.permissions.readInput(c.ctx, label); check(); return value; };
 	const choice = (title: string, text: string, options: Action[]) => { check(); nav.modal({ kind: "choice", title, text, options }); };
 	const refresh = () => showMemory(c, nav, store);

@@ -5,7 +5,7 @@ import { approved } from "../src/core/plans/plan.ts";
 import { planToken, requestDraft } from "./fixtures/append.ts";
 import { call, harness, KEY } from "./fixtures/shell.ts";
 
-test("New task collects a local name and multiline description; Keys and Cancel preserve the current Plan and Work", async (t) => {
+test("New task collects a local name and multiline description; Cancel preserves the current Plan and Work", async (t) => {
 	const h = await harness(t), before = h.snapshot(), session = h.session.sessionFile;
 	h.state.editorText = "Keep this unsent Pi draft";
 	h.key("p"); h.click("New task", true);
@@ -24,8 +24,7 @@ test("New task collects a local name and multiline description; Keys and Cancel 
 	h.key("Update the demo to match the current screens."); h.key("\x1b[13;2u"); h.key("Keep k and r as description text.");
 	h.key(KEY.enter); // Focus Add draft; merely finishing the text must not send it.
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.snapshot(), before);
-	h.key("k"); assert.match(h.text(), /Here[\s\S]*Everywhere/);
-	h.key(KEY.esc); assert.match(h.text(), /rulebook demo/); assert.match(h.text(), /Keep k and r as description text/);
+	h.key("k"); assert.doesNotMatch(h.text(), /Here[\s\S]*Everywhere/); assert.match(h.text(), /rulebook demo/); assert.match(h.text(), /Keep k and r as description text/);
 	h.click("Cancel", true); await h.turn();
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0);
 	assert.equal(h.session.sessionFile, session); assert.equal(h.state.editorText, "Keep this unsent Pi draft");

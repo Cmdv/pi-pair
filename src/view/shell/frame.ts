@@ -5,7 +5,7 @@ import { CHAT_TEXT_INSET, Sheet, copyText, hot, pageBarRoom } from "../component
 import { lessonOf, openCard } from "../pages/learning/cards.ts";
 import { nativeLessonOf } from "../pages/learning/overview.ts";
 import { readingOf } from "../pages/learning/steps.ts";
-import { PLACES, PARENT, filterOf, showsItem, listy, chatPage, workDetail, hasTaskWorkflow, isListModal, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, tabAvailable, textArea, type Ctx, type Nav, type Rect, type TextArea } from "./state.ts";
+import { PLACES, PARENT, filterOf, showsItem, listy, chatPage, hasTaskWorkflow, isListModal, subjectOf, ownsView, routeOf, foreignWork, tabAvailable, textArea, type Ctx, type Nav, type Rect, type TextArea } from "./state.ts";
 import { presentWork } from "./presentation.ts";
 import { homeOf, pageKey, unreadKey, unreadPlace, type At } from "../../app/requests/routing.ts";
 import { acknowledgeReply, atQuestion, pendingDestination } from "./unread.ts";
@@ -21,16 +21,15 @@ import { modalCard } from "../components/modal.ts";
 import { modalViewport } from "../components/modal-frame.ts";
 import { dropdownBounds } from "../components/dropdown.ts";
 import { scrollbar, scrollKey, scrolling } from "./navigation.ts";
-import { activeProject, displayTitle, loadPlan, painting, snapshot } from "../../app/workspace/queries.ts";
+import { activeProject, loadPlan, painting, snapshot } from "../../app/workspace/queries.ts";
 import { paletteFor } from "../theme/palette.ts";
 import { pageColour } from "../theme/pages.ts";
 import { openWorkCard } from "../pages/work/cards.ts";
-import { actionKeys, modalKeys, type KeyRow } from "./keys.ts";
 import { userMessage } from "../../core/messages.ts";
 
 export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 	const { place } = c.s;
-	if (place === "talk" || place === "home" || place === "options") return { place };
+	if (place === "talk" || place === "home" || place === "settings") return { place };
 	if (c.s.previewProject && !foreignWork(c)) return { place, preview: true };
 	const subject = subjectOf(c), route = routeOf(c);
 	const display = route?.kind === "work" && subject?.kind === "work" && !ownsView(c) ? presentWork(c as Ctx) : c;
@@ -64,7 +63,7 @@ export function trail(s: Pick<Ctx["s"], "place" | "task" | "workTask" | "workCar
 	// A goal-led Work has no Task level: its chat is the Work's own.
 	return ["Work", ...(s.place === "work" && s.workTask && tasks ? ["Task"] : []), ...(s.place === "work" && s.workCards ? ["Cards"] : [])];
 }
-const page = (c: Ctx, nav: Nav) => c.s.previewProject && !foreignWork(c) ? projectPreview(c, nav) : c.s.place === "home" ? homePage(c, nav) : c.s.place === "plan" ? planPage(c, nav) : c.s.place === "task" ? taskPage(c, nav)
+const page = (c: Ctx, nav: Nav) => c.s.previewProject && !foreignWork(c) ? projectPreview(c) : c.s.place === "home" ? homePage(c, nav) : c.s.place === "plan" ? planPage(c, nav) : c.s.place === "task" ? taskPage(c, nav)
 	: c.s.place === "tasks" ? taskListPage(c, nav) : c.s.place === "work" ? workPage(c, nav) : c.s.place === "learn" ? learnPage(c, nav) : c.s.place === "talk" ? talkPage(c) : homePage(c, nav);
 /** Pages ask for the Work, Plan and lesson many times per frame; they all share one read of the saved workspace. */
 export const frame = (c: Ctx, nav: Nav, h: number, native?: string[]): string[] => painting(() => draw(c, nav, h, native));
@@ -79,12 +78,12 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const { s, t, shell, ctx, w } = c, workspace = ["plan", "task", "work", "learn", "tasks"].includes(s.place), spaced = h >= 20;
 	const headRows = s.place === "talk" ? 1 : 1 + (spaced ? 1 : 0) + (s.place === "home" ? 0 : 1), headerH = 2 + headRows;
 	const footerH = s.place === "talk" && s.nativeChat && !s.modal && !filterOf(s).typing ? 0 : 1, pageH = h - headerH - footerH;
-	const dropdown = s.modal?.kind === "choice" && s.modal.anchor && !s.modal.help ? s.modal : undefined;
+	const dropdown = s.modal?.kind === "choice" && s.modal.anchor ? s.modal : undefined;
 	if (dropdown) s.reveal = true; // Keep its field visible when a narrow resize wraps the filter row.
 	// Home supplies its own one-cell inset for labels and row cursors.
 	const gutter = s.place === "home" ? 0 : 1;
 	// A page-owned dropdown keeps the page active; a dropdown inside a modal must not undim the page behind that modal.
-	const p = painter(t, !s.modal || !!dropdown && !dropdown.returnSetup && !dropdown.returnOptions, pageColour(s.place)), pc = { ...c, p, w: Math.max(1, w - (workspace || chatPage(c) ? 0 : 2 + gutter)), h: Math.max(1, pageH) }, rects: Rect[] = [];
+	const p = painter(t, !s.modal || !!dropdown && !dropdown.returnSetup && !dropdown.returnSettings, pageColour(s.place)), pc = { ...c, p, w: Math.max(1, w - (workspace || chatPage(c) ? 0 : 2 + gutter)), h: Math.max(1, pageH) }, rects: Rect[] = [];
 	let returnRect: Rect | undefined;
 	if (h < 12 || w < 38) { actual.rects = []; actual.navRects = []; return height([fitTo(`  ${t.fg("accent", t.bold("PAIR"))}  ${t.fg("dim", "Pi needs the room below; the view comes back when it closes")}`, w)], h).map((line) => fitTo(line, w)); }
 	if (listy(pc)) s.chatFocus = undefined;
@@ -115,24 +114,23 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const question = s.ask?.home && !atQuestion(s, s.ask.home, home) ? s.ask.home : undefined;
 	const unread = question ? new Set([...s.unread, unreadKey(question)]) : s.unread;
 	const pages = PLACES;
-	const parts = pages.map(([place, name, key, tab], i) => {
+	const parts = pages.map(([place, name, , tab]) => {
 		const label = tab ?? name;
 		const selected = s.place === place || PARENT[s.place] === place;
 		const available = tabAvailable(pc, place), painted = available ? hot(pc, label, 0, selected ? "text" : "muted") : p.fg("dim", label);
-		return { place, text: available && unreadPlace(unread, place) ? p.notice(selected ? `[${label}]` : ` ${label} `) : selected ? `[${painted}]` : ` ${painted} ` };
+		const tabText = (word: string) => selected ? `[${word}]` : ` ${word} `;
+		return { place, text: available && unreadPlace(unread, place) ? p.notice(tabText(label)) : tabText(painted) };
 	});
 	const tabs = parts.map((part) => part.text).join(" ");
 	let x = w - 2 - W(tabs);
 	for (const part of parts) { rects.push({ id: `tab:${part.place}`, x, y: 0, w: W(part.text), h: 1, region: "place", act: () => nav.visit(part.place) }); x += W(part.text) + 1; }
-	const utilities = [{ id: "keys", label: "Keys", act: () => nav.modal({ kind: "keys", here: s.legend }) }];
-	const tools = utilities.map((item) => hot(pc, item.label, 0, "muted")).join("  ");
-	let toolX = w - 2 - W(tools);
-	for (const item of utilities) { const size = W(item.label); rects.push({ id: `utility:${item.id}`, x: toolX, y: 1, w: size, h: 1, region: "place", act: item.act }); toolX += size + 2; }
+	const tools = hot(pc, "Settings", 0, "muted");
+	rects.push({ id: "utility:settings", key: "s", x: w - 2 - W(tools), y: 1, w: W(tools), h: 1, region: "place", act: () => nav.go("settings") });
 	const subject = subjectOf(pc);
 	const logo = ` ${p.grad(LOGO[1], "accent", "success")}`, available = w - 3;
 	const pending = question ?? [...s.replyHomes].reverse().find(([key]) => s.unread.has(key))?.[1];
 	const cueRoom = w - W(logo) - W(tools) - 8;
-	const cue = pending && (!s.modal || s.modal.kind === "keys") && cueRoom >= W("↩ Reply in …") ? `↩ Reply in ${truncateToWidth(safeText(pending.label), cueRoom - W("↩ Reply in "), "…")}` : "";
+	const cue = pending && !s.modal && cueRoom >= W("↩ Reply in …") ? `↩ Reply in ${truncateToWidth(safeText(pending.label), cueRoom - W("↩ Reply in "), "…")}` : "";
 	if (cue) {
 		returnRect = { id: "return:reply", x: w - 4 - W(tools) - W(cue), y: 1, w: W(cue), h: 1, region: "place", key: "r", label: "Reply", act: () => nav.returnReply(pending) };
 		rects.push(returnRect);
@@ -338,34 +336,23 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const below = s.place === "talk" ? [third] : [crumbs, ...(spaced ? [""] : []), ...(s.place === "home" ? [] : [third])];
 	let out = [...head, ...below.map((line) => fitTo(line, w)), ...bodyRows, ...(sheet.fixed?.lines.slice(0, fixedH) ?? []).map((line) => fitTo(` ${fitTo(line, fixedW)} `, w))];
 	if (native && s.place === "talk") out = height(native.slice(0, h - footerH), h - footerH);
-	const changesFocused = s.place === "work" && s.inPanel && !s.chatFocus && /^(change|cgroup):/.test(s.sel.work ?? "") && !!s.changes?.model;
-	const filter = filterOf(s), keys: KeyRow[] = s.modal && s.modal.kind !== "keys" ? modalKeys(s.modal) : filter.typing
-		? [["type", "Filter"], ["enter", "Keep filter"], ["esc", "Clear filter"]]
-		: [...actionKeys([...navRects, ...rects.filter((rect) => rect.region === "place")]),
-			...(s.place === "home" && navRects.some((rect) => rect.id === s.sel.home && rect.tree) ? [["m", "Manage selected item"]] as KeyRow[] : []),
-			...((s.place === "task" || s.place === "plan") && s.task && !navRects.some((rect) => rect.key === "a") ? [["a", "Accept: show what is needed"]] as KeyRow[] : []),
-			["↑↓ / ←→", s.chatFocus ? "Read messages or move between panels" : "Move between controls"], ["enter / tab", "Choose or open"], ["PgUp / PgDn", "Scroll"],
-			...(changesFocused && !s.changes!.model.reader ? [["/", "Filter files"], ["u", "Not viewed yet"], ["j", "Next file not yet viewed"], ["v", "Open diff in Pair"]] as KeyRow[] : []),
-			...(navRects.some((rect) => rect.id === "fold:cards") ? [["[", s.place === "learn" ? "Fold or open Lessons" : "Fold or open task/card list"]] as KeyRow[] : []),
-			...(navRects.some((rect) => rect.id === "fold:talk") ? [["]", "Fold or open right panel"]] as KeyRow[] : [])];
-	if (!s.modal) s.legend = keys;
-	else if (s.modal.kind === "keys") s.modal.here = keys;
 	if (s.modal) {
 		// A dropdown floats over its owning form, retaining that form's draft and cursor.
-		if (dropdown?.returnOptions || dropdown?.returnSetup) {
-			const setup = dropdown.returnSetup, form = setup?.draft ?? dropdown.returnOptions!, width = Math.max(20, Math.min(setup ? 76 : 110, w - 6));
-			const parent = { ...pc, openDropdown: dropdown.anchor, dropdownPreview: s.modalSel, p: painter(t, true, "options"), s: { ...s, modal: form, modalSel: setup?.selected ?? s.modalSel } };
-			const card = modalCard(parent, width, bodyH, nav), state = { top: setup?.top ?? dropdown.returnOptions!.top, end: 0, rows: 0 };
+		if (dropdown?.returnSettings || dropdown?.returnSetup) {
+			// Rendering the Settings backdrop rebuilds controls. Keep the live parent's action callbacks bound to live state.
+			const setup = dropdown.returnSetup, form = setup?.draft ?? { ...dropdown.returnSettings! }, width = Math.max(20, Math.min(setup ? 76 : 110, w - 6));
+			const parent = { ...pc, openDropdown: dropdown.anchor, dropdownPreview: s.modalSel, p: painter(t, true, "settings"), s: { ...s, sel: { ...s.sel }, modal: form, modalSel: setup?.selected ?? s.modalSel } };
+			const card = modalCard(parent, width, bodyH, nav), state = { top: setup?.top ?? dropdown.returnSettings!.top, end: 0, rows: 0 };
 			const shown = modalViewport(parent.p, card, width, bodyH, state, { target: `opt:${parent.s.modalSel}`, reveal: true });
 			const x = Math.floor((w - width) / 2), y = headerH + Math.floor((bodyH - shown.lines.length) / 2);
 			out = out.map((line, i) => i >= y && i < y + shown.lines.length ? compositeTuiLine(line, shown.lines[i - y], x, width, w) : line);
 			rects.length = 0;
-			for (const r of shown.rects) if (r.dropdown) rects.push({ ...r, id: setup ? r.id : dropdown.returnOptions!.controls[Number(r.id.slice(4))].id, x: r.x + x, y: r.y + y, region: "page" });
+			for (const r of shown.rects) if (r.dropdown) rects.push({ ...r, id: form.kind === "settings" ? form.controls[Number(r.id.slice(4))].id : r.id, x: r.x + x, y: r.y + y, region: "page" });
 		}
 		const anchor = dropdown && rects.find((rect) => rect.id === dropdown.anchor && (rect.region === "page" || rect.region === "place"));
 		const bounds = anchor && dropdown && dropdownBounds(anchor, [...(dropdown.choices?.map((choice) => choice.label) ?? []), ...dropdown.options.map(([label]) => label)], w, h, headerH, footerH);
 		const modalH = bounds ? bounds.h : bodyH; // Header and footer stay outside every menu/dialog.
-		const mp = painter(t, true, pageColour(s.place, s.modal)), mw = bounds ? bounds.w : Math.max(20, Math.min(isListModal(s.modal) || s.modal.kind === "options" || s.modal.kind === "review" ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: mp, w }, mw, modalH, nav);
+		const mp = painter(t, true, pageColour(s.place, s.modal)), mw = bounds ? bounds.w : Math.max(20, Math.min(isListModal(s.modal) || s.modal.kind === "settings" || s.modal.kind === "review" ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: mp, w }, mw, modalH, nav);
 		const selected = s.modal.kind === "form" ? s.modal.field : s.modalSel, tab = s.modal.kind === "ask" || s.modal.kind === "plan-brief" ? s.modal.tab : undefined;
 		const state = { top: s.scroll.modal ?? 0, end: 0, rows: 0, choice: s.scroll.modalChoice, tab: s.scroll.modalTab };
 		const shown = modalViewport(mp, card, mw, modalH, state, { choice: selected, tab,
@@ -387,7 +374,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	}
 	actual.rects = rects; actual.navRects = navRects; actual.reveal = false; actual.userScroll = false;
 	if (actual.error) { actual.error.top = s.scroll.modal ?? 0; actual.error.end = s.scroll["modal:end"] ?? 0; }
-	const hint = !s.prompt && !s.modal && filter.typing ? keys.map(([key, value]) => `${t.fg("accent", key)} ${t.fg("muted", value)}`).join("  ") : "";
+	const hint = !s.prompt && !s.modal && filterOf(s).typing ? [["type", "Filter"], ["enter", "Keep filter"], ["esc", "Clear filter"]].map(([key, value]) => `${t.fg("accent", key)} ${t.fg("muted", value)}`).join("  ") : "";
 	const footer = hint ? ` ${hint}` : "";
 	if (!fixedH && footerH) out.push(footer);
 	else if (hint && s.place !== "home") out[out.length - 1] = footer;

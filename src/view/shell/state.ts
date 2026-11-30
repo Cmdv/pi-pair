@@ -1,6 +1,6 @@
 /** The view's state, separate from plans and work. No plan content is kept here. */
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import type { Editor, ScrollView } from "@earendil-works/pi-tui";
+import type { Editor } from "@earendil-works/pi-tui";
 import type { Answers, Question } from "../../integrations/pi/ask.ts";
 import type { Shell } from "../../app/session.ts";
 import { entryOf, loadPlan, projectEntries, projectPresentation, snapshot, type Entry } from "../../app/workspace/queries.ts";
@@ -40,9 +40,9 @@ export type Ask = { kind: "ask"; title: string; home: Home; questions: Question[
 	/** Saved Plan questions: ids answered or changed since Pair last saw them; Submit answers is offered only for these. */ unsent?: () => readonly string[];
 	/** The answer Pi last received for a question waiting to be submitted: null when it has none yet. */ sent?: (id: string) => string | null | undefined;
 	/** Why a new Submit can't go now (Pi is busy), rechecked when it is pressed; picks still save. */ blocked?: () => string | undefined };
-export type OptionsModal = { kind: "options"; controls: Rect[]; jumps: Rect[]; prompt: boolean; top: number; rowSel?: Record<string, string> };
+export type SettingsModal = { kind: "settings"; section: number; controls: Rect[]; prompt: boolean; top: number; rowSel?: Record<string, string> };
 export type Modal = (Ask
-	| OptionsModal
+	| SettingsModal
 	| { kind: "plan-brief"; planId: string; taskId: string; tab: 0 | 1 }
 	| import("../pages/work/setup.ts").WorkSetup
 	| import("../components/review/navigator.ts").Review
@@ -51,8 +51,7 @@ export type Modal = (Ask
 	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
 	| { kind: "rules"; title: string; items: import("../../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../../permissions/config/store.ts").PermissionRule) => unknown }
 	| { kind: "projects"; title: string; items: import("../../core/storage/global/catalog.ts").GlobalProject[]; current?: string; tab: "choose" | "manage"; filter: Filter; top: number; rows: number; done: (id: string) => unknown; manage: (project: import("../../core/storage/global/catalog.ts").GlobalProject) => unknown }
-	| { kind: "form"; purpose?: "task"; context?: string; name: Editor; goal: Editor; field: 0 | 1 | 2 | 3; error: string; pending?: boolean; done: (name: string, goal: string) => unknown }
-	| { kind: "keys"; here: [string, string][] }) & { help?: boolean; returnOptions?: OptionsModal; returnSetup?: { draft: import("../pages/work/setup.ts").WorkSetup; selected: number; top: number }; rowSel?: Record<string, string>; controlsRect?: Rect[] };
+	| { kind: "form"; purpose?: "task"; context?: string; name: Editor; goal: Editor; field: 0 | 1 | 2 | 3; error: string; pending?: boolean; done: (name: string, goal: string) => unknown }) & { returnSettings?: SettingsModal; returnSetup?: { draft: import("../pages/work/setup.ts").WorkSetup; selected: number; top: number }; rowSel?: Record<string, string>; controlsRect?: Rect[] };
 export type State = {
 	/** Browsed identities never replace Shell.subject or its captured requests. */
 	routes?: { plan?: Extract<Route, { kind: "plan" }>; work?: Extract<Route, { kind: "work" }> };
@@ -110,7 +109,7 @@ export type State = {
 	note?: string;
 	came?: Place; unread: Set<string>;
 	/** Captured reply destinations for a return cue; presentation only, never request authority. */
-	replyHomes: Map<string, Home>; openReply?: Home; legend: [string, string][];
+	replyHomes: Map<string, Home>; openReply?: Home;
 	permissionScope?: import("../../permissions/config/store.ts").ConfigScope;
 	ask?: Ask;
 };
@@ -130,13 +129,11 @@ export type Nav = {
 };
 export const isListModal = (modal: Modal | undefined): modal is Extract<Modal, { kind: "list" | "rules" | "projects" }> => modal?.kind === "list" || modal?.kind === "rules" || modal?.kind === "projects";
 /** Pair's top-level places: name, key and, where it differs from the name, the tab's text. Pi's own chat is the π tab, typed with
- * ⌥P on a Mac; Alt+P works too, since p opens Plans and i writes in Pi's prompt. */
+ * ⌥P on a Mac; Alt+P works too, while p/w visit the chosen Plan/Work and i writes in Pi's prompt. */
 export const PLACES: [Place, string, string, string?][] = [["home", "Home", "h"], ["plan", "Plan", "p"], ["work", "Work", "w"], ["talk", "π", "π"]];
-/** How to type the π tab's key here, for the Keys list. */
-export const PI_KEY = process.platform === "darwin" ? "π (⌥P)" : "Alt+P";
 export const PARENT: Partial<Record<Place, Place>> = { task: "plan", learn: "work", tasks: "work" };
 export const filterOf = (s: State) => s.filters[s.place] ??= { query: "", typing: false };
-export const isOn = (c: Ctx, id: string) => c.s.modal?.kind === "options" ? c.s.sel.options === id : !c.s.modal && !c.s.chatFocus && c.s.sel[c.s.place] === id;
+export const isOn = (c: Ctx, id: string) => c.s.modal?.kind === "settings" ? c.s.sel.settings === id : !c.s.modal && !c.s.chatFocus && c.s.sel[c.s.place] === id;
 export const routeOf = (c: Pick<Ctx, "s">) => c.s.place === "plan" || c.s.place === "task" ? c.s.routes?.plan : ["work", "learn", "tasks"].includes(c.s.place) ? c.s.routes?.work : undefined;
 export const foreignWork = (c: Pick<Ctx, "s">) => c.s.previewProject?.kind === "work" && (c.s.place === "work" || c.s.place === "learn");
 /** Saved presentation only; never use this snapshot for request authority. */

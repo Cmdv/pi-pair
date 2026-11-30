@@ -124,7 +124,7 @@ async function seedCode(h: Harness) {
 		await storage.saveLocal(scope(storage, h.workId), delta);
 	});
 	mkdirSync(dirname(join(h.cwd, "src/example.ts")), { recursive: true }); h.write("src/example.ts", "const revision = 2;"); h.click("1  First"); h.draw();
-	h.key("s"); h.key("c"); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw();
+	h.key("o"); h.key("c"); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw();
 }
 const pathOf = (h: Harness) => h.record().contexts[h.record().selectedContextId].path!;
 

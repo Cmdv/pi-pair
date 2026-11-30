@@ -14,7 +14,7 @@ import { lessonOverview } from "./overview.ts";
 import { readingOf, stepGlyph, stepKind, stepListKey, stepTextKey } from "./steps.ts";
 
 const stepCount = (count: number) => `${count} ${count === 1 ? "step" : "steps"}`;
-export function stepsRail(c: Ctx, nav: Nav, _open: ReturnType<typeof lessonOf>, folded: boolean) {
+export function stepsRail(c: Ctx, nav: Nav, folded: boolean) {
 	const open = readingOf(c), summary = lessonOverview(open.work, open.task, c.shell.readCards(c.ctx.cwd));
 	const rows: ListRow[] = summary.rows.map((row, i) => ({ id: `rail-step:${row.id}`, name: `${i + 1} ${row.title}`,
 		status: `${row.taught ? `${stepCount(row.steps)} · ${row.remaining} to do` : "Not taught yet"} · ${row.state}`,  glyph: row.state === "Done" ? "✓" : row.state === "Current" ? "◆" : "○", tone: row.state === "Current" ? "pageAccent" : "dim", current: row.id === open.lesson?.id,
@@ -22,13 +22,13 @@ export function stepsRail(c: Ctx, nav: Nav, _open: ReturnType<typeof lessonOf>, 
 	return workspaceList(c, nav, rows, folded, "Lessons");
 }
 export const threadTitle = (open: ReturnType<typeof lessonOf>) => open.card ? `Step ${open.card.n} chat` : "Lesson chat";
-export function readerContent(c: Ctx, nav: Nav, _legacy: ReturnType<typeof lessonOf>, note: string): Content {
+export function readerContent(c: Ctx, nav: Nav, note: string): Content {
 	const open = readingOf(c), { work, lesson, steps, selected, key, summary } = open;
 	const onList = c.s.lesson?.chat ? c.s.lesson.chat === "lesson" : c.s.listFocus, thread = onList || !selected ? open.native ? { lesson: lesson!.id } : { stepId: lesson!.id } : open.native ? { lesson: lesson!.id, stepId: selected.id } : open.legacy.thread;
 	const pick = (id: string) => nav.lesson(lesson!.id, id, open.native ? { native: true } : undefined);
 	const current = open.index === open.position;
 	return { title: "Steps", chat: onList || !selected ? "Lesson chat" : `Step ${steps.indexOf(selected) + 1} chat`, learningThread: thread,
-		list: (into, folded) => stepsRail(into, nav, open.legacy, folded), body(left, sheet) {
+		list: (into, folded) => stepsRail(into, nav, folded), body(left, sheet) {
 			const { p, w, s } = left, list = new Sheet(), text = new Sheet(), focused = !s.listFocus && !s.chatFocus && !s.modal;
 			const listFocus = focused && !/^(reading-|qopt:|qresult:)/.test(s.sel.learn ?? "");
 			list.scrollKey = stepListKey(key); text.scrollKey = selected ? stepTextKey(key, selected.id) : `${stepTextKey(key, "empty")}`;
@@ -47,7 +47,7 @@ export function readerContent(c: Ctx, nav: Nav, _legacy: ReturnType<typeof lesso
 				const check = selected.kind === "try" || selected.kind === "question";
 				text.sticky = [centreHeading(left, `${stepGlyph[selected.kind]} ${stepKind[selected.kind]}`, w, focused && !listFocus, !current ? p.fg("dim", "Read-only") : check ? p.fg(selected.done ? "success" : "warning", selected.done ? "done ✓" : "to do") : ""), ""];
 				text.stickyRects = [{ id: "reading-heading", x: 0, y: 0, w, h: 1, region: "page", act: () => {}, reading: true }];
-				if (selected.legacy) cardBody(left, text, selected.legacy, open.legacy.cards, open.legacy.step!, work, work.settings.driver === "model", nav);
+				if (selected.legacy) cardBody(left, text, selected.legacy, open.legacy.cards, open.legacy.step!, work, nav);
 				else if (selected.saved) {
 					const step = selected.saved;
 					if (step.kind === "question") {

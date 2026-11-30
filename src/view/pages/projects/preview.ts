@@ -4,10 +4,10 @@ import { workStateWord } from "../../../core/work/status.ts";
 import { globalProjects, projectPresentation } from "../../../app/workspace/queries.ts";
 import { safeText, wrap } from "../../theme/paint.ts";
 import { Sheet, section } from "../../components/sheet.ts";
-import type { Ctx, Nav } from "../../shell/state.ts";
+import type { Ctx } from "../../shell/state.ts";
 import { projectSummary } from "./selector.ts";
 
-export function projectPreview(c: Ctx, nav: Nav): Sheet {
+export function projectPreview(c: Ctx): Sheet {
 	const { s, p, w } = c, preview = s.previewProject!, sheet = new Sheet();
 	const project = globalProjects(c.ctx.cwd).find((item) => item.id === preview.projectId);
 	const data = projectPresentation(c.ctx.cwd, preview.projectId);

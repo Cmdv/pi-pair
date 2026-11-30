@@ -33,7 +33,7 @@ export async function recallLearningMemory(shell: Shell, permissions: Permission
 
 export async function reviewLearningMemory(shell: Shell, permissions: Permissions, ctx: ExtensionContext, run: Run, id: string, proposal: MemoryProposal, signal?: AbortSignal): Promise<string> {
 	const expected = run.memory, subject = run.scope.workId, token = run.lesson && { ...run.lesson }, session = ctx.sessionManager.getSessionId();
-	if (!expected?.enabled || !subject || !token || run.purpose !== "guide" || !ctx.hasUI) throw new Error("Reviewed memory needs an enabled, interactive Work learning request. Enable it in Options before starting a new request.");
+	if (!expected?.enabled || !subject || !token || run.purpose !== "guide" || !ctx.hasUI) throw new Error("Reviewed memory needs an enabled, interactive Work learning request. Enable it in Settings before starting a new request.");
 	const cancelled = AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]);
 	const identity = JSON.stringify([realpathSync(ctx.cwd), subject, run.scope.contextId]);
 	const original = proposeObservation(shell.work(ctx.cwd, subject), run.scope.task, identity, proposal);

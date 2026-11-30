@@ -15,7 +15,7 @@ async function setup(t: TestContext) {
 	return { h: await harness(t), memory: new LearningMemory(), home };
 }
 async function open(h: Harness) {
-	await h.command("/pair:options");
+	await h.command("/pair:settings");
 	h.key("4"); pick(h, "Manage memory");
 }
 function pick(h: Harness, label: string) {
@@ -25,7 +25,7 @@ function pick(h: Harness, label: string) {
 const draft = (): ObservationDraft => ({ concept: "Closures", context: "Lexical bindings", summary: "Explained captured state independently.", kind: "reasoning", outcome: "demonstrated", assistance: "independent", observedAt: "2026-10-01T09:00:00.000Z", source: { lesson: "a".repeat(64), evidence: "b".repeat(64) } });
 async function seed(memory: LearningMemory) { return memory.approve(await memory.setEnabled(memory.snapshot(), true), { ...draft(), project: { id: "c".repeat(64), name: "Example project" } }); }
 
-test("Options exposes default-on memory without creating user data or running the model", async (t) => {
+test("Settings exposes default-on memory without creating user data or running the model", async (t) => {
 	const { h, memory } = await setup(t), before = h.plan().revision;
 	await open(h); assert.equal(memory.snapshot().observations.length, 0);
 	assert.match(h.text(), /Enabled/); assert.match(h.text(), /matching observations/); assert.match(h.text(), /Deleting Work/);

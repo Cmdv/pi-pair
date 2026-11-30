@@ -98,7 +98,7 @@ test("a route request only proposes; accepting copies goals, focus and what the 
 			assert.equal(h.result("saved-task")?.isError, false, JSON.stringify(h.result("saved-task"))); assert.match(JSON.stringify(h.result("saved-task")), /Understand field boundaries/);
 			assert.match(h.state.contracts.at(-1)!, /Understand the representation/); assert.doesNotMatch(h.state.contracts.at(-1)!, /point them to Learn mode/);
 			assert.match(h.text(), /Lessons[\s\S]*0\/2 done/); assert.doesNotMatch(h.text(), /Cards \(1\)|Header fields/, "teaching does not replace the overview");
-			h.key("s"); assert.match(h.text(), /A header gives each field/); assert.doesNotMatch(h.text(), /→ Cards/); h.key(KEY.esc);
+			h.key("o"); assert.match(h.text(), /A header gives each field/); assert.doesNotMatch(h.text(), /→ Cards/); h.key(KEY.esc);
 			// Exercise direct Work-home teaching through the existing captured-input activation,
 			// without restoring a separate Task conversation control in Learning.
 			h.state.script = [[said("A field boundary separates adjacent representations.")]];
@@ -174,7 +174,7 @@ for (const goal of [true, false]) test(`${goal ? "standalone goal" : "mixed Plan
 	const steps = [{ title: "Read lengths", expectation: "read" }, { title: "Apply lengths", expectation: "answer" }, ...goal ? [] : [{ title: "Compare headers", expectation: "read" }]];
 	await h.say("Show me a reading and a prediction", [lesson("path", { action: "plan", evidence: [root.id], basis: "Apply the length prediction", steps })],
 		[lesson("first", { action: "teach", title: "Boundaries", body: "Lengths delimit fields." })], []); ok("first");
-	if (!goal) { assert.match(h.text(), /Task chat/); assert.match(h.text(), /Lessons[\s\S]*0\/3 done/); h.key("s"); }
+	if (!goal) { assert.match(h.text(), /Task chat/); assert.match(h.text(), /Lessons[\s\S]*0\/3 done/); h.key("o"); }
 	assert.match(h.text(), /Lengths delimit fields/); assert.doesNotMatch(h.text(), /Cards \(|References/); assert.equal(path().position, 0);
 	const prose = Array.from({ length: 45 }, (_, i) => `Passage line ${i + 1}.`).join("\n\n");
 	h.state.script = [[lesson("plain", { action: "teach", title: "Widths", body: "Compare two lengths." })],
@@ -187,7 +187,7 @@ for (const goal of [true, false]) test(`${goal ? "standalone goal" : "mixed Plan
 	assert.equal(record().cards[h.result("reference").details.card.id].step, part().id);
 	if (!goal) {
 		h.key(KEY.esc); h.click("3  Compare headers"); assert.match(h.text(), /Lessons[\s\S]*1\/3 done/); h.click("1  Read lengths");
-		for (const key of ["s", KEY.enter]) { h.key(KEY.esc); h.key(key); assert.match(h.text(), /Boundaries/); assert.doesNotMatch(h.text(), /References/); }
+		for (const key of ["o", KEY.enter]) { h.key(KEY.esc); h.key(key); assert.match(h.text(), /Boundaries/); assert.doesNotMatch(h.text(), /References/); }
 		h.key(KEY.esc); h.click("2  Apply lengths"); assert.doesNotMatch(h.text(), /Step info/);
 	}
 	assert.match(h.text(), /Compare two lengths/); assert.doesNotMatch(h.text(), /→ Cards/);
@@ -253,7 +253,7 @@ test("a reopened goal keeps its overview prompt separate and shows a final summa
 	await h.say("Keep this on the goal", [said("GOAL_REPLY")]); assert.match(h.text(), /Which Pi session/); await h.pick("Keep current session");
 	await until(() => record().history.some((entry) => entry.text === "GOAL_REPLY")); await h.turn();
 	assert.equal(record().history.find((row) => row.text === "GOAL_REPLY")?.step, undefined); assert.match(h.text(), /Goal chat/);
-	h.key("s"); assert.match(h.text(), /A length field counts bytes/); assert.doesNotMatch(h.text(), /GOAL_REPLY/); assert.deepEqual(path(), before);
+	h.key("o"); assert.match(h.text(), /A length field counts bytes/); assert.doesNotMatch(h.text(), /GOAL_REPLY/); assert.deepEqual(path(), before);
 	h.key("n"); await h.turn(); assert.match(h.text(), /Learning summary/); assert.equal(path().position, 1);
 	const finished = structuredClone(path()); h.key(KEY.esc); h.key("n");
 	assert.deepEqual(path(), finished); assert.equal(record().status, "open"); assert.equal(record().outline, undefined); assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.errors, []);

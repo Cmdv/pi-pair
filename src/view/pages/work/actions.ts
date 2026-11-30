@@ -25,7 +25,7 @@ type WorkNavigation = Pick<ReturnType<typeof createReviewActions>, "review"> & {
 	offerClosePlan(chosen?: string): void;
 	offerFinishClosures(workId: string): void;
 	back(): boolean;
-	workOverview(back?: boolean): void;
+	workOverview(): void;
 	openWorkTask(id: string): Promise<void>;
 	visit(place: Place): void;
 };
@@ -54,7 +54,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		}
 		if (visible.kind === "plan") {
 			const plan = store.planRecord(host.ctx.cwd, visible.id);
-			if (action === "Start work") {
+			if (action === "New work") {
 				if (plan.closed) throw new Error("Reopen this Plan before creating linked Work.");
 				if (!workable(store.loadPlan(host.ctx.cwd, plan.id))) throw new Error("Accept every task in this Plan before creating linked Work.");
 				return setupWork(undefined, visible);
@@ -133,7 +133,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 			const connected = await shell.editor.require("open"); return openInEditor(connected.send, relative(host.ctx.cwd, store.planMarkdown(host.ctx.cwd, entry.id)), connected.signal);
 		}
 		if (action === "Delete plan") { const plan = store.planRecord(host.ctx.cwd, entry.id); return deleteItem(store.entryOf(host.ctx.cwd, plan.id)!); }
-		if (action === "Start work") { const plan = store.planRecord(host.ctx.cwd, entry.id); return setupWork(undefined, store.entryOf(host.ctx.cwd, plan.id)); }
+		if (action === "New work") { const plan = store.planRecord(host.ctx.cwd, entry.id); return setupWork(undefined, store.entryOf(host.ctx.cwd, plan.id)); }
 		if (action === "Close plan") return offerClosePlan();
 		if (action === "Reopen plan") { const plan = store.planRecord(host.ctx.cwd, entry.id); await shell.runtime(host.ctx.cwd).closePlan({ planId: plan.id, revision: plan.revision }, false); return; }
 		if (action === "Finish Work") {

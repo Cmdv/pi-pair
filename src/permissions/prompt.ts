@@ -1,9 +1,9 @@
-import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { Key, matchesKey, type Editor, type TUI, type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, ExtensionContext, KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
+import { Key, matchesKey, type TUI, type Component, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { painter, safeText, fitTo, wrap, spread } from "../view/theme/paint.ts";
 import { chipRow } from "../view/components/chip.ts";
 import { Sheet } from "../view/components/sheet.ts";
-import { contentViewport, modalBox, modalViewport, scrollViewport, viewportState } from "../view/components/modal-frame.ts";
+import { contentViewport, footerRule, modalBox, modalViewport, scrollViewport, viewportState } from "../view/components/modal-frame.ts";
 import { Scrollbar } from "../view/shell/scrollbar.ts";
 import { inputField, textEditor } from "../view/components/text-input.ts";
 import type { Analysis, Check } from "./analyze.ts";
@@ -51,13 +51,11 @@ export class PermissionPrompt implements Component {
   private top = 0;
   private end = 0;
   private editing = false;
-  private help = false;
-  private readonly helpView = viewportState();
-  private helpClose?: { x: number; y: number; w: number; h: number };
-  private readonly pattern: Editor;
+  private readonly pattern: ReturnType<typeof textEditor>;
+  private disposed = false;
   private readonly scrollbar = new Scrollbar();
   private destination: "global" | "project";
-  private buttons: { x: number; y: number; w: number; h: number; index: number }[] = [];
+  private buttons: { x: number; y: number; w: number; h: number; activate: () => void }[] = [];
   private bodyRows = 0;
   private reviewable = false;
   private confirming?: string;
@@ -66,15 +64,15 @@ export class PermissionPrompt implements Component {
   focused = true;
   get armed() { return this.now() - this.shown >= ARM_MS; }
 
-  constructor(request: PermissionRequest, tui: TUI, theme: Theme, finish: (answer: PermissionAnswer) => void, now = Date.now, redraw = () => {}, activity = () => {}) {
+  constructor(request: PermissionRequest, tui: TUI, theme: Theme, finish: (answer: PermissionAnswer) => void, now = Date.now, redraw = () => {}, activity = () => {}, keys?: KeybindingsManager, onError?: (message: string) => void) {
     this.request = request; this.theme = theme; this.finish = finish; this.now = now; this.shown = now(); this.redraw = redraw; this.activity = activity;
     this.bindings = dialogKeys(request.options?.permissionDialogKeys);
     this.destination = request.trusted ? "project" : "global";
-    this.pattern = textEditor(tui, theme);
+    this.pattern = textEditor(tui, theme, { keybindings: () => keys, isActive: () => !this.disposed && this.focused && this.editing, onError });
     this.pattern.setText(request.checks.find((check) => check.result.state === "ask")?.patterns[0] ?? request.what);
   }
   invalidate() {}
-  dispose() { this.scrollbar.dispose(); }
+  dispose() { this.disposed = true; this.pattern.dispose(); this.scrollbar.dispose(); }
   private scroll(by: number) {
     const state = { top: this.top, end: this.end, rows: this.bodyRows };
     scrollViewport(state, by, this.scrollbar); this.top = state.top;
@@ -88,19 +86,12 @@ export class PermissionPrompt implements Component {
   private shortcut(kind: Choice) { return kind === "always" ? undefined : this.bindings.keys[decisionKey[kind]]; }
   private choose(kind: Choice) {
     if (!this.reviewable && kind !== "no" && kind !== "reason") return;
-    if (kind === "always") { this.editing = true; this.pattern.focused = true; this.shown = this.now(); }
+    if (kind === "always") { this.editing = true; this.buttons = []; this.reviewable = false; this.pattern.focused = true; this.shown = this.now(); }
     else if (kind === "both") this.finish({ kind: "scope", both: true });
     else this.finish({ kind });
   }
   handleInput(data: string) {
     this.activity();
-    if (data === "k" && !this.editing) { this.help = !this.help; return; }
-    if (this.help) {
-      if (matchesKey(data, Key.escape) || matchesKey(data, Key.enter)) this.help = false;
-      else if (matchesKey(data, Key.up) || matchesKey(data, Key.pageUp)) scrollViewport(this.helpView, -Math.max(1, this.helpView.rows - 1), this.scrollbar);
-      else if (matchesKey(data, Key.down) || matchesKey(data, Key.pageDown)) scrollViewport(this.helpView, Math.max(1, this.helpView.rows - 1), this.scrollbar);
-      return;
-    }
     if (!this.armed) return;
     if (matchesKey(data, Key.escape)) { this.finish({ kind: "no" }); return; }
     if (this.editing) {
@@ -127,28 +118,15 @@ export class PermissionPrompt implements Component {
   handleMouse(event: TuiMouseEvent) {
     if (event.type === "click" || event.type === "wheel") this.activity();
     this.confirming = undefined;
-    if (this.help) {
-      if (event.type === "wheel") scrollViewport(this.helpView, event.wheelDelta ?? 0, this.scrollbar);
-      else if (event.type === "click" && event.button === "left" && this.helpClose && event.y === this.helpClose.y && event.x >= this.helpClose.x && event.x < this.helpClose.x + this.helpClose.w) this.help = false;
-      return { handled: true };
-    }
-    if (this.now() - this.shown < ARM_MS || this.editing) return { handled: true };
-    if (event.type === "wheel") this.scroll(event.wheelDelta ?? 0);
+    if (!this.armed) return { handled: true };
+    if (!this.editing && event.type === "wheel") this.scroll(event.wheelDelta ?? 0);
     else if (event.type === "click" && event.button === "left") {
       const hit = this.buttons.find((r) => event.y === r.y && event.x >= r.x && event.x < r.x + r.w);
-      if (hit) { this.selected = hit.index; this.handleInput("\r"); }
+      hit?.activate();
     }
     return { handled: true };
   }
   renderContent(width: number, height: number): string[] {
-    if (this.help) {
-      const p = painter(this.theme, true), choices = this.choices().flatMap(([label, kind]) => this.shortcut(kind) ? [[this.shortcut(kind)!, label]] : []);
-      const keys = [...choices, ["↑↓ / ←→", "Choose a button"], ["enter", "Select"], ["Tab / Ctrl+O", "Show or hide details"], ["PgUp / PgDn", "Scroll"], ["k / esc", "Back to permission"]];
-      const column = Math.min(16, Math.floor(width / 2)), lines = [" Here", ...keys.flatMap(([key, label]) => wrap(p.fg("muted", label), Math.max(1, width - column - 1)).map((line, i) => ` ${i ? " ".repeat(column) : fitTo(p.fg("key", key), column)}${line}`))];
-      const close = chipRow(p, [{ label: "Back", focused: true }], width), body = contentViewport(p, lines, width, Math.max(1, height - close.lines.length - 2), this.helpView, { bar: this.scrollbar, redraw: this.redraw });
-      this.helpClose = { ...close.places[0], y: body.length + 2 };
-      return [p.bold(p.fg("pageHeading", " Keys")), ...body, "", ...close.lines].slice(0, height).map((line) => fitTo(line, width));
-    }
     if (!this.expanded) height = Math.min(height, this.request.options?.promptMaxRows ?? 24);
     const field = (text: string) => {
       const safe = safeText(text), max = this.request.options?.promptFieldMaxWidth ?? 400;
@@ -156,7 +134,7 @@ export class PermissionPrompt implements Component {
     };
     const p = painter(this.theme, true), req = this.request, w = Math.max(1, width - 2);
     const count = req.count(), title = ` ${p.fg("warning", p.bold("Allow?"))} · ${p.bold(p.fg("text", safeText(req.tool)))}`;
-    const head = [spread(title, p.fg("muted", `${safeText(req.home)}${count > 1 ? ` · 1 of ${count}` : ""} · ${p.fg("key", "k")} keys `), width)];
+    const head = [spread(title, p.fg("muted", `${safeText(req.home)}${count > 1 ? ` · 1 of ${count}` : ""} `), width)];
     const body = wrap(p.fg("text", field(req.what)), w).map((line) => ` ${line}`);
     for (const resolved of new Set(req.checks.map((check) => check.resolved).filter(Boolean))) body.push(...wrap(p.fg("muted", `File: ${field(resolved!)}`), w).map((line) => ` ${line}`));
     if (req.why) body.push(...wrap(p.fg("muted", `“${field(req.why)}”`), w).map((line) => ` ${line}`));
@@ -173,10 +151,13 @@ export class PermissionPrompt implements Component {
       const surface = req.checks.find((check) => check.result.state === "ask")?.surface ?? req.tool;
       const prefix = [...head, ...wrap(p.fg("muted", `Rule for ${safeText(surface)}`), w),
         ` ${p.fg("accent", `Save in: ${scopeName(this.destination)}`)}`];
-      const fieldRows = height - prefix.length - 1;
-      this.reviewable = fieldRows >= 3;
+      const actions = chipRow(p, [{ label: "Save rule" }, { label: "Cancel" }], width);
+      const fieldRows = height - prefix.length - 1 - actions.lines.length;
+      this.buttons = []; this.reviewable = fieldRows >= 3;
       if (!this.reviewable) return [...head, p.fg("dim", "Resize to review")].slice(0, height).map((line) => fitTo(line, width));
-      return [...prefix, ...inputField(this.theme, this.pattern, w, this.focused, "", { box: true, maxRows: fieldRows - 2 }).map((line) => ` ${line}`), ""].map((line) => fitTo(line, width));
+      const field = inputField(this.theme, this.pattern, w, this.focused, "", { box: true, maxRows: fieldRows - 2 }).map((line) => ` ${line}`);
+      this.buttons = actions.places.map((r, i) => ({ ...r, y: prefix.length + field.length + 1 + r.y, activate: () => this.handleInput(i ? "\x1b" : "\r") }));
+      return [...prefix, ...field, footerRule(p, width), ...actions.lines].map((line) => fitTo(line, width));
     }
     const choices = this.choices();
     // Paint controls immediately. Arming guards INPUT only; it must not make the
@@ -190,10 +171,14 @@ export class PermissionPrompt implements Component {
     const state = { top: this.top, end: this.end, rows: this.bodyRows };
     const middle = contentViewport(p, body, width, rows, state, { bar: this.scrollbar, redraw: this.redraw });
     this.top = state.top; this.end = state.end; this.bodyRows = state.rows;
-    const y = head.length + middle.length + 1;
-    this.buttons = row.places.flatMap((r, index) => r.y >= first && r.y < first + available ? [{ ...r, y: r.y - first + y, index }] : []);
+    // The confirmation hint may change, but a decision button must not move under the pointer.
+    const note = this.reviewable ? foot : "Resize to review";
+    const context = note || req.options?.doublePressToConfirm === true ? [p.fg("dim", note)] : [];
+    const y = head.length + middle.length + context.length + 1;
+    this.buttons = row.places.flatMap((r, index) => r.y >= first && r.y < first + available ? [{ ...r, y: r.y - first + y,
+      activate: () => { this.selected = index; this.handleInput("\r"); } }] : []);
     const buttons = row.lines.slice(first, first + available);
-    return [...head, ...middle, "", ...buttons, p.fg("dim", this.reviewable && available ? foot : "Resize to review")].slice(0, height).map((line) => fitTo(line, width));
+    return [...head, ...middle, ...context, ...(buttons.length ? [footerRule(p, width), ...buttons] : [])].slice(0, height).map((line) => fitTo(line, width));
   }
   render(width: number): string[] { return this.renderContent(width, 24); }
 }
@@ -211,13 +196,13 @@ export async function askPermission(pi: ExtensionAPI, ctx: ExtensionContext, req
     } catch (error) { if (expired) return { kind: "timeout" }; throw error; }
     finally { clearTimeout(timer); }
   }
-  return ctx.ui.custom<PermissionAnswer>((tui, theme, _keys, done) => {
+  return ctx.ui.custom<PermissionAnswer>((tui, theme, keys, done) => {
     let ended = false, rendered = false, deadline: ReturnType<typeof setTimeout> | undefined;
     const activity = () => { clearTimeout(deadline); deadline = undefined; };
     const finish = (answer: PermissionAnswer) => { if (ended) return; ended = true; clearTimeout(arm); activity(); component.dispose(); signal?.removeEventListener("abort", abort); done(answer); };
     const abort = () => finish({ kind: "no" });
     let arm = setTimeout(() => tui.requestRender(), ARM_MS);
-    const component = new PermissionPrompt(request, tui, theme, finish, Date.now, () => { if (!ended) tui.requestRender(); }, activity), view = viewportState();
+    const component = new PermissionPrompt(request, tui, theme, finish, Date.now, () => { if (!ended) tui.requestRender(); }, activity, keys, (message) => ctx.ui.notify(message, "error")), view = viewportState();
     if (request.options?.promptTimeoutMs !== undefined) deadline = setTimeout(() => finish({ kind: "timeout" }), request.options.promptTimeoutMs);
     const notice = safeText(`Pi permission: ${request.tool}`).replace(/[\x00-\x1f\x7f]/g, "").slice(0, 140);
     for (const channel of new Set(request.options?.promptNotifications ?? [])) tui.terminal.write(channel === "bell" ? "\x07" : channel === "osc9" ? `\x1b]9;${notice}\x07` : `\x1b]777;notify;Pi permission;${notice}\x07`);

@@ -66,7 +66,7 @@ test("mouse submits the exact saved option and no-context stays compact", async 
 test("Question order and outcomes survive restart; prior Lessons reject UI/model mutation and never finish the Task", async (t) => {
 	const e = await native(t), { h } = e; await answer(e, 0, true); await answer(e, 1, false);
 	const saved = structuredClone(e.path()), { cwd, planId } = h; await h.close();
-	const reopened = await harness(t, { reopen: { cwd, planId, workId: e.id } }); await open(reopened, e.id); reopened.key("l"); reopened.key("s");
+	const reopened = await harness(t, { reopen: { cwd, planId, workId: e.id } }); await open(reopened, e.id); reopened.key("l"); reopened.key("o");
 	assert.deepEqual(workspace.loadWork(cwd, e.id).lessonPath, saved); assert.equal(reopened.state.contracts.length, 0);
 	reopened.click("First prediction"); assert.match(reopened.text(), /Correct\./);
 	reopened.click("Next lesson", true); await until(() => workspace.loadWork(cwd, e.id).lessonPath!.position === 1); await reopened.turn();

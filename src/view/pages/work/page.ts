@@ -102,22 +102,21 @@ export function routeState(c: Pick<Ctx, "shell" | "ctx">) {
 }
 /** Route targets read as a list: models end each piece with a full stop, which joins badly. */
 const piece = (target: string) => target.trim().replace(/[.;,]+$/, "");
-const writes = (targets: string[]) => `You'll write: ${targets.map(piece).join("; ")}`;
 export const learningControls = (c: Ctx): string[] => subjectOf(c)?.profile?.learning.enabled && subjectOf(c)?.open ? ["Edit learning"] : [];
 function setupPage(c: Ctx, nav: Nav): Sheet {
 	const frame = c; c = { ...c, w: workspaceColumns(c, false).centre };
 	const body = new Sheet(), state = routeState(c), busy = workBusy(c), entry = subjectOf(c)!;
-	if (state) routePanel(c, body, nav, state);
+	if (state) routePanel(c, body, state);
 	const chat = conversation(c, nav, "route", c.w, undefined, "Discuss what you want to learn in the prompt.");
 	const y = body.lines.length; body.add(["", ...chat.lines]); body.take(chat, 0, y + 1, c.w);
 	const labels = !entry.open || state?.working ? [] : state?.route?.status === "draft" ? ["Accept setup", "Try again", "Skip setup"] : [state?.failure ? "Try again" : "Set up learning", ...(state?.plan || state?.record.outline?.length ? ["Skip setup"] : [])];
-	const step: Step = { title: "Learning setup", lines: [], labels, disabled: busy ? labels : [], keys: { "Accept setup": "a", "Set up learning": "s", "Try again": "t", "Skip setup": "" }, act: (label) => nav.work(label) };
+	const step: Step = { title: "Learning setup", lines: [], labels, disabled: busy ? labels : [], keys: { "Accept setup": "a", "Set up learning": "u", "Try again": "t", "Skip setup": "" }, act: (label) => nav.work(label) };
 	return taskView(frame, nav, "work", step, taskFooter(c, nav, "work"), { title: "Learning setup", body: (_left, into) => { into.add(body.lines); into.take(body, 0, 0, c.w); }, setup: true });
 }
 /** Before the first task: ask for a route, show it being worked out, or review the proposal. */
-function routePanel(c: Ctx, sheet: Sheet, nav: Nav, state: NonNullable<ReturnType<typeof routeState>>) {
+function routePanel(c: Ctx, sheet: Sheet, state: NonNullable<ReturnType<typeof routeState>>) {
 	const { p, s, shell, ctx } = c, inner = { ...c, w: c.w - 4 }, card = new Sheet(), say = (text: string, tone: "text" | "muted" | "dim" = "muted") => card.add(wrap(p.fg(tone, safeText(text)), inner.w - 2).map((line) => ` ${line}`));
-	const draft = state.route?.status === "draft" ? state.route : undefined, busy = workBusy(c);
+	const draft = state.route?.status === "draft" ? state.route : undefined;
 	if (state.failure) {
 		card.add(wrap(p.fg("error", "Learning setup didn't finish. Your saved goal and setup chat are kept. Choose Continue setup to continue from them."), inner.w - 2));
 		card.add([""]);
@@ -198,7 +197,7 @@ export function workPage(c: Ctx, nav: Nav): Sheet {
 		if (page?.cards?.length) {
 			const at = footer.labels.indexOf("Manage Work"), act = footer.act;
 			footer.labels.splice(at < 0 ? footer.labels.length : at, 0, "See cards");
-			footer.keys = { ...footer.keys, "See cards": "s" };
+			footer.keys = { ...footer.keys, "See cards": "o" };
 			footer.act = (label) => label === "See cards" ? nav.cards(page.id) : act(label);
 		}
 	}
@@ -214,6 +213,5 @@ function workStep(c: Ctx, nav: Nav): Step {
 		: has("Check my changes") ? "Write and save your code, then choose Verify code. Ask here if you are stuck." : undefined;
 	const checkReason = actualShell(c.shell).editor.unavailable("buffer_state");
 	return { title: "", lines: [], hideStatus: true, chatNote, labels, reasons: { "Check my changes": checkReason, ...(busy && labels.includes("Start task") ? { "Start task": "Start task once Pi has finished the current request." } : {}) }, disabled: labels.filter((label) => !allowed.includes(label) || label === "Check my changes" && !!checkReason),
-		// The displayed labels use their first letters. Let See cards reserve s before allocating Start task in restored work.
-		act: (label) => nav.work(label === "Finish Work…" ? "Finish Work" : label) };
+		keys: { "Start task": "S" }, act: (label) => nav.work(label === "Finish Work…" ? "Finish Work" : label) };
 }

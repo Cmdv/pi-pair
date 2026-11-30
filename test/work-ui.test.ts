@@ -128,7 +128,7 @@ for (const driver of ["model", "user"] as const) for (const kind of ["goal", "ta
 		// With the Interval folded, See cards opens the chosen interval's cards, and Back returns to the folded page.
 		const folded = () => { const view = h.draw().map(stripTerminalSequences).join("\n"); return /┆\]/.test(view) && !/Interval \]| \d\/2  <  >|No changed files/.test(view); };
 		h.key("]"); assert.ok(folded(), h.text()); assert.match(stripTerminalSequences(h.draw().at(-1)!), /See cards/);
-		h.key("s"); await h.turn(); ({ side, centre } = lanes(h)); assert.match(centre, /About the newer note\./); assert.match(side, /Work card 1 chat/, "the reader's chat keeps its own fold");
+		h.key("o"); await h.turn(); ({ side, centre } = lanes(h)); assert.match(centre, /About the newer note\./); assert.match(side, /Work card 1 chat/, "the reader's chat keeps its own fold");
 		h.key(KEY.esc); await h.turn(); assert.ok(folded(), "Back returns to the folded page");
 		h.key("]"); ({ side } = lanes(h)); assert.match(side, / 1\/2  <  >/, "opening the Interval again keeps the chosen interval");
 		// Pointer paging, without wrapping.

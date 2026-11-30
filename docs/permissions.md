@@ -69,10 +69,10 @@ See [Learning memory](learning-memory.md) for relevance and privacy limits.
 | --- | --- |
 | Everywhere | `~/.pi/agent/extensions/pi-pair/config.json` |
 | This project (trusted only) | `<cwd>/.pi/extensions/pi-pair/config.json` |
-| Until Pi closes | In memory; edited through Options or prompt grants, not a file |
+| Until Pi closes | In memory; edited through Settings or prompt grants, not a file |
 
-`PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. Options → Permissions → **Show files** shows the
-actual paths. More settings live in these files rather than extra Options controls.
+`PI_CODING_AGENT_DIR` replaces `~/.pi/agent`. **Settings → Permissions → Show files** shows the
+actual paths. Additional policy settings are available in these files.
 
 The first explicit Pair start creates the global file **only if missing**:
 
@@ -100,7 +100,7 @@ Every field is optional. Unknown top-level settings, malformed actions and
 unsupported API settings invalidate that whole layer. Show files and prompt details
 show issues; invalid layers fall back to Always asking before edits, rules for
 other tools and diff review.
-Invalid files are never silently replaced. Fix them before saving through Options.
+Invalid files are never silently replaced. Fix them before saving through Settings.
 
 Policy is refreshed before tool checks; restart is not normally needed for
 config edits. Installing updated Pair code still requires Pi's `/reload`.
@@ -273,7 +273,7 @@ indirection-wrapper floor. Unknown directions consult both path directions.
 | `askPlacement` | `"overlay"` | `"overlay"` or `"prompt"`; prompt placement is also used while Pair is hidden |
 | `askEdits` | `"always"` | Ask before edits: `"always"`, `"rules"` or `"never"` |
 | `askTools` | `"rules"` | Ask before other tools: `"rules"` or `"never"` |
-| `showDiffs` | `true` | Include exact diff review when an edit/write actually asks; unavailable in Options while edits never ask |
+| `showDiffs` | `true` | Include exact diff review when an edit/write actually asks; unavailable in Settings while edits never ask |
 | `doublePressToConfirm` | `false` | One hotkey press decides. Set `true` to require two matching presses; Enter and mouse remain single-select |
 | `permissionDialogKeys` | See below | Remap TUI decision hotkeys |
 | `promptNotifications` | `[]` | TUI channels: `"bell"`, `"osc9"`, `"osc777"` |
@@ -327,7 +327,7 @@ another action's reserved default key fall back to the default with a visible
 warning. Other input cancels a pending hotkey confirmation. Pattern editing
 uses the shared bordered multiline field: arrows edit text, Shift+Enter inserts
 a line, and Tab switches the save destination. Long fields scroll with the caret.
-No-and-why and Options rule inputs use local dialogs without clearing Pi's chat
+No-and-why and Settings rule inputs use local dialogs without clearing Pi's chat
 draft or sending their text as chat. Every new prompt and Always-save form has a 500ms
 accidental-input guard, independent of double-press confirmation. Buttons render
 immediately; the guard delays input acceptance, not their appearance.

@@ -1,6 +1,6 @@
 /** Where a message goes, as PAIR-IN-PI.md's Agreed 30 sets it out: its home (fixed when it is sent, from where Pair is), what the
  * label above the prompt says, the queue of requests waiting for the model, and the places with a reply not yet seen. Pure. */
-export type Place = "home" | "plan" | "task" | "work" | "learn" | "tasks" | "talk" | "options";
+export type Place = "home" | "plan" | "task" | "work" | "learn" | "tasks" | "talk" | "settings";
 /** A message's home: where its reply shows. KEY is talk, plan, work, learn, route or task:<id>. */
 export type Home = { key: string; label: string; place: Place; subject?: string; contextId?: string; pathId?: string; /** Exact captured card context; replies stay in this card's chat. */ card?: string; /** Runtime-only step thread identity; card still captures the exact code/context. */ step?: number;
 	/** The learning step this was sent from, by its stable id: its conversation unless a lesson or card is named. */ stepId?: string;
@@ -14,7 +14,7 @@ export type At = { place: Place; task?: { id: string; name: string }; subject?: 
 	/** Stable ids of the open learning step and lesson, captured with what is sent from them. */ stepId?: string; lesson?: string; lessonLabel?: string; reference?: true };
 
 /** A task's page sends to the task; Work to the work (or the card open there); Learn to the lesson; the plan's page to the plan. Anywhere else
- * (Home, Options, Talk) it is Talk. */
+ * (Home, Settings, Talk) it is Talk. */
 export function homeOf(at: At): Home {
 	if (at.preview || at.subject?.kind === "plan" && at.subject.open === false) return TALK;
 	const owner = { ...(at.subject?.id ? { subject: at.subject.id } : {}), ...(at.contextId ? { contextId: at.contextId } : {}), ...(at.pathId ? { pathId: at.pathId } : {}) };

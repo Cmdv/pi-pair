@@ -47,27 +47,25 @@ Pair is **off by default**, including its permission policy and editor connectio
 Loading the extension or restoring a conversation does not enable it.
 
 - **`/pair:start`** activates Pair and opens Home.
+- **`/pair:settings`** opens Settings while Pair is active. The **Settings** button below the header tabs opens the same dialog.
 - **`pi --pair`** opts in when starting Pi; companion launchers use it.
 - **`/pair:stop`** stops live and queued requests, cancels questions, disconnects
   the editor and restores native Pi tools/UI. Saved Plans and Works remain.
 - **Ctrl+Alt+/** hides or shows Pair. Hiding does **not** stop its permission policy.
 
-These are the two registered slash commands; there is no bare `/pair` alias.
+There is no bare `/pair` alias.
 Pair needs Pi's interactive terminal mode, not an RPC frontend.
 
-**k opens Keys.** Its **Here** section comes from the current screen's controls;
-**Everywhere** lists the navigation available there. A page action's red first
-letter is its key. Unavailable actions have no active letter key. Text fields own
+A page action’s red letter or key prefix is its shortcut. Unavailable actions have no active letter key. Text fields own
 the letters you type. Dialog buttons use arrows/Tab and Enter, not letter keys;
 permission choices have their own displayed keys.
 
 | Key | Action |
 | --- | --- |
 | `h` | Home |
-| `p` | Plan, when one is available |
-| `w` | Work, when one is available |
-| `o` | Options for what you are viewing |
-| `k` | Keys; `k` again returns |
+| `p` | Visit the current Plan, when available |
+| `w` | Visit an existing Work, when available |
+| `s` | Settings for what you are viewing |
 | `b` / Esc | Back; from an item's overview, return Home |
 | `?` | Questions, when available |
 | `r` | Reply to the destination named in the visible reply cue |
@@ -80,8 +78,8 @@ the prompt without clearing its draft or exiting Pair; dialogs and selected text
 keep their own handling. Stopped or hidden Pair leaves native keys alone.
 
 `[` and `]` fold the task/card list and right panel where shown. A folded right
-panel keeps its dotted divider and `]` to reopen it. Keys describes the focused panel. Arrow keys move between controls; Page Up/Down scroll. Titles put
-**k keys · esc cancels** above forms and dialogs instead of help lines below them.
+panel keeps its dotted divider and `]` to reopen it. Arrow keys move between
+controls; Page Up/Down scroll. Dialog titles indicate when Esc closes or cancels.
 
 ## Home and tabs
 
@@ -90,7 +88,7 @@ then **Without a plan**. Finished items are available through **View**. There ar
 no separate Plan or Work list pages, and no Learn tab. The tabs are **Home**,
 **Plan**, **Work** and **π Pi chat**; an unavailable Plan or Work is not offered.
 
-- **New plan** (`n`), **Start work** (`s`).
+- **New plan** (`Shift+P`) and **New work** (`Shift+W`) open setup. With a Plan selected, **New work** preselects it.
 - **Filter** (`f`) searches names, goals and task text; a row matched by a goal or
   task says so. Arrows and Tab reach it ready to type; Esc clears it, and Esc in
   an empty filter returns to the list. **View** (`v`) chooses which groups are visible. **Manage** (`m`)
@@ -104,7 +102,7 @@ no separate Plan or Work list pages, and no Learn tab. The tabs are **Home**,
   right names Home's keys.
 - A project chooser appears when there is more than one project to choose from.
 
-Opening an item, browsing another project, viewing a brief or changing Options
+Opening an item, browsing another project, viewing a brief or changing Settings
 starts no model request and leaves Pi's conversation and prompt draft alone.
 
 To browse concrete examples in a **pi-pair source checkout**, run `npm run gallery:install`,
@@ -113,8 +111,8 @@ Plan-linked and standalone Works, learning modes, card types and review states.
 
 **Pi chat** is Pi's actual conversation viewport, including its scrolling,
 selection and search. Pair's long request details and workflow tool traffic are
-hidden by default. **Show details** (`s`) reveals them; **Stop showing details**
-(`s`) hides them again. Ordinary Pi messages and other extensions remain visible.
+hidden by default. **Show details** (`d`) reveals them; **Stop showing details**
+(`d`) hides them again. Ordinary Pi messages and other extensions remain visible.
 
 ## Plans: draft, Submit answers and Accept
 
@@ -124,7 +122,7 @@ independent, even when several Works share the Plan.
 
 **New plan** asks for a name and goal. Pair drafts task outlines and briefs together;
 it does not create a Work. The Plan bar offers **Edit plan** (`e`), **New task**
-(`n`), **Change order** (`c`), **Start work** (`s`), **Manage Plan** (`m`),
+(`n`), **Change order** (`c`), **New work** (`Shift+W`), **Manage Plan** (`m`),
 **Utilities** (`u`) and **Back** (`b`). Utilities contains the saved Plan file,
 placing new tasks before an existing task, and asking Pair to reorder tasks.
 **New task** opens a **Name / Description** form for the current Plan. Choose
@@ -164,7 +162,7 @@ starts a fresh attempt from the saved draft and answers. Recovery stays availabl
 after a restart, even if you accept an otherwise ready draft. Browsing doesn't
 retry the request or acknowledge the failure.
 
-**Start work** waits for every Plan task to be accepted. Shared edits and additions
+**New work** from a Plan waits for every Plan task to be accepted. Shared edits and additions
 explain their impact on linked Works before saving when needed. Existing task
 progress and Work conversations stay intact; adding a task never starts it.
 See [shared additions](docs/shared-append.md).
@@ -180,7 +178,7 @@ A Work owns its name, goal, profile, learning goals, conversations, cards and lo
 progress. It can use an accepted Plan or work without a Plan. Several Works can
 share definitions without sharing completion, learning results or permission.
 
-**Start work** uses the same profile controls as Options. Choose **Without a plan**
+**New work** uses the same profile controls as Settings. The final **Start work** action saves it. Choose **Without a plan**
 or an available accepted Plan, a name, and an optional multi-line **Goal**.
 Enter moves to the next field; Shift+Enter, Alt+Enter or Ctrl+J adds a line.
 Only the first Work from a Plan is prefilled with that Plan's name. Later Works
@@ -198,11 +196,11 @@ the saved Work and offers **Reopen Work**, rather than creating a duplicate.
 
 The Work overview and task chat share a task rail; ← moves into it.
 **Learning** (`l`) opens the selected task's learning steps and **Manage Work**
-(`m`) is local to this Work. Depending on its state, Keys also shows **Start task**
-(`s`), **Edit learning** (`e`), **Consult task Plan** (`c`), **Verify code** (`v`) or
-**See cards** (`s`). Only the applicable actions appear; the same key is not
-assigned twice on one screen. The bar holds only the page's own actions: **Plan**
-(`p`), **Options** (`o`) and **Back** (Esc or `b`) are keys, not buttons.
+(`m`) is local to this Work. Depending on its state, Work also offers **Start task**
+(Shift+S), **Edit learning** (`e`), **Consult task Plan** (`c`), **Verify code** (`v`) or
+**See cards** (`o`). Only the applicable actions appear; the same key is not
+assigned twice on one screen. The bar holds only the page's own actions. Use the header for **Plan** (`p`)
+or **Settings** (`s`), and Esc or `b` to go back.
 
 While Pi works you can browse and type: your prompt waits and goes, in turn, to
 the place you wrote it for. Start, apply and send buttons stay greyed until Pi
@@ -235,7 +233,7 @@ source changes. Teaching never authorizes implementation, under either driver.
 
 Standalone learning opens the goal’s **Steps** after you accept setup. There is
 no task list unless you ask for an outline. In a Plan, a learning task opens on
-its brief and numbered Steps; `s`, Enter on a row, or a click opens the selected
+its brief and numbered Steps; `o`, Enter on a row, or a click opens the selected
 available step. A Build task keeps its own chat and Interval.
 
 Page through a step’s lessons with `<` and `>`. **Cards (N)** (`c`) opens just
@@ -245,7 +243,7 @@ names the step, lesson or card you’re talking about. Esc or `b` from Cards or
 References returns to the same passage. An appended card stays **new** until
 you display its detail, even if you read the reply or restart Pair.
 
-Reading and discussion do not pass a step. For a goal, open **Step info** (`s`)
+Reading and discussion do not pass a step. For a goal, open **Step info** (`o`)
 to continue an eligible reading or view its final summary; for a task, use
 **Next step** (`n`). On a question card, submitting a choice saves one attempt
 and leaves the feedback readable. A miss leads to review with a fresh question.
@@ -275,7 +273,7 @@ you opened that comparison; viewing files is optional and never gates completion
 New task titles are limited to 14 characters. **Task info** (`t`) opens the full
 saved title and description of the task you’re browsing, without switching to its Plan.
 
-Click a card's title to open it, or use **See cards** (`s`) to open the selected
+Click a card's title to open it, or use **See cards** (`o`) to open the selected
 interval's newest card even with the panel folded. The Cards reader shows the
 interval's numbered titles, the selected card and its own chat. ↑↓ or `<` `>` choose a card; → moves into its chat, where what you
 write goes to that card. One Back, from the reader or its chat, returns to the row
@@ -308,13 +306,18 @@ the prompt or repeat the action after switching; nothing is carried across the
 restart. A message may first show **Pending delivery**, then reconcile with saved
 history without duplicates. This is display, not a delivery guarantee.
 
-## Options
+## Settings
 
-**Options** (`o`) edits what you are viewing without adopting it. Its Work profile
-rows remain visible even when a choice is currently inapplicable:
+Click **Settings** in the header, use `/pair:settings`, or press `s` while browsing.
+The title names the Work you are editing; opening Settings does not adopt it.
+Use ↑/↓ in **Sections**, then → or Enter to enter the editor. From a closed
+field or action, ← returns to the selected section. In an open dropdown, Enter
+chooses and Esc cancels the highlight. Esc in the main dialog closes Settings.
+
+**Work profile** and **Tests** apply only to this Work:
 
 - **Driving:** You drive / Model drives.
-- **Learning:** Off / On; **Approach:** Guided walkthrough / Guided practice.
+- **Learning:** Off / On; when On, **Approach:** Guided walkthrough / Guided practice.
 - **Help:** Hints / Examples / Solution.
 - **Model pauses:** After a small change / After the task.
 - **Test style:** Only when asked / With changes / Tests first (TDD).
@@ -338,7 +341,7 @@ choose **Save observation** before anything is saved globally. Model reports and
 code do not establish independent learner achievement; checked code's author may
 be unknown.
 
-**Options → Learning memory → Manage memory** lets you inspect, correct, forget,
+**Settings → Learning memory → Manage memory** lets you inspect, correct, forget,
 import and export observations. Original project names are retained; recall
 prefers the current project and explicitly linked origins. Pair uses at most six
 dated observations for one exact concept/context query in a request, then checks
@@ -361,7 +364,7 @@ do not. A denial cannot be retried through another tool. See
 Permission buttons show their own keys and scope. **Yes** permits this action;
 **Yes for this task** or **Yes until Pi closes** gives the displayed temporary
 scope. **Always** edits a saved rule; **No** and **No, and say why** refuse.
-`k` opens the permission's Keys view. Review diffs when offered before allowing.
+Review diffs when offered before allowing.
 
 Guarded writes recheck the active task, saved file contents and editor before
 saving. No configured editor means saved-file protection only. An expected editor
@@ -392,7 +395,7 @@ one editor's walkthrough do not establish acceptance on every platform.
 The database is **`~/.pi/agent/pi-pair/workspace.sqlite`**, relative to
 `PI_CODING_AGENT_DIR` when set. Plans and Works are independent saved items.
 Generated Plan Markdown in `pi-pair/exports/projects/` is not imported, and edited
-exports are not overwritten. **Show files** in Options gives setting locations.
+exports are not overwritten. **Settings → Permissions → Show files** gives setting locations.
 
 Multiple Pair instances can use the same project or Work. **You coordinate
 overlapping code changes**, as with ordinary Pi. Cancelling affects only that

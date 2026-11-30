@@ -43,8 +43,8 @@ test("model questions open without ?, accept keys from the composer and preserve
 });
 
 test("automatic questions wait for an existing modal instead of replacing it", async (t) => {
-	const h = await harness(t); h.key(KEY.focus); h.key("k"); assert.match(h.text(), /Everywhere/);
-	h.state.script = [question]; const running = h.session.prompt("Ask while I read the keys");
+	const h = await harness(t); h.key(KEY.focus); h.key("s"); assert.match(h.text(), /Everywhere/);
+	h.state.script = [question]; const running = h.session.prompt("Ask while I browse settings");
 	try {
 		await until(() => h.nativeDock().includes("? questions"));
 		assert.match(h.text(), /Everywhere/); assert.doesNotMatch(h.text(), /Pair question/);

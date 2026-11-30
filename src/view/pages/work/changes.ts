@@ -1,17 +1,12 @@
 /** Build's Interval panel: independently scrollable files and cards from the same chosen interval. */
 import { fitTo, safeText, W, wrap, type Tone } from "../../theme/paint.ts";
 import { paletteFor } from "../../theme/palette.ts";
-import { bar, Sheet } from "../../components/sheet.ts";
+import { bar, Sheet, subhead } from "../../components/sheet.ts";
 import { clock, EARLIER, intervalPages, selectedPage } from "./cards.ts";
 import { diffCounts } from "../../components/review/text.ts";
 import { talkToggle } from "../../components/task-layout.ts";
 import { isOn, type Ctx, type Nav } from "../../shell/state.ts";
 
-/** A band heading inside a panel: its title on a full-width fill. */
-export function subhead(c: Pick<Ctx, "p" | "t">, title: string, width: number): string {
-	const text = fitTo(` ${c.p.bold(title)}`, width);
-	return c.p.active ? c.p.surface(text, width, paletteFor(c.t).card) : text;
-}
 export function intervalPanel(c: Ctx, nav: Nav, width: number): Sheet {
 	const { p, s } = c, sheet = new Sheet(), toggle = talkToggle(c, nav, width, false, "Interval"), palette = paletteFor(c.t);
 	sheet.sticky = [toggle.line]; sheet.stickyRects = [toggle.rect]; sheet.area = "changes";
