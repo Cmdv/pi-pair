@@ -41,6 +41,10 @@ TUI to Pi. All four Emacs libraries and public guides are included. VS Code uses
 a separate VSIX. Restart Pi after updates; `pi list` shows configured packages.
 Match companion and backend versions. Packaging does not publish a release.
 
+For web research in Plans and Work, we recommend the optional
+[pi-web-access](https://github.com/nicobailon/pi-web-access) plugin: `pi install npm:pi-web-access`.
+Pair uses its normal tool-permission rules for its research tools; it does not install the plugin for you.
+
 ## Start, keys and leaving Pair
 
 Pair is **off by default**, including its permission policy and editor connection.

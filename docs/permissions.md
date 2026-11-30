@@ -214,6 +214,17 @@ drives. Recognized context-only tools still follow their configured policy.
 Active native Chat source effects share the workspace effect coordinator without
 acquiring Work authority; stopped Pair leaves ordinary Pi behavior alone.
 
+### Web research during planning and Work
+
+When the optional [pi-web-access](https://github.com/nicobailon/pi-web-access) plugin is installed,
+its activation, search, source-check, fetch and stored-result tools are available for Plan and Work research.
+Pair recognizes the registered plugin and its configured tool names; unrelated extensions remain restricted.
+These tools follow ordinary tool permission rules: an allow proceeds, an ask prompts, and a deny blocks.
+With tool prompts disabled, asks do not prompt; explicit denies still apply. Append-only operations and
+saved-code assessments do not gain web access. Like other extensions, the plugin is not sandboxed by Pair:
+searches and fetches can access external services, use local caches and incur provider charges. Its fetch tool
+can also process local video and clone repositories; these use the tool's permission rule, not Pair's file-path gates.
+
 ### Commands during planning and research
 
 The built-in `bash` tool is available for Plan outlining/discussion and Work
