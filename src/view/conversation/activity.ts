@@ -27,9 +27,9 @@ function destination(c: Ctx): Scope | undefined {
 	return { subject: item.id, workId: item.id, planId: item.planId, contextId: work.origin?.contextId, task: work.selection };
 }
 function visibleRun(c: Ctx) {
-	const scope = destination(c); if (!scope) return;
+	const scope = destination(c); if (!scope) return undefined;
 	const run = actualShell(c.shell).runs.serving;
-	if (run?.open && !run.controller.signal.aborted && visibleKeys(c).includes(run.home.key) && sameActivityDestination(run.scope, scope)) return run;
+	return run?.open && !run.controller.signal.aborted && visibleKeys(c).includes(run.home.key) && sameActivityDestination(run.scope, scope) ? run : undefined;
 }
 const fallback = (run: NonNullable<ReturnType<typeof visibleRun>>) => run.codeCheck ? "Checking your saved code…" : run.scope.write ? "Writing the next step…" : "Working…";
 export function liveActivity(c: Ctx): string | undefined {

@@ -125,6 +125,7 @@ export const currentLesson = (path: LessonPath): PathLesson | undefined => path.
 export const lessonTaught = (lesson?: PathLesson) => lesson?.state === "taught";
 export function findLessonStep(path: LessonPath, id: string): { lesson: PathLesson; step: LessonStep } | undefined {
 	for (const lesson of path.lessons) { const step = lesson.steps.find((step) => step.id === id); if (step) return { lesson, step }; }
+	return undefined;
 }
 /** No parsing markdown for locations and no pretending a Try's instructions are a source preview. */
 export const previewRange = (step: LessonStep) => step.kind === "code" ? { ...step.at } : undefined;

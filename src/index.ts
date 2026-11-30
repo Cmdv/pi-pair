@@ -204,6 +204,7 @@ export default function (pi: ExtensionAPI) {
 			if (run) { run.close(); shell.runs.pending = shell.runs.pending.filter((pending) => pending !== run); }
 			view.error(error); return { action: "handled" as const };
 		} finally { releasePreparing(); release(); if (inputAdmission === admission) inputAdmission = undefined; }
+		return undefined;
 	});
 	pi.on("message_start", async (event, ctx) => {
 		if (!shell.active || !shell.projectReady(ctx.cwd)) return;

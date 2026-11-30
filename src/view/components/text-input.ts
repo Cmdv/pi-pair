@@ -44,11 +44,11 @@ export function textEditor(tui: TUI, theme: Theme, options: TextEditorOptions = 
 /** Let the editor move through wrapped/multiline text first; only an arrow at its edge leaves the field. */
 export function fieldKey(input: Editor, data: string): "up" | "down" | undefined {
 	const dir = matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : undefined;
-	if (!dir) { input.handleInput(data); return; }
+	if (!dir) { input.handleInput(data); return undefined; }
 	const before = input.getCursor(), text = input.getText(), completing = input.isShowingAutocomplete();
 	input.handleInput(data);
 	const after = input.getCursor();
-	if (!completing && before.line === after.line && before.col === after.col && text === input.getText()) return dir;
+	return !completing && before.line === after.line && before.col === after.col && text === input.getText() ? dir : undefined;
 }
 const FAKE_CURSOR = /\x1b_pi:\/?fc\x07/g;
 const hiddenRows = (border: string | undefined) => { const shown = stripTerminalSequences(border ?? ""); return Number(/[↑↓] (\d+) more/.exec(shown)?.[1] ?? (/[↑↓]/.test(shown) ? 1 : 0)); };

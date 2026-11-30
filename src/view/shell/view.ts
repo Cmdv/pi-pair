@@ -470,6 +470,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				text: [`“${current.title}” is already finished. Cancelling keeps it finished.`, planChoice,
 					...chosen.map((work) => `Finish “${work.title}” and stop any model work running or waiting there.`), ...open, "Finish anyway?"].join("\n"),
 				options: [["Finish", apply], ["Cancel", () => {}]] });
+			return undefined;
 		};
 		const modal: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "Finish anything else?",
 			text: `“${current.title}” is finished. Optionally finish the Plan or other Works below. Choose any, then Finish. Other Works may still have tasks to do; you'll see their names before finishing. Finishing a Work stops model work running or waiting there. Cancel leaves everything else unchanged and keeps this Work finished.`,
@@ -1197,6 +1198,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		async type(label, submit, initial) {
 			const state = s, modal = s.modal, text = await readText(ctx!, label, undefined, initial);
 			if (text !== undefined && s === state && s.modal === modal) return submit(text);
+			return undefined;
 		}, filter() { const filter = filterOf(s); filter.typing = true; if (s.place === "home") { s.sel.home = "filter"; s.reveal = true; } }, error: failed,
 		manage(item) { run(() => manage(item)); },
 		startWork(plan) { run(() => {
@@ -1587,6 +1589,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.chatFocus = undefined; s.listFocus = name === "step"; s.sel[s.place] = (rects.find((rect) => rect.id === s.zones?.[name]) ?? (name === "content" ? rects.find((rect) => rect.id.startsWith("qopt:")) : undefined) ?? rects.find((rect) => rect.current) ?? rects[0]).id;
 		if (name === "step" || name === "cards" || name === "content") learningChat(name === "step" ? "lesson" : "step");
 		s.reveal = true;
+		return undefined;
 	}
 	function changesKey(data: string): boolean {
 		if (s.place !== "work" || s.workCards || s.chatFocus || s.modal) return false;
@@ -2059,6 +2062,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (!item) throw new Error("Choose an existing Work or Plan by its stable ID, or use its collection row.");
 				pick(item, "plan");
 			}
+			return undefined;
 		},
 	};
 }

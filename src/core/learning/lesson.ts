@@ -99,6 +99,7 @@ export const lessonOfCard = (step: Step | undefined, card: string) => lessonsOf(
 /** A lesson by its stable id, with its step. */
 export function findLesson(journey: Journey | undefined, id: string): { index: number; step: Step; lesson: Lesson } | undefined {
 	for (const [index, step] of (journey?.steps ?? []).entries()) { const lesson = lessonsOf(step).find((item) => item.id === id); if (lesson) return { index, step, lesson }; }
+	return undefined;
 }
 /** Saved lessons account for every card of their step exactly once, teach something and keep a card's follow-ups beside it. */
 function validLessons(step: Step): boolean {

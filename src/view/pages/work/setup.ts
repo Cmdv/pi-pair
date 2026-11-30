@@ -143,6 +143,7 @@ export function chooseSetup(s: State, i: number) {
 	const m = s.modal; if (m?.kind !== "work-setup" || m.committed) return; s.modalSel = i;
 	const fail = (error: unknown) => { m.error = userMessage(error); s.modalSel = 0; s.scroll.modal = 0; delete s.scroll.modalChoice; };
 	try { m.error = ""; const result = m.controls[i]?.act(); if (result instanceof Promise) return result.catch(fail); } catch (error) { fail(error); }
+	return undefined;
 }
 export function setupKey(s: State, data: string) {
 	const m = s.modal; if (m?.kind !== "work-setup" || m.committed) return; s.reveal = true;

@@ -53,6 +53,7 @@ export function createPlanActions(host: PageActionHost) {
 			} };
 		if (inline) { ask.tab = Math.min(open < 0 ? 0 : open, questions.length - 1); return ask; }
 		askModal(ask);
+		return undefined;
 	}
 	async function approve() {
 		const item = subjectOf(c());

@@ -61,6 +61,7 @@ export function chooseQuestion(s: State, nav: Nav, m: Ask, i: number) {
 		if (draft !== undefined) m.input.setText(draft);
 		focus(s, m, i);
 	}
+	return undefined;
 }
 export function questionKey(s: State, nav: Nav, m: Ask, key: string) {
 	if (m.input) {
@@ -86,6 +87,7 @@ export function questionKey(s: State, nav: Nav, m: Ask, key: string) {
 	else if (i < end) { if (left) focus(s, m, m.tab); else if (up || down) focus(s, m, down && i === end - 1 ? action ?? i : Math.max(n, i + (up ? -1 : 1))); }
 	else if (up || left && i <= firstAction) focus(s, m, m.tab);
 	else if (right || left) focus(s, m, Math.max(firstAction, Math.min(last, i + (left ? -1 : 1))));
+	return undefined;
 }
 /** Whether arrows past the pane's last control should leave it (saved Plan questions sit inside a page). */
 export const paneEnd = (m: Ask, i: number) => !m.input && (i >= footerAt(m) || (i === m.questions.length - 1 || i === footerAt(m) - 1) && !(foot(m)[0] === "Submit answers" && submitReady(m)));

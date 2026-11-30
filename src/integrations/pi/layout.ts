@@ -52,12 +52,13 @@ export function boundChat(tui: TUI, header: Component, covered?: () => boolean, 
 	type Entry = { component: Component };
 	type Node = Component & { entries?: Entry[]; children?: Component[] };
 	const target = tui as unknown as { mode?: string; getMountedRoots?: () => readonly Component[]; getPrimaryScrollView?: () => Component };
-	if (target.mode !== "fullscreen") return;
+	if (target.mode !== "fullscreen") return undefined;
 	const roots = target.getMountedRoots?.() ?? [], viewport = target.getPrimaryScrollView?.();
 	const find = (node: Node): { node: Node; entry: Entry } | undefined => {
 		const entry = node.entries?.find((entry) => entry.component === viewport || (entry.component as Component & { primary?: boolean }).primary === true);
 		if (entry) return { node, entry };
 		for (const child of node.children ?? []) { const found = find(child); if (found) return found; }
+		return undefined;
 	};
 	for (const root of roots) {
 		const found = find(root);
@@ -79,6 +80,7 @@ export function boundChat(tui: TUI, header: Component, covered?: () => boolean, 
 			if (index >= 0 && node.children?.[index] === wrapped) node.children[index] = original;
 		};
 	}
+	return undefined;
 }
 
 
@@ -233,11 +235,13 @@ export function allowPromptCollapse(tui: TUI, editor: Component): (() => void) |
 		const node = component as Node, own = node.entries?.find((entry) => entry.minSize === 3 && contains(entry.component));
 		if (own) return own;
 		for (const child of node.children ?? []) { const found = find(child); if (found) return found; }
+		return undefined;
 	};
 	for (const root of roots) {
 		const entry = find(root);
 		if (entry) { entry.minSize = 2; return () => { if (entry.minSize === 2) entry.minSize = 3; }; }
 	}
+	return undefined;
 }
 
 // shortcut: private in Pi 1.3, pin Pi; ask Pi for a public hook

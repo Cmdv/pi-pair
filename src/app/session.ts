@@ -219,6 +219,7 @@ export class Shell {
 		if (run?.append && (run.append.originSubject !== this.subject || run.generation !== this.generation)) return "The originating append owner changed; make a fresh explicit addition request.";
 		if (!run?.binding) return run?.scope.subject ? "This request has no captured workspace owner." : undefined;
 		try { if (run.append?.origin) this.runtime(cwd).validate(run.append.origin, run.controller); this.runtime(cwd).validate(run.binding, run.controller); } catch (error) { return (error as Error).message; }
+		return undefined;
 	}
 	async saveWork(cwd: string, work: store.WorkView, subject = this.subject!, request?: Run | RequestBinding, settlement = false, publicationGuard?: () => void, attribution?: store.CodeAttribution) {
 		const origin = (work as store.WorkView).origin;
@@ -666,12 +667,13 @@ export class Shell {
 	 * saves, which is no reason to refuse it. Only a change to its own task (or a deleted Plan) still makes it stale. */
 	private catchUp(run: Run): string | undefined {
 		const binding = run.binding, snapshot = binding?.planSnapshot;
-		if (!binding || !snapshot || binding.owner.kind !== "plan" || binding.operation !== "plan-draft") return;
+		if (!binding || !snapshot || binding.owner.kind !== "plan" || binding.operation !== "plan-draft") return undefined;
 		const plan = store.snapshot(binding.canonicalRoot)?.plans[snapshot.planId];
-		if (!plan) return;
+		if (!plan) return undefined;
 		if (plan.usedAt && plan.revision !== snapshot.revision) return "This shared Plan changed while the request waited. Review its current definitions and send a fresh request.";
 		if (snapshot.taskId && !plan.tasks.some((task) => task.id === snapshot.taskId && taskHash(task) === snapshot.taskHash)) return `Task ${snapshot.taskId} changed while this request waited. Read it again and send the request again.`;
 		snapshot.revision = plan.revision; run.revision = plan.revision;
+		return undefined;
 	}
 	private send(run: Run, label: string, systemNote = false) { const late = run.queued ? this.catchUp(run) : undefined; run.queued = false; const why = late ?? (run.binding ? this.refusal(run.binding.canonicalRoot, run) : undefined); if (why) { run.close(); throw new Error(why); } run.custom = true; this.route(run.home, run.scope); this.pi.sendMessage({ customType: ENTRY, content: run.text, display: true, details: { run: run.id, home: run.home, label, ...(systemNote ? { systemNote: true } : {}) } }, { triggerTurn: true }); this.changed(); }
 	/** Continue the saved outline after an explicit retry, with a new run and fresh guards. */

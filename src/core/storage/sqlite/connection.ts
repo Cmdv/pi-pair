@@ -115,7 +115,7 @@ export class WorkspaceSqliteWriter extends WorkspaceSqliteReader {
 	constructor(db: DatabaseSync, file: string, paths: string[], identities: string[], fileIdentity: string, guard: () => void, afterCommit?: () => void, authority?: (db: DatabaseSync) => void) {
 		super(db, file, paths, identities, fileIdentity); this.guard = guard; this.afterCommit = afterCommit; this.authority = authority;
 	}
-	read<T>(query: (db: DatabaseSync) => T): T {
+	override read<T>(query: (db: DatabaseSync) => T): T {
 		this.guard(); this.db.exec("PRAGMA query_only = ON");
 		try { return super.read(query); } finally { this.db.exec("PRAGMA query_only = OFF"); }
 	}

@@ -63,7 +63,7 @@ function taskProgress(record: WorkRecord) {
 }
 export function openTaskWarning(record: WorkRecord, plan?: PlanRecord): string | undefined {
 	const { done } = taskProgress(record), names = (plan?.tasks ?? record.outline ?? []).filter((task) => !done(task)).map((task) => task.name);
-	if (names.length) return `${new Intl.ListFormat("en").format(names)} ${names.length === 1 ? "isn't" : "aren't"} done.`;
+	return names.length ? `${new Intl.ListFormat("en").format(names)} ${names.length === 1 ? "isn't" : "aren't"} done.` : undefined;
 }
 /** Learning suggests Plan order; every task remains available for passive browsing. */
 export function taskStates(c: Pick<Ctx, "shell" | "ctx">): { task: ReturnType<Ctx["shell"]["load"]>["tasks"][number]; state: TaskState }[] {

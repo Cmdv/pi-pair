@@ -14,9 +14,9 @@ export type RequestBinding = {
 	cards?: Record<string, string>;
 };
 export function eligibility(work: Pick<WorkRecord, "status" | "profile" | "planId" | "outline" | "completedTasks">, context: LocalContext, plan: PlanRecord | undefined, operation: Operation): string | undefined {
-	if (operation === "progress" || operation === "append") return;
+	if (operation === "progress" || operation === "append") return undefined;
 	if (operation === "teach" || operation === "assess") return work.profile.learning.enabled ? undefined : "Turn Learning On before starting teaching or assessment.";
-	if (operation === "feedback") return;
+	if (operation === "feedback") return undefined;
 	if (work.status !== "open") return "Delivery is finished. Reopen Work before further implementation; learning can continue separately.";
 	if (work.planId && !plan) return "Broken live Plan reference; normal execution is blocked.";
 	if (context.binding.kind !== "work" && taskCompleted(work, context.binding.taskId)) return "This task is done in this Work. Reopen task before further delivery; learning remains available.";
@@ -30,6 +30,7 @@ export function eligibility(work: Pick<WorkRecord, "status" | "profile" | "planI
 	}
 	if (operation === "implement" && work.profile.driver !== "model") return "You are driving; this request may guide or check, not implement.";
 	if (!context.participates) return "Begin work explicitly in this context before implementation or guidance.";
+	return undefined;
 }
 /** Stable progress-unit identity: Lessons in v2, steps only for retained legacy paths. */
 export function learningSnapshot(context: LocalContext): RequestBinding["pathSnapshot"] {

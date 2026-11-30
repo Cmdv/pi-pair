@@ -144,6 +144,7 @@ export function choose(s: State, nav: Nav, i: number) {
 	m.pending = true; m.error = "";
 	try { return Promise.resolve(m.done(name, goal)).catch(fail).finally(() => { m.pending = false; }); }
 	catch (error) { m.pending = false; fail(error); }
+	return undefined;
 }
 export function formKey(s: State, nav: Nav, data: string) {
 	const m = s.modal; if (m?.kind !== "form" || m.pending) return; s.reveal = true;
@@ -159,4 +160,5 @@ export function formKey(s: State, nav: Nav, data: string) {
 	}
 	if (matchesKey(data, Key.enter)) { if (!m.field || m.purpose === "task") { move(1); return; } return choose(s, nav, 0); }
 	const edge = fieldKey(m.field === 0 ? m.name : m.goal, data); if (edge) move(edge === "up" ? -1 : 1);
+	return undefined;
 }
