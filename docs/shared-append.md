@@ -91,7 +91,7 @@ A successful append changes only the target Plan and workspace bookkeeping:
 
 New tasks become discoverable, not assigned or queued for implementation. Task
 placement can be chosen in the captured addition operation; later pure moves use
-**Reorder tasks** on the Plan. The append grant ends. Older Plan-bound request controllers are cancelled, but their
+**Change order** on the Plan. The append grant ends. Older Plan-bound request controllers are cancelled, but their
 bindings, captured task scope and queued actions are not refreshed or widened to
 include additions. Fresh explicit selection/start and current eligibility are
 still required. Unrelated learning can settle only in its own still-valid

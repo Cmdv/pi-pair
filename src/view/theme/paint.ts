@@ -110,7 +110,8 @@ export function painter(theme: Theme, active: boolean, page?: PageColour) {
 		/** Text in another page's colour, as when Home names a Plan or a Learning Work. */
 		page: (colour: PageColour, text: string) => active ? theme.style(text, { fg: palette.pages[colour] }) : theme.fg("dim", text),
 		errorLabel: (text: string) => active ? theme.style(text, { fg: WHITE, bg: ERROR_RED }) : theme.fg("dim", text),
-		notice: (text: string, part?: "destination") => foregroundAnsi(part ? palette.noticeDestination : WHITE, mode) + backgroundAnsi(palette.notice, mode) + theme.bold(text) + "\x1b[39;49m",
+		notice: (text: string, part?: "tab" | "destination") => foregroundAnsi(part === "destination" ? palette.noticeDestination : WHITE, mode) + backgroundAnsi(palette.notice, mode)
+			+ theme.bold(part === "tab" ? `\x1b[4m${text.charAt(0)}\x1b[24m${text.slice(1)}` : text) + "\x1b[39;49m",
 		bg: (tone: "selectedBg" | "customMessageBg" | "toolPendingBg" | "toolSuccessBg" | "toolErrorBg" | "userMessageBg", text: string) => active ? theme.bg(tone, text) : text,
 		/** ALT is the quieter fill a list of choices alternates with, so neighbouring options stay distinct. */
 		chipFill: (text: string, width: number, focused: boolean, selected: boolean, alt = false) => surface(text, width, selected ? palette.control.selected : focused && active ? palette.chipFocus : alt ? palette.chipAlt : palette.chip),

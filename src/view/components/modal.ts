@@ -9,6 +9,7 @@ import { Sheet, chips, choiceCards, filterText, diff, listRow } from "./sheet.ts
 import { matchesText, matching, itemRow } from "./library.ts";
 import { modalBox, viewportKey } from "./modal-frame.ts";
 import { dropdownCard } from "./dropdown.ts";
+import { panelCard, panelChoose } from "./action-panel.ts";
 import { dialogHint, dialogRow } from "./dialog.ts";
 import { questionPane, chooseQuestion } from "./question-pane.ts";
 import { isListModal, type Ctx, type Modal, type Nav, type State } from "../shell/state.ts";
@@ -74,12 +75,13 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 	if (m.kind === "choice" && m.anchor) return dropdownCard(c, m, width);
 	if (m.kind === "review") return reviewCard(c, m, width, maxH, nav.close);
 	if (m.kind === "plan-brief") return briefCard(c, m, width);
+	if (m.kind === "action-panel") return panelCard(c, m, width, maxH);
 	if (m.kind === "settings") return settingsCard(c, nav, width);
 	if (m.kind === "work-setup") return setupCard(c, width, nav);
 	if (isListModal(m)) return listCard(c, m, width);
 	if (m.kind === "choice" && m.reading) return readingCard(c, m, width, maxH);
 	const title = ` ${p.bold(p.fg("pageHeading", safeText(m.kind === "form" ? m.purpose === "task" ? "New task" : "New plan" : m.title)))} `;
-	if (m.kind === "ask") return modalBox(p, questionPane(c, m, width - 2, nav), width, { title, right: dialogHint(c) });
+	if (m.kind === "ask") return modalBox(p, questionPane(c, m, width - 2, nav, true, maxH), width, { title, right: dialogHint(c) });
 	if (m.kind === "form") {
 		const labels = ["Name", m.purpose === "task" ? "Description" : "What do you want to work on?"] as const, column = formColumn(tw, labels);
 		const field = (i: 0 | 1, tip: string) => {
@@ -114,6 +116,7 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 }
 export function choose(s: State, nav: Nav, i: number) {
 	const m = s.modal; if (!m) return;
+	if (m.kind === "action-panel") return panelChoose(s, nav, m, i);
 	if (m.kind === "ask") return chooseQuestion(s, nav, m, i);
 	if (m.kind === "review") return m.open();
 	if (m.kind === "work-setup") return chooseSetup(s, i);

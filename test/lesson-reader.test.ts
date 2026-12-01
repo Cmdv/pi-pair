@@ -95,7 +95,7 @@ test("explicit Next opens the new Lesson at its first saved Step without complet
 	assert.ok(!e.record().completedTasks?.length); assert.equal(e.record().status, "open"); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-for (const appearance of ["dark", "light"] as const) test(`Lesson panes, folds, focus and Activity fit 100×30 and 120×40 (${appearance})`, async (t) => {
+for (const appearance of ["dark", "light"] as const) test(`Idle Lesson panes, folds and focus fit 100×30 and 120×40 (${appearance})`, async (t) => {
 	initTheme(appearance); t.after(() => initTheme("dark")); const e = await reader(t), { h } = e;
 	assert.equal(h.theme.appearance, appearance);
 	for (const [width, height] of [[100, 30], [120, 40]]) {
@@ -103,7 +103,7 @@ for (const appearance of ["dark", "light"] as const) test(`Lesson panes, folds, 
 		const lines = h.draw(width), text = lines.map(stripTerminalSequences).join("\n"), complete = h.text(width).split("\n");
 		assert.ok(complete.length <= height, "the native prompt and Pair share the terminal height"); assert.ok(complete.every((line) => visibleWidth(line) <= width));
 		assert.match(text, /Lessons/); assert.match(text, /20 steps/); assert.match(text, /Step 1 chat/); assert.match(text, /Read/);
-		assert.match(text, /Activity/); assert.match(text, /Waiting for you/); assert.match(text, /Next lesson/); assert.doesNotMatch(text, /Cards \(|References/);
+		assert.doesNotMatch(text, /╌╌ Activity/, "an idle reader has no live activity panel"); assert.match(text, /Next lesson/); assert.doesNotMatch(text, /Cards \(|References/);
 		assert.match(h.nativeDock(width), /Write.*Step 1|Write.*Send/i, "the real prompt stays below the reader");
 		assert.match(text, /20 steps[^\n]*━/, "the focused Step list has a heavy heading rule");
 		assert.match(text, /Try · (?:done ✓|to do)/, "compact rows show kind and check state");
@@ -120,7 +120,7 @@ for (const appearance of ["dark", "light"] as const) test(`Lesson panes, folds, 
 		h.resize(height - h.nativeDock(width).split("\n").length);
 		const composing = h.text(width).split("\n");
 		assert.ok(composing.length <= height && composing.every((line) => visibleWidth(line) <= width), "expanded native prompt cannot overlap the reader or footer");
-		assert.match(composing.join("\n"), /Activity[\s\S]*Next lesson[\s\S]*Back.*Send/, "Activity, footer and real prompt retain their own rows");
+		assert.match(composing.join("\n"), /Next lesson[\s\S]*Back.*Send/, "the footer and real prompt retain their own rows");
 		h.key(KEY.esc); await new Promise((resolve) => setTimeout(resolve, 130));
 	}
 	assert.deepEqual(h.errors, []);

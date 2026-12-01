@@ -136,8 +136,8 @@ test("Home Manage Plan names unaccepted tasks before finishing without adopting 
 	const h = await harness(t), task = structuredClone(h.plan().tasks[0]); delete task.approved; let id = "";
 	await h.edit(async (s) => { id = (await s.createPlan({ title: "Needs acceptance", goal: "Review the saved draft", tasks: [task] })).value.id; });
 	h.key("h"); h.key("f"); h.key("Needs acceptance"); h.key(KEY.enter); h.key("m");
-	assert.match(h.text(), /Finish…/); assert.doesNotMatch(h.text(), /Leave\s+Finish/);
-	h.key(KEY.enter); assert.match(h.text(), /First has not been accepted/); assert.equal(h.snapshot().plans[id].closed, false);
+	assert.match(h.text(), /Finish Plan…/); assert.doesNotMatch(h.text(), /Leave Plan/);
+	h.key(KEY.right); h.key(KEY.enter); assert.match(h.text(), /First has not been accepted/); assert.equal(h.snapshot().plans[id].closed, false);
 	h.key(KEY.enter); await h.turn(); assert.equal(h.snapshot().plans[id].closed, true);
 	assert.equal(h.record().status, "open"); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

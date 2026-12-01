@@ -35,11 +35,11 @@ test("the Plan task list folds to numbers and bounded arrows browse without chan
 test("arrows move list to centre to chat without wrapping, and Back remains usable", async (t) => {
 	const h = await harness(t, { place: "plan" }); h.click("1  First");
 	for (let i = 0; i < 4; i++) h.key(KEY.left);
-	h.key(KEY.right); assert.match(h.text(), /▌\s+First paragraph/);
+	h.key(KEY.right); assert.match(h.text(), /▌First paragraph/, "task text starts immediately after its one-cell focus gutter");
 	h.key(KEY.right); assert.match(h.text(), /▌\s+Talk about task 1/);
 	h.key(KEY.right); assert.match(h.text(), /▌\s+Talk about task 1/);
-	h.key(KEY.left); assert.match(h.text(), /▌\s+First paragraph/);
-	h.key("]"); h.key(KEY.right); assert.match(h.text(), /▌\s+First paragraph/);
+	h.key(KEY.left); assert.match(h.text(), /▌First paragraph/);
+	h.key("]"); h.key(KEY.right); assert.match(h.text(), /▌First paragraph/);
 	for (let i = 0; i < 3 && !/\[Home\]/.test(h.text().split("\n")[0]); i++) h.key(KEY.esc);
 	assert.match(h.text().split("\n")[0], /\[Home\]/); assert.deepEqual(h.errors, []);
 });

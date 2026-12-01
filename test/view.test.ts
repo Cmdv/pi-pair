@@ -57,13 +57,14 @@ test("launch starts in Pair; native Chat preserves routing, prompt focus and nat
 	assert.deepEqual(h.errors, []);
 });
 
-test("Pi's π key takes priority on the page; Manage has a primary-first row and no action letters", async (t) => {
+test("Pi's π key takes priority on the page; Manage Plan previews actions without running them", async (t) => {
 	const h = await harness(t, { place: "plan" });
 	h.key("π"); assert.match(h.text(), /\[π\]/); assert.notEqual(h.plan().closed, true);
 	h.key("p"); h.key("\x1bp"); assert.match(h.text(), /\[π\]/, "Alt+P, and ⌥P where it is Alt, opens the π tab too");
-	h.key("p"); h.key("m"); assert.match(h.text(), /▏Leave\s+Finish\s+Delete…\s+Cancel/); assert.match(h.text(), /esc cancels/);
-	h.key("e"); h.key("d"); assert.match(h.text(), /▏Leave/); assert.notEqual(h.plan().closed, true);
-	h.key("k"); assert.match(h.text(), /▏Leave/); h.key(KEY.right); assert.match(h.text(), /▏Finish/); h.key(KEY.enter); await h.turn(); assert.equal(h.plan().closed, true);
+	h.key("p"); h.key("m"); assert.match(h.text(), /Return to Home without closing/); assert.match(h.text(), /esc cancels/);
+	h.key("e"); h.key("d"); assert.match(h.text(), /Leave Plan/); assert.notEqual(h.plan().closed, true);
+	h.key(KEY.down); assert.match(h.text(), /Mark this Plan finished/); assert.notEqual(h.plan().closed, true);
+	h.key(KEY.right); assert.match(h.text(), /▏Finish Plan/); h.key(KEY.enter); await h.turn(); assert.equal(h.plan().closed, true);
 });
 
 test("clicking π from another Work's task keeps the native prompt and breadcrumb independent of the saved preview", async (t) => {

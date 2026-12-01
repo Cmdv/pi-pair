@@ -10,9 +10,15 @@ test("reply tabs and status use white on violet, with a contrasting destination 
 		initTheme(appearance); const mode = theme.getColorMode(), p = painter(theme, true), dark = appearance === "dark";
 		const violet = backgroundAnsi(dark ? rgbColor(143, 111, 214) : rgbColor(107, 79, 176), mode);
 		const destination = foregroundAnsi(dark ? rgbColor(25, 13, 44) : rgbColor(255, 233, 168), mode), white = foregroundAnsi(rgbColor(255, 255, 255), mode);
-		const tab = p.notice("Work"), status = p.notice(" New reply"), label = p.notice(" — Work › Test subtract ", "destination");
-		assert.ok([tab, status, label].every(span => span.includes(violet)));
-		assert.ok(tab.includes(white) && status.includes(white) && label.includes(destination));
+		const status = p.notice(" New reply"), label = p.notice(" — Work › Test subtract ", "destination");
+		for (const name of ["Plan", "Work", "π"]) {
+			const tab = p.notice(name, "tab");
+			assert.ok(tab.includes(`\x1b[4m${name[0]}\x1b[24m${name.slice(1)}`), "only the tab's shortcut is underlined");
+			assert.equal(visibleWidth(tab), name.length);
+			assert.ok(tab.includes(white) && tab.includes(violet));
+		}
+		assert.ok(status.includes(white) && label.includes(destination));
+		assert.ok([status, label].every(span => span.includes(violet) && !span.includes("\x1b[4m")));
 		assert.equal(stripTerminalSequences(status + label), " New reply — Work › Test subtract ");
 	}
 });

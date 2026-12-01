@@ -43,6 +43,17 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		};
 		return { cwd, record, plan, guard };
 	}
+	async function showPlanFile(planId: string) {
+		const { cwd } = host.ctx, plan = store.planRecord(cwd, planId), file = store.planMarkdown(cwd, planId), path = relative(cwd, file);
+		if (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path) && shell.editor.capabilities.has("open")) {
+			const connected = await shell.editor.require("open");
+			return openInEditor(connected.send, path, connected.signal);
+		}
+		let markdown: string;
+		try { markdown = readFileSync(file, "utf8"); }
+		catch (error) { throw new Error(`This Plan's generated Markdown file is unavailable: ${(error as Error).message}`); }
+		return askModal({ kind: "choice", title: `Plan file · ${plan.title}`, text: `${file}\n\n${markdown}`, reading: true, options: [["Close", () => {}]] });
+	}
 	async function work(action: string, adjustment?: string) {
 		const visible = subjectOf(c());
 		if (!visible) throw new Error("This item is no longer here.");
@@ -61,17 +72,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 			}
 			if (action === "Delete plan") return deleteItem(visible);
 			if (action === "Leave") { shell.requireIdle(host.ctx); return leaveWork(plan.id); }
-			if (action === "Show plan file") {
-				const file = store.planMarkdown(host.ctx.cwd, plan.id), path = relative(host.ctx.cwd, file);
-				if (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path) && shell.editor.capabilities.has("open")) {
-					const connected = await shell.editor.require("open");
-					return openInEditor(connected.send, path, connected.signal);
-				}
-				let markdown: string;
-				try { markdown = readFileSync(file, "utf8"); }
-				catch (error) { throw new Error(`This Plan's generated Markdown file is unavailable: ${(error as Error).message}`); }
-				return askModal({ kind: "choice", title: `Plan file · ${plan.title}`, text: `${file}\n\n${markdown}`, reading: true, options: [["Close", () => {}]] });
-			}
+			if (action === "Show plan file") return showPlanFile(plan.id);
 			throw new Error(`The ${action} action is unavailable for this Plan. Reopen its overview.`);
 		}
 		if (foreignWork(c())) throw new Error("Switch to this Work's project first.");
@@ -184,5 +185,5 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		if (action === "Check my changes" && owned) return shell.checkCards(host.ctx, [id]);
 		throw new Error(`Unknown card action: ${action}`);
 	}
-	return { work, workCard };
+	return { work, workCard, showPlanFile };
 }

@@ -132,13 +132,15 @@ independent, even when several Works share the Plan.
 
 **New plan** asks for a name and goal. Pair drafts task outlines and briefs together;
 it does not create a Work. The Plan bar offers **Edit plan** (`e`), **New task**
-(`n`), **Change order** (`c`), **New work** (`Shift+W`), **Manage Plan** (`m`),
-**Utilities** (`u`) and **Back** (`b`). Utilities contains the saved Plan file,
-placing new tasks before an existing task, and asking Pair to reorder tasks.
+(`n`), **Change order** (`c`), **New work** (`Shift+W`) and **Manage Plan** (`m`).
+Manage Plan includes the saved Plan file and, when available, options to place
+new tasks before an existing task or ask Pair to reorder them.
 **New task** opens a **Name / Description** form for the current Plan. Choose
 **Add draft** to send it to Pair; Cancel saves nothing. Placing a task before
-another task uses the same form. Change order changes sequence, not task identity
-or acceptance.
+another task uses the same form. In **Change order**, select a task in the list and
+use **Move up** or **Move down** to preview its position. **Save order** applies
+the sequence to linked Works; **Cancel** or `Esc` discards it. Task IDs, acceptance
+and Work progress do not change.
 
 A selected task shows its actual state: **Not drafted**, **Drafting**,
 **Interrupted**, **To answer**, **Not submitted**, **Ready to accept** or
@@ -177,7 +179,9 @@ explain their impact on linked Works before saving when needed. Existing task
 progress and Work conversations stay intact; adding a task never starts it.
 See [shared additions](docs/shared-append.md).
 
-**Manage Plan** offers **Leave**, **Finish** or **Reopen**, and **Delete**. Leave
+In **Manage Plan**, browse the left-hand list to see an explanation and actions
+on the right (below the list on narrow terminals). Selecting a row does not run
+it. Use `↑`/`↓` to browse, `Tab` to focus an action, and `Enter` to run it. Leave
 returns Home without finishing anything. A Finished Plan does not finish its
 Works or prevent eligible Work from continuing. A Plan with any linked Work
 cannot be deleted; delete those Works separately first.
@@ -440,7 +444,9 @@ npm --prefix editors/vscode run package
 `npm pack --pack-destination /absolute/output/dir` builds a backend artifact.
 Inspect the tarball and fresh VSIX before distributing. Companion build files,
 tests, local investigations, transcripts and backups are not backend package
-content. Nothing publishes automatically.
+content. GitHub Actions checks the project and builds artifacts only after the
+checks pass; it does not publish them. See [release preparation](docs/releasing.md)
+for the remaining checks, account setup and distribution steps.
 
 This is a greenfield project. Tests protect current features and safety
 guarantees, not retired UI designs, formats or old test counts. Keep regression

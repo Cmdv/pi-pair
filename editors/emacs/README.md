@@ -25,6 +25,19 @@ checkout is not required when using that installed package. Put this in Doom's
 (setq pi-pair-command (expand-file-name "~/.pi/agent/bin/pi"))
 ```
 
+Alternatively, with straight.el and `use-package`, install the libraries from
+this repository (pin a matching tag or commit for a reproducible installation):
+
+```elisp
+(use-package pi-pair-terminal
+  :straight (pi-pair-terminal :type git :host github :repo "Cmdv/pi-pair"
+                              :files ("editors/emacs/*.el"))
+  :commands (pi-pair))
+```
+
+This recipe installs the Emacs companion, not the Pi backend. It requires the
+repository to contain the matching version and is not a MELPA publication.
+
 Load the configuration, then **`M-x pi-pair`** from your project. With a prefix
 argument, choose a directory. The launcher passes **`--pair`** so Pair opens
 immediately, without sending a prompt to the model. In an ordinary shell, use

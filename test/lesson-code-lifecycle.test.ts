@@ -121,7 +121,7 @@ test("Check my changes is one lean request: the card, its answer key and the cha
 	// The feedback is the start of the card's conversation, where the user can answer it.
 	const feedbackText = () => h.text(200).split("\n").map((row) => row.split("┆").at(-1)).join(" ").replace(/▐/g, "").replace(/\s+/g, " ");
 	const feedback = feedbackText();
-	assert.match(feedback, /Repair the edge/); assert.match(feedback, /reply if you think it is right/); assert.equal(h.text().match(/┆ {1,2}Check my/g)?.length, 1, "the check once in the conversation");
+	assert.match(feedback, /Repair the edge/); assert.match(feedback, /Save a change to a\.txt first/); assert.equal(h.text().match(/┆ {1,2}Check my/g)?.length, 1, "the check once in the conversation");
 	assert.deepEqual(e.step().code!.attempts.at(-1)!.result!.nextSteps, nextSteps);
 	for (const line of nextSteps) assert.ok(feedback.includes(line), feedback);
 	assert.doesNotMatch(h.text(), /╌╌ Next/); assert.equal(e.path()!.position, 0, "suggestions cannot pass or advance the step");

@@ -199,7 +199,7 @@ test("the live list advances to the next unanswered question; Esc discards even 
 	try {
 		await until(() => h.nativeDock().includes("? questions"), "live task questions");
 		h.key(KEY.right); h.key(KEY.enter); assert.match(h.text(), /1 of 2 answered/); assert.match(h.text(), /Who owns this task\?/);
-		h.key(KEY.up); assert.match(h.text(), /● Scoped/); h.key(KEY.esc); await running; await h.turn();
+		assert.match(h.text(), /▏○ Team/); h.key(KEY.left); h.key(KEY.up); assert.match(h.text(), /● Scoped/); h.key(KEY.esc); await running; await h.turn();
 		assert.deepEqual(h.result("multi").details.answers, [null, null]);
 		assert.equal(h.result("multi")?.isError, false);
 	} finally { await h.session.abort(); await running; }

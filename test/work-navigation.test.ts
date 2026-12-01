@@ -70,7 +70,7 @@ test("adopting a different item updates only a Pair-owned Pi name; Leave preserv
 	h.session.sessionManager.appendSessionInfo("My session name");
 	await h.command(`/pair:start --activate ${JSON.stringify({ id: h.planId, place: "plan", resume: h.session.sessionManager.getSessionId() })}`);
 	assert.equal(h.session.sessionManager.getSessionName(), "My session name");
-	h.click("Manage Plan"); h.key(KEY.enter); await h.turn();
+	h.click("Manage Plan"); h.key(KEY.right); h.key(KEY.enter); await h.turn();
 	assert.match(h.text().split("\n")[0], /\[Home\]/); assert.equal(h.session.sessionManager.getSessionName(), "My session name");
 	assert.deepEqual(h.errors, []);
 });

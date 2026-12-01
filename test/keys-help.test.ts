@@ -12,7 +12,7 @@ import { painter } from "../src/view/theme/paint.ts";
 import { paletteFor } from "../src/view/theme/palette.ts";
 import { textEditor } from "../src/view/components/text-input.ts";
 import type { Ctx, State, Nav, Rect, Modal } from "../src/view/shell/state.ts";
-import { call, harness, KEY } from "./fixtures/shell.ts";
+import { call, harness, KEY, until } from "./fixtures/shell.ts";
 import { learning, prepare } from "./fixtures/learning.ts";
 
 type Harness = Awaited<ReturnType<typeof harness>>;
@@ -109,11 +109,13 @@ test("Work cards, completion, Finish and failure controls stay collision-free", 
 	c.shell.conversation.toolEnd({ type: "tool_execution_end", toolCallId: "failure", toolName: "read", result: { content: [{ type: "text", text: "File unavailable. Choose another file." }], details: {} }, isError: true });
 	const normal = verify((draw(), s.navRects), "user Work with code and a failure");
 	assert.equal(normal.get("v"), "Verify code", JSON.stringify([...normal])); assert.equal(normal.get("c"), "Complete task"); assert.equal(normal.get("o"), "See cards");
-	assert.equal(normal.has("a"), false); assert.equal(normal.has("d"), false); assert.equal(normal.has("!"), false, "no Activity shortcut for a settled Build error");
+	assert.equal(normal.has("a"), false); assert.equal(normal.has("d"), false); assert.equal(normal.get("!"), "Error details", "a settled failure remains available until dismissed");
 	const card = Object.values(h.work().cards)[0]; s.workCards = { group: `card:${card.id}`, card: card.id };
+	h.write("a.txt", "a saved change\n");
+	await until(() => { draw(); return s.navRects.some((rect) => rect.label === "Check my changes" && !!rect.act); }, "saved change is observed");
 	for (const width of [120, 80]) {
 		draw(width); const keys = verify(s.navRects, `Work card ${width}`);
-		assert.equal(keys.get("c"), "Check my changes"); assert.equal(keys.get("d"), "Done writing"); assert.equal(keys.has("a"), false, "an idle reader has no Activity details");
+		assert.equal(keys.get("c"), "Check my changes", JSON.stringify([...keys])); assert.equal(keys.get("d"), "Done writing"); assert.equal(keys.has("a"), false, "an idle reader has no Activity details");
 	}
 	s.workCards = undefined;
 	for (const task of ["1", "2"]) { const record = h.record(); await c.shell.runtime(h.cwd).acceptWorkTask({ workId: h.workId, revision: record.revision }, task); }

@@ -76,7 +76,9 @@ test("checks retain the saved-reasoning prerequisite and the originating practic
 	rejects((path) => { path.approach = "explain"; path.evidence = []; }, /saved reasoning/);
 	const { path, links } = readingModelFixture();
 	assert.throws(() => checkLessonPath({ ...path, approach: "checked" }, links), /Checked practice/);
-	assert.throws(() => checkLessonPath({ ...path, approach: "checked", evidence: ["reason"] }, links), /check in each/);
+	const preparing = { ...path, approach: "checked" as const, evidence: ["reason"] };
+	assert.doesNotThrow(() => checkLessonPath(preparing, links), "checked teaching may be prepared incrementally");
+	assert.throws(() => checkLessonPath({ ...preparing, position: 1 }, links), /check in each/);
 	rejects((path, links) => { Object.assign(links.evidence.reason, { kind: "delivery" }); }, /local saved user reasoning/);
 });
 

@@ -5,6 +5,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { addTasks, answerQuestions, approveTask, checkPlan, finishInitialOutline, markdown, newPlan, stateOf, workable, writeTask } from "../src/core/plans/plan.ts";
 import { Shell } from "../src/app/session.ts";
+import { planNotice } from "../src/app/workspace/queries.ts";
 import { SPIN } from "../src/view/theme/paint.ts";
 import { taskStatus } from "../src/view/pages/plans/page.ts";
 import type { Ctx } from "../src/view/shell/state.ts";
@@ -121,7 +122,8 @@ test("partial outline cards are browse-only across an interruption, and explicit
 	assert.ok(h.result("too-early")?.isError, "completion accepts no other fields");
 	assert.equal(h.result("ready")?.isError, false);
 	assert.equal(h.snapshot().plans[id].initialOutline, "ready"); assert.match(h.state.contracts.at(-1)!, /Outline the smallest useful set of tasks/);
-	assert.doesNotMatch(h.text(), /Initial outlining stopped|Initial outline incomplete · Initial outlining/);
+	assert.equal(planNotice(h.cwd, id), undefined, "a rejected call followed by ready must not leave a failed outline notice");
+	assert.doesNotMatch(h.text(), /Drafting didn't finish|Try again|Initial outlining (?:failed|stopped)/);
 	assert.match(h.text(), /0 of 2 tasks accepted/); assert.match(h.text(), /First|Second/);
 	h.click("1  First"); assert.match(h.text(), /Ready to accept/); assert.match(h.text(), /View brief|Accept/); assert.doesNotMatch(h.text(), /Browse this draft now/);
 	assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.errors, []);
@@ -205,7 +207,8 @@ test("a failed task draft preserves saved text and answers, with scoped detail u
 	assert.match(h.text(), /Details\s+Try again/); assert.equal(h.state.contracts.length, count, "navigation made no recovery request");
 	await h.say("Continue drafting the first task", [call("recovered-draft", "pair_plan_write", { kind: "task", id: "1", text: "Recovered draft" })]);
 	assert.equal(h.result("recovered-draft")?.isError, false); assert.match(h.text(), /Details\s+Try again/, "later success does not acknowledge the earlier tool error");
-	h.key("d"); h.click("Close", true); assert.doesNotMatch(h.text(), /Details\s+Try again/);
+	h.key("d"); h.click("Close", true); assert.match(h.text(), /Details\s+Try again/, "closing the snapshot does not acknowledge the failure");
+	h.key("d"); h.click("Dismiss", true); assert.doesNotMatch(h.text(), /Details\s+Try again/, "explicit dismissal acknowledges it");
 	assert.equal(h.snapshot().plans[h.planId].tasks[0].questions[0].answer, "saved");
 	assert.equal(h.state.editorText, "Unsent native draft"); assert.deepEqual(h.errors, []);
 });

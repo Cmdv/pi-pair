@@ -1,0 +1,127 @@
+name: Checks and release artifacts
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            editors/vscode/package-lock.json
+      - name: Check files required by the checkout
+        run: |
+          test -f plugin/pi-pair.lua
+          test -f test/scripts/gallery/catalog.ts
+          test -f test/scripts/gallery/install.ts
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm --prefix editors/vscode ci
+      - run: npm --prefix editors/vscode run check
+
+  artifacts:
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            editors/vscode/package-lock.json
+      - name: Check matching versions and release tag
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const root = JSON.parse(readFileSync('package.json', 'utf8'));
+          const vscode = JSON.parse(readFileSync('editors/vscode/package.json', 'utf8'));
+          const emacs = readFileSync('editors/emacs/pi-pair-terminal.el', 'utf8').match(/^;; Version: (\S+)\s*$/m)?.[1];
+          if (root.version !== vscode.version || root.version !== emacs) throw new Error('Backend, VS Code and Emacs versions differ.');
+          if (process.env.GITHUB_REF_TYPE === 'tag' && process.env.GITHUB_REF_NAME !== `v${root.version}`) {
+            throw new Error('Release tag must match the package version, including the v prefix.');
+          }
+          NODE
+      - run: npm ci
+      - run: npm --prefix editors/vscode ci
+      - name: Build and inspect backend artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pair-artifacts"
+          artifact=$(npm pack --json --pack-destination "$RUNNER_TEMP/pair-artifacts" | node -e "let s=''; process.stdin.on('data', c => s += c).on('end', () => console.log(JSON.parse(s)[0].filename))")
+          artifact="$RUNNER_TEMP/pair-artifacts/$artifact"
+          tar -tzf "$artifact" > "$RUNNER_TEMP/pair-backend-contents"
+          for file in package/src/index.ts package/protocol/bridge.ts package/protocol/diff.ts package/plugin/pi-pair.lua package/editors/neovim/bridge.mjs package/editors/emacs/pi-pair-terminal.el; do
+            grep -Fx "$file" "$RUNNER_TEMP/pair-backend-contents"
+          done
+          npm install --prefix "$RUNNER_TEMP/pair-package-smoke" --omit=dev --legacy-peer-deps "$artifact"
+          package_name=$(node -p "require('./package.json').name")
+          installed="$RUNNER_TEMP/pair-package-smoke/node_modules/$package_name"
+          test -f "$installed/src/index.ts"
+          (cd "$RUNNER_TEMP" && PI_CODING_AGENT_DIR="$RUNNER_TEMP/pair-agent" "$GITHUB_WORKSPACE/node_modules/.bin/pi" --no-extensions --extension "$installed/src/index.ts" --help > "$RUNNER_TEMP/pair-help")
+          grep -F -- '--pair' "$RUNNER_TEMP/pair-help"
+          node --input-type=module - "$installed" <<'NODE'
+          import { createRequire } from 'node:module';
+          const require = createRequire(`${process.argv[2]}/package.json`);
+          const { Parser, Language } = require('web-tree-sitter');
+          await Parser.init({ locateFile: () => require.resolve('web-tree-sitter/web-tree-sitter.wasm') });
+          const parser = new Parser();
+          parser.setLanguage(await Language.load(require.resolve('tree-sitter-bash/tree-sitter-bash.wasm')));
+          const tree = parser.parse('echo release');
+          if (!tree || tree.rootNode.hasError || !tree.rootNode.namedChildren.length) throw new Error('Installed Bash parser failed.');
+          tree.delete();
+          parser.delete();
+          NODE
+          node --input-type=module - "$installed/editors/neovim/bridge.mjs" "$RUNNER_TEMP" <<'NODE'
+          import { spawn } from 'node:child_process';
+          const child = spawn(process.execPath, [process.argv[2], process.argv[3]], { stdio: ['pipe', 'pipe', 'pipe'] });
+          let output = '', errors = '', ready = false;
+          const timeout = setTimeout(() => child.kill(), 10000);
+          child.stderr.on('data', (data) => { errors += data; });
+          child.stdout.on('data', (data) => {
+            output += data;
+            if (!ready && output.includes('\n')) {
+              const message = JSON.parse(output.slice(0, output.indexOf('\n')));
+              if (message.type !== 'ready' || !message.endpoint || !message.token) throw new Error('Invalid bridge startup.');
+              ready = true;
+              child.stdin.end();
+            }
+          });
+          const code = await new Promise((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
+          clearTimeout(timeout);
+          if (!ready || code !== 0) throw new Error(`Installed bridge failed (${code}): ${errors}`);
+          NODE
+      - name: Build and inspect VS Code artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm --prefix editors/vscode run package
+          version=$(node -p "require('./editors/vscode/package.json').version")
+          vsix="editors/vscode/pi-pair-vscode-$version.vsix"
+          unzip -Z1 "$vsix" > "$RUNNER_TEMP/pair-vsix-contents"
+          grep -Fx extension/package.json "$RUNNER_TEMP/pair-vsix-contents"
+          grep -Fx extension/dist/editors/vscode/src/extension.js "$RUNNER_TEMP/pair-vsix-contents"
+          cp "$vsix" "$RUNNER_TEMP/pair-artifacts/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pi-pair-packages
+          path: ${{ runner.temp }}/pair-artifacts/
+          if-no-files-found: error
+          retention-days: 14

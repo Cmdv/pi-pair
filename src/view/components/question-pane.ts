@@ -7,6 +7,8 @@ import { chipRow, filledChip } from "./chip.ts";
 import { dialogRow } from "./dialog.ts";
 import { Sheet } from "./sheet.ts";
 import { fieldKey, inputField } from "./text-input.ts";
+import { scrollTo } from "../shell/navigation.ts";
+import { contentViewport, viewportState } from "./modal-frame.ts";
 
 const saving = (m: Ask, i: number) => !!m.saved && !!m.answers[i] && m.recorded?.[i]?.answer !== m.answers[i]?.answer;
 const choices = (m: Ask) => m.reviewOnly ? [] : [...m.questions[m.tab].options, ...(m.questions[m.tab].closed ? [] : ["Other…"])];
@@ -19,11 +21,13 @@ const TITLE_W = 16;
 const OTHER_TIP = "Write your own answer, as long as it needs to be. Shift+Enter starts a new line; Enter saves; Esc keeps the earlier answer.";
 /** Roughly 28:72: a compact question index, then the question and its choices beside a divider. */
 export const questionSplit = (width: number) => { const list = Math.max(12, Math.min(28, Math.round(width * .28))); return { list, detail: Math.max(1, width - list - 3) }; };
+// Non-option focus stops, resolved against the *wrapped* question and actual dialog height.
+const ENTER_PANE = -2, READ_TEXT = -1;
 export function openQuestionsPane(s: State, m: Ask, review = false) {
 	m.tab = Math.max(0, Math.min(m.tab, m.questions.length - 1));
-	s.modalSel = review && submitReady(m) ? footerAt(m) : m.tab;
+	s.modalSel = review && submitReady(m) ? footerAt(m) : m.reviewOnly ? m.tab : ENTER_PANE;
 }
-const focus = (s: State, m: Ask, i: number) => { if (i < m.questions.length) m.tab = i; s.modalSel = i; s.reveal = true; };
+const focus = (s: State, m: Ask, i: number) => { if (i >= 0 && i < m.questions.length) m.tab = i; s.modalSel = i; s.reveal = true; };
 /** Keep drafts isolated if a question is replaced or its choices change. */
 const draftKey = (m: Ask, index: number) => { const q = m.questions[index]; return JSON.stringify([q.id ?? index, q.question, q.options]); };
 function save(s: State, m: Ask, text: string, typed: boolean) {
@@ -34,7 +38,7 @@ function save(s: State, m: Ask, text: string, typed: boolean) {
 	m.answers[index] = value; m.input = undefined;
 	if (m.saved && old?.answer !== text) m.save?.(index, value);
 	const n = m.questions.length;
-	for (let step = 1; step <= n; step++) { const i = (index + step) % n; if (!m.answers[i]) { focus(s, m, i); return; } }
+	for (let step = 1; step <= n; step++) { const i = (index + step) % n; if (!m.answers[i]) { focus(s, m, i); if (!m.inline) s.modalSel = ENTER_PANE; return; } }
 	// Keep focus on Submit even if the last local save is still settling. Use a stable choice count.
 	focus(s, m, footerAt(m));
 }
@@ -43,9 +47,11 @@ const enterChoices = (s: State, m: Ask) => {
 	const q = m.questions[m.tab], answer = m.answers[m.tab];
 	focus(s, m, m.questions.length + (answer?.typed ? q.options.length : Math.max(0, q.options.indexOf(answer?.answer ?? ""))));
 };
+const enterDetail = (s: State, m: Ask) => m.textOverflows ? focus(s, m, READ_TEXT) : enterChoices(s, m);
 export function chooseQuestion(s: State, nav: Nav, m: Ask, i: number) {
 	const n = m.questions.length;
-	if (i < n) { focus(s, m, i); return enterChoices(s, m); }
+	if (i < 0) return;
+	if (i < n) { focus(s, m, i); if (!m.inline && !m.reviewOnly) { s.modalSel = ENTER_PANE; return; } return enterChoices(s, m); }
 	const index = i - n, q = m.questions[m.tab];
 	if (i >= footerAt(m)) {
 		const action = foot(m)[i - footerAt(m)];
@@ -73,17 +79,23 @@ export function questionKey(s: State, nav: Nav, m: Ask, key: string) {
 	// An unavailable Submit is not a focus stop; with no action left, the keys stay with the questions.
 	const firstAction = end + (!m.reviewOnly && !submitReady(m) && foot(m)[0] === "Submit answers" ? 1 : 0), action = firstAction <= last ? firstAction : undefined;
 	if (matchesKey(key, Key.escape)) { nav.close(); return m.cancel?.(); }
+	if (i === READ_TEXT) {
+		if (matchesKey(key, Key.down) || matchesKey(key, Key.up)) scrollTo({ s }, "modal", (s.scroll.modal ?? 0) + (matchesKey(key, Key.down) ? 1 : -1));
+		else if (matchesKey(key, Key.left) || matchesKey(key, "shift+tab")) focus(s, m, m.tab);
+		else if (matchesKey(key, Key.tab) || matchesKey(key, Key.right) || matchesKey(key, Key.enter)) enterChoices(s, m);
+		return;
+	}
 	if (matchesKey(key, Key.enter)) return chooseQuestion(s, nav, m, i);
 	if (matchesKey(key, Key.tab) || matchesKey(key, "shift+tab")) {
 		const back = matchesKey(key, "shift+tab");
-		if (i < n) { if (back || !choices(m).length) focus(s, m, back ? action === undefined ? m.tab : last : action ?? m.tab); else enterChoices(s, m); }
-		else if (i < end) focus(s, m, back ? m.tab : action ?? m.tab);
+		if (i < n) { if (back || !choices(m).length) focus(s, m, back ? action === undefined ? m.tab : last : action ?? m.tab); else enterDetail(s, m); }
+		else if (i < end) focus(s, m, back ? m.textOverflows ? READ_TEXT : m.tab : action ?? m.tab);
 		else if (back && i === firstAction && choices(m).length) enterChoices(s, m);
 		else focus(s, m, back && i > firstAction ? i - 1 : !back && i < last ? i + 1 : m.tab);
 		return;
 	}
 	const up = matchesKey(key, Key.up), down = matchesKey(key, Key.down), left = matchesKey(key, Key.left), right = matchesKey(key, Key.right);
-	if (i < n) { if (right) enterChoices(s, m); else if (down || up) focus(s, m, down && i === n - 1 ? action ?? i : Math.max(0, i + (up ? -1 : 1))); }
+	if (i < n) { if (right) enterDetail(s, m); else if (down || up) focus(s, m, down && i === n - 1 ? action ?? i : Math.max(0, i + (up ? -1 : 1))); }
 	else if (i < end) { if (left) focus(s, m, m.tab); else if (up || down) focus(s, m, down && i === end - 1 ? action ?? i : Math.max(n, i + (up ? -1 : 1))); }
 	else if (up || left && i <= firstAction) focus(s, m, m.tab);
 	else if (right || left) focus(s, m, Math.max(firstAction, Math.min(last, i + (left ? -1 : 1))));
@@ -91,11 +103,28 @@ export function questionKey(s: State, nav: Nav, m: Ask, key: string) {
 }
 /** Whether arrows past the pane's last control should leave it (saved Plan questions sit inside a page). */
 export const paneEnd = (m: Ask, i: number) => !m.input && (i >= footerAt(m) || (i === m.questions.length - 1 || i === footerAt(m) - 1) && !(foot(m)[0] === "Submit answers" && submitReady(m)));
+function answerRows(c: Ctx, nav: Nav, m: Ask, inner: number, focused: boolean, maxRows?: number) {
+	const { p, s } = c, picks = new Sheet(), q = m.questions[m.tab], previous = m.answers[m.tab], n = m.questions.length, chipW = Math.max(1, inner - 2);
+	for (const [i, label] of choices(m).entries()) {
+		const own = i === q.options.length, typed = own && !!previous?.typed, chosen = typed || !!previous && !previous.typed && previous.answer === q.options[i];
+		// ★ has its own gutter, apart from focus and the choice.
+		const lines = filledChip(p, { label: typed ? "Your own answer" : label, selected: chosen, disabled: saving(m, m.tab), focused: focused && !m.input && s.modalSel === n + i, width: chipW, alt: i % 2 === 1 }, chipW, 2);
+		const y = picks.lines.length;
+		picks.add(lines.map((line, j) => `${!j && i === q.recommended ? p.bold(p.fg("muted", "★")) : " "} ${line}`));
+		if (!saving(m, m.tab)) picks.place(`opt:${n + i}`, y, 0, inner, lines.length, () => { m.input = undefined; return chooseQuestion(s, nav, m, n + i); });
+		if (own && m.input) picks.add(inputField(c.t, m.input, chipW, true, OTHER_TIP, { box: true, maxRows }).map(line => `  ${line}`));
+		else if (typed) {
+			const quoted = wrap(safeText(`“${previous.answer}”`).replace(/\s+/g, " "), Math.max(1, chipW - 3));
+			picks.add((quoted.length > 4 ? [...quoted.slice(0, 3), truncateToWidth(quoted.slice(3).join(" "), Math.max(1, chipW - 3), "…")] : quoted).map(line => `   ${p.fg("selection", "│")} ${p.fg("muted", line)}`));
+		}
+	}
+	return picks;
+}
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** Unframed content: usable in a dialog or inline in a page. The index keeps one row per question, the current one filled and
  * marked with an amber ▌ while the index has the keys; beside it, the question's title and position, any background, the question
  * in bold and its ○/● choices. The action row stays outside the scrolling body. FOCUSED: whether the pane has the keys at all. */
-export function questionPane(c: Ctx, m: Ask, width: number, nav: Nav, focused = true): Sheet {
+export function questionPane(c: Ctx, m: Ask, width: number, nav: Nav, focused = true, modalHeight?: number): Sheet {
 	const { p, s } = c, sheet = new Sheet(), list = new Sheet(), detail = new Sheet(), n = m.questions.length, q = m.questions[m.tab], previous = m.answers[m.tab];
 	const { list: listW, detail: inner } = questionSplit(width), unsent = new Set(m.unsent?.() ?? []), fill = paletteFor(c.t).focus;
 	sheet.sticky = [` ${p.fg("muted", `${m.answers.filter(Boolean).length} of ${n} answered`)}`, ""];
@@ -118,34 +147,59 @@ export function questionPane(c: Ctx, m: Ask, width: number, nav: Nav, focused = 
 	if (q.context && !long) text(q.context, "muted", p.italic);
 	text(q.question, "text", p.bold);
 	if (q.context && long) { detail.add([""]); text(q.context, "muted", p.italic); }
-	detail.add([""]);
-	const own = q.options.length, chipW = Math.max(1, inner - 2);
+	const bounded = modalHeight !== undefined && !m.reviewOnly;
+	if (!bounded) detail.add([""]);
+	const renderAnswers = () => answerRows(c, nav, m, inner, focused, modalHeight);
+	let picks = renderAnswers();
 	if (m.reviewOnly) text(previous ? `“${previous.answer}”` : "Not answered");
-	else choices(m).forEach((label, i) => {
-		const typed = i === own && !!previous?.typed, chosen = typed || !!previous && !previous.typed && previous.answer === q.options[i];
-		// Equal-width chips with alternating fills; ★ has its own gutter, apart from focus and the choice.
-		const lines = filledChip(p, { label: typed ? "Your own answer" : label, selected: chosen, disabled: saving(m, m.tab), focused: focused && !m.input && s.modalSel === n + i, width: chipW, alt: i % 2 === 1 }, chipW, 2);
-		const y = detail.lines.length;
-		detail.add(lines.map((line, j) => `${!j && i === q.recommended ? p.bold(p.fg("muted", "★")) : " "} ${line}`));
-		if (!saving(m, m.tab)) detail.place(`opt:${n + i}`, y, 0, inner, lines.length, () => { m.input = undefined; return chooseQuestion(s, nav, m, n + i); });
-		if (i === own && m.input) detail.add(inputField(c.t, m.input, chipW, true, OTHER_TIP, { box: true }).map((line) => `  ${line}`));
-		// Your own answer, quoted beneath its chip: up to four lines.
-		else if (typed) {
-			const quoted = wrap(safeText(`“${previous.answer}”`).replace(/\s+/g, " "), Math.max(1, chipW - 3));
-			detail.add((quoted.length > 4 ? [...quoted.slice(0, 3), truncateToWidth(quoted.slice(3).join(" "), Math.max(1, chipW - 3), "…")] : quoted).map((line) => `   ${p.fg("selection", "│")} ${p.fg("muted", line)}`));
-		}
-	});
+	else if (!bounded) { detail.take(picks, 0, detail.lines.length, inner); detail.add(picks.lines); }
 	// A pick waiting to be submitted keeps the answer Pi last received beside it, until Submit replaces that.
 	const key = q.id ?? q.label, before = m.saved && previous && unsent.has(key) ? m.sent?.(key) : undefined;
 	if (before !== undefined && !saving(m, m.tab)) { detail.add([""]); text(before === null ? "Not submitted yet: Pi hasn't had an answer to this." : `Last submitted: “${before.replace(/\s+/g, " ")}”`, "muted", p.italic); }
 	if (saving(m, m.tab)) text("Saving this answer to the Plan…");
 	if (!m.inline && m.saved && !m.reviewOnly && m.answers.every(Boolean) && !m.answers.some((_, i) => saving(m, i)))
 		text(unsent.size ? `${plural(unsent.size, "answer")} not submitted yet` : "All submitted. Change an answer to submit it again.");
-	const x = listW + 3, listFocused = focused && !m.input && s.modalSel < n;
+	sheet.fixed = m.inline ? submitRow(c, m, width, focused) : dialogRow(c, foot(m), s.modalSel, width, submitReady(m) ? [] : ["Submit answers"], footerAt(m));
+	const x = listW + 3, divider = p.fg("borderMuted", "│"), margin = " ".repeat(listW + 1) + divider + " ";
+	if (bounded) {
+		// Reserve both frame edges, footer rule and action row before allocating text and answer space.
+		// On very short screens the answer window follows its selected chip or Other's editing caret.
+		const room = Math.max(2, modalHeight - 3 - sheet.fixed.lines.length);
+		sheet.sticky.length = room >= 6 ? 1 : 0;
+		const pickH = Math.min(picks.lines.length, Math.max(1, room - sheet.sticky.length - 1));
+		const textH = Math.max(1, room - sheet.sticky.length - pickH);
+		m.textOverflows = detail.lines.length > textH;
+		if (s.modalSel === ENTER_PANE || s.modalSel === READ_TEXT && !m.textOverflows) {
+			s.modalSel = m.tab;
+			enterDetail(s, m); picks = renderAnswers();
+		}
+		if (sheet.sticky.length && m.textOverflows && !m.input) {
+			const reading = s.modalSel === READ_TEXT, hint = reading ? "↑↓ scroll · Tab to answers" : "Shift+Tab: answers to text";
+			const label = p.fg(reading ? "controlFocus" : "dim", hint);
+			sheet.sticky[0] = W(sheet.sticky[0]) + W(label) + 2 <= width ? spread(sheet.sticky[0], label, width - 1) : ` ${label}`;
+		}
+		const rail = sheet.rail = new Sheet(); sheet.railW = x;
+		for (let i = 0; i < Math.max(n, Math.min(detail.lines.length, textH)); i++) {
+			const mark = focused && !m.input && s.modalSel === i && i < n ? p.fg("controlFocus", "▌") : " ";
+			rail.add([mark + fitTo(list.lines[i] ?? "", listW) + divider + " "]);
+		}
+		rail.take(list, 1, 0, listW);
+		for (const [i, rect] of rail.rects.entries()) { rect.current = i === m.tab; rect.act = () => { m.input = undefined; return chooseQuestion(s, nav, m, i); }; }
+		sheet.add(detail.lines.map(line => " ".repeat(x) + line));
+		while (sheet.lines.length < Math.min(n, textH)) sheet.add([""]);
+		if (m.textOverflows) sheet.place("question-text", 0, x, inner, detail.lines.length, () => { if (!m.input) focus(s, m, READ_TEXT); });
+		const dock = sheet.aboveFooter = new Sheet(), view = viewportState();
+		dock.add(contentViewport(p, picks.lines, inner, pickH, view, { focus: picks.rects.find(r => r.id === `opt:${s.modalSel}`), reveal: true, caret: !!m.input }).map(line => margin + line));
+		for (const r of picks.rects) {
+			const start = Math.max(r.y, view.top), end = Math.min(r.y + r.h, view.top + pickH);
+			if (start < end) dock.rects.push({ ...r, x: x + r.x, y: start - view.top, h: end - start });
+		}
+		return sheet;
+	}
+	const listFocused = focused && !m.input && s.modalSel < n;
 	for (let row = 0; row < Math.max(list.lines.length, detail.lines.length); row++)
 		sheet.add([`${listFocused && row === m.tab ? p.fg("controlFocus", "▌") : " "}${fitTo(list.lines[row] ?? "", listW)}${p.fg("borderMuted", "│")} ${detail.lines[row] ?? ""}`]);
 	sheet.take(list, 1, 0, listW); sheet.take(detail, x, 0, inner);
-	sheet.fixed = m.inline ? submitRow(c, m, width, focused) : dialogRow(c, foot(m), s.modalSel, width, submitReady(m) ? [] : ["Submit answers"], footerAt(m));
 	return sheet;
 }
 /** Graded Learning is not an Ask: no recommendation, Other, draft answer or separate Submit. */

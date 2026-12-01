@@ -114,7 +114,7 @@ test("Question cursor, wrong and correct panes fit 100×30 and 120×40 in both t
 	for (const theme of ["dark", "light"] as const) for (const [width, height] of [[100, 30], [120, 40]]) for (const [index, status] of [[0, "Not correct."], [1, "Correct."]] as const) {
 		initTheme(theme, false); h.resize(height - h.nativeDock(width).split("\n").length); h.click(questions(e.path())[index].title); h.key("\x1b[6~");
 		const text = h.text(width); assert.match(text, new RegExp(status)); assert.ok(text.split("\n").length <= height && text.split("\n").every((line) => visibleWidth(line) <= width));
-		assert.match(text, /Activity[\s\S]*Next lesson/);
+		assert.match(text, /Next lesson/); assert.doesNotMatch(text, /╌╌ Activity/, "an idle question has no live activity panel");
 	}
 	assert.deepEqual(h.errors, []);
 });

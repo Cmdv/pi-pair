@@ -27,7 +27,7 @@ export const speakerColors = (c: Ctx, item: Said) => {
 	if (item.who === "Model") return palette.model;
 	return item.severity === "error" ? palette.failure : palette.warning;
 };
-/** A message fills the lane: a stronger title strip, a quiet body tint, one column of padding each side and a padding row. */
+/** The title strip and body fill the space after the cursor gutter, with padding inside the tint. */
 function messageBlock(c: Ctx, item: Said, lines: string[], width: number): string[] {
 	const { p } = c, colors = speakerColors(c, item), inner = Math.max(1, width - 1);
 	const compact = c.s.place === "work" || c.s.place === "learn";
@@ -38,11 +38,12 @@ function messageBlock(c: Ctx, item: Said, lines: string[], width: number): strin
 		const background = index === 0 ? colors.bg : colors.body;
 		const text = fitTo(p.active ? line : stripTerminalSequences(line), inner);
 		const content = index === 0 ? c.t.style(text, { fg: colors.fg }) : p.fg("text", text);
-		return p.active ? p.surface(content, width, background) : p.fg("dim", text);
+		return " " + (p.active ? p.surface(content, width, background) : p.fg("dim", text));
 	});
 }
-export function talkLines(c: Ctx, item: Said, w: number): string[] {
-	if (item.systemNote) return wrap(c.p.fg("muted", ` · ${safeText(item.text)}`), w);
+export function talkLines(c: Ctx, item: Said, width: number): string[] {
+	const w = width - 1; // Keep the first cell free for the message cursor, even on wrapped rows.
+	if (item.systemNote) return wrap(c.p.fg("muted", `· ${safeText(item.text)}`), w - 1).map(line => `  ${line}`);
 	const time = new Date(item.time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 	// Old work files stored reports as plain messages; keep them readable without a migration.
 	const legacy = item.who === "Model" ? /^(Handed back|Blocked): ([\s\S]*)$/.exec(item.text) : null;
@@ -64,7 +65,7 @@ export function talkLines(c: Ctx, item: Said, w: number): string[] {
 		const subject = report.commitMessage?.split(/\r?\n/).find((line) => line.trim())?.trim();
 		return messageBlock(c, item, [` ${c.p.bold(c.p.fg(tone, title))} · Model ${time}`, "",
 			...prose(assessment), "", heading("Review"), ...prose(report.summary), "",
-			` ${c.p.fg("accent", truncateToWidth(pointer, Math.max(1, w - 4), "…"))}`,
+			` ${c.p.fg("accent", truncateToWidth(pointer, Math.max(1, w - 2), "…"))}`,
 			"", heading("Checks"), ...prose(report.checks || "No checks were reported."),
 			...(report.nextSteps?.length ? ["", heading("Follow-up"), ...report.nextSteps.flatMap((text) => wrap(safeText(text), w - 4).map((line) => ` ${line}`))] : []),
 			...(subject ? ["", heading("Commit message"), ...wrap(safeText(subject), Math.max(1, w - 4)).map((line) => ` ${line}`)] : [])], w);
@@ -97,7 +98,7 @@ function fileNote(c: Ctx, item: Said, width: number): BlockRows {
 	const icon = c.p.bold(c.p.fg(failed ? "error" : stopped ? "warning" : "success", failed ? "✗" : stopped ? "–" : "✓"));
 	const text = safeText(item.text).replace(/\s+/g, " ") + (stopped ? " · stopped" : "");
 	const label = stripTerminalSequences(truncateToWidth(text, Math.max(0, width - 3), "…"));
-	return { lines: [` ${icon} ${c.p.fg("muted", label)}`], copy: [`  ${label}`] };
+	return { lines: [` ${icon} ${c.p.fg("muted", label)}`], copy: [` ${label}`] };
 }
 /** The stop an empty conversation's message cursor rests on: it is not a message, so it never counts as something said. */
 export const EMPTY = "talk:empty";
@@ -160,8 +161,8 @@ export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: numbe
 				const label = ` ${p.bold(c.t.style(title, { fg: tone.edge }))} ${p.fg("dim", "⏎ opens")}`;
 				const rows = group.cards.slice(0, 4).map((card) => ` ${card.done ? p.fg("success", "✓") : p.fg("warning", "•")} ${p.fg("text", `${card.name} · ${cardAt(card.pinned)}`)}`);
 				const lines = [label, ...rows, ...(group.cards.length > 4 ? [p.fg("muted", ` … ${group.cards.length - 4} more`)] : []), ""].map((line) => {
-					const text = fitTo(line, w - 1);
-					return p.active ? p.surface(text, w, grey) : text;
+					const text = fitTo(line, w - 2);
+					return " " + (p.active ? p.surface(text, w - 1, grey) : text);
 				});
 				const copy = copyLines(lines, w); copy[0] = title;
 				return { lines, copy };

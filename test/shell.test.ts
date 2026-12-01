@@ -91,9 +91,9 @@ test("browsing while a reply streams never moves the page back; its home is mark
 	h.state.script = [block.step]; const running = h.session.prompt("first"); await block.entered;
 	h.key("h"); block.release(); await running; await h.turn();
 	assert.match(h.text(), /Current/);
-	assert.ok(h.draw()[0].includes(painter(h.theme, true).notice("Work")));
+	assert.ok(h.draw()[0].includes(painter(h.theme, true).notice("Work", "tab")));
 	h.key("w"); assert.match(h.text(), /The answer stayed home/);
-	assert.equal(h.draw()[0].includes(painter(h.theme, true).notice("Work")), false);
+	assert.equal(h.draw()[0].includes(painter(h.theme, true).notice("Work", "tab")), false);
 });
 
 test("outlining keeps its brief across task saves, whose results confirm them; the next request is discussion", async (t) => {
@@ -318,6 +318,51 @@ test("the model's questions wait at their home; Other uses a local field and the
 	h.key(KEY.enter); await running; await h.turn();
 	assert.deepEqual(h.result("ask").details.answers, [{ answer: "Left", typed: false }, { answer: "Purple", typed: true }]);
 	assert.match(h.text(), /Got both answers/);
+});
+
+test("a long question scrolls above pinned answers; a fitting question goes straight to its choices", async (t) => {
+	const h = await harness(t);
+	h.resize(25);
+	const context = Array.from({ length: 60 }, (_, i) => `Background line ${String(i + 1).padStart(2, "0")}.`).join("\n");
+	h.state.script = [[call("long-ask", "pair_ask", { questions: [
+		{ label: "Change", question: "Apply the proposed change?", context, options: ["Apply this change", "Keep unchanged"] },
+		{ label: "Next", question: "Which direction?", options: ["East", "West"] },
+	] })], []];
+	const running = h.session.prompt("Review a long proposal");
+	try {
+		await until(() => h.text().includes("Apply the proposed change?"), "question dialog");
+		const row = (label: string) => h.text().split("\n").findIndex(line => line.includes(label));
+		const choices = ["○ Apply this change", "○ Keep unchanged", "○ Other…", "Submit answers"], positions = choices.map(row);
+		assert.ok(positions.every(y => y >= 0)); assert.match(h.text(), /Tab to answers/);
+		assert.match(h.text(), /Background line 01/); assert.doesNotMatch(h.text(), /Background line 60|▏○ Apply/);
+		h.key(KEY.down); h.key("\x1b[6~"); assert.doesNotMatch(h.text(), /Background line 01/);
+		assert.deepEqual(choices.map(row), positions);
+		h.mouse({ type: "wheel", x: 85, y: positions[0] - 1, wheelDelta: 100 }); assert.match(h.text(), /Background line 60/);
+		assert.deepEqual(choices.map(row), positions);
+		h.key(KEY.tab); assert.match(h.text(), /▏○ Apply this change/);
+		h.key("\x1b[Z"); assert.match(h.text(), /Tab to answers/); assert.match(h.text(), /Background line 60/);
+		h.resize(95); assert.match(h.text(), /▏○ Apply this change/, "resizing to fit removes the text focus stop");
+		h.resize(25); assert.match(h.text(), /▏○ Apply this change/, "shrinking does not steal answer focus");
+		h.click("Keep unchanged"); assert.match(h.text(), /▏○ East/, "the next, short question needs no extra Tab");
+		assert.equal(h.result("long-ask"), undefined); h.key(KEY.enter); assert.match(h.text(), /▏Submit answers/);
+		h.key(KEY.enter); await running;
+		assert.deepEqual(h.result("long-ask").details.answers, [{ answer: "Keep unchanged", typed: false }, { answer: "East", typed: false }]);
+	} finally { await h.session.abort(); await running; }
+});
+
+test("when the answer list itself cannot fit, its focused option and Other editor remain reachable", async (t) => {
+	const h = await harness(t); h.resize(14);
+	const options = ["First", "Second", "Third", "Fourth", "Fifth"].map(label => `${label} option`);
+	h.state.script = [[call("compact-ask", "pair_ask", { questions: [{ label: "Pick", question: "Which one?", context: "Read this first.\n".repeat(40), options }] })], []];
+	const running = h.session.prompt("Review options");
+	try {
+		await until(() => h.text().includes("○ First option"), "pinned choices");
+		assert.doesNotMatch(h.text(), /Other…/); h.key(KEY.tab);
+		for (const label of options) { assert.ok(h.text().includes(`▏○ ${label}`), label); h.key(KEY.down); }
+		assert.match(h.text(), /▏○ Other…/); h.key(KEY.enter); h.key("Custom pick"); assert.match(h.text(), /Custom pick/);
+		h.key(KEY.enter); assert.match(h.text(), /▏Submit answers/); h.key(KEY.enter); await running;
+		assert.deepEqual(h.result("compact-ask").details.answers, [{ answer: "Custom pick", typed: true }]);
+	} finally { await h.session.abort(); await running; }
 });
 
 test("Work cards select real editor highlights; You write cards check, mark done and reopen with saved-code safeguards", async (t) => {

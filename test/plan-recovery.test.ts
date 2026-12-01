@@ -70,6 +70,18 @@ test("an unfinished outline retries from the saved goal and task IDs without rep
 	assert.deepEqual(h.errors, []);
 });
 
+test("an older failed outline notice does not interrupt a ready Plan on reopening", async (t) => {
+	const h = await harness(t, { place: "plan" });
+	await h.edit(async store => {
+		await store.editPlan({ planId: h.planId, revision: h.plan().revision }, { initialOutline: "ready" });
+		await store.rememberPlan(h.planId, [{ id: "legacy-failure", time: Date.now(), who: "Model", text: "Initial outlining failed", notice: { kind: "outline", reason: "failed", detail: "Earlier title was too long" } }]);
+	});
+	await h.close(); const x = await harness(t, { reopen: { cwd: h.cwd, planId: h.planId } }); await x.pick("Flow");
+	assert.match(x.text(), /First/); assert.doesNotMatch(centre(x), /Drafting didn't finish|Details\s+Try again/);
+	await x.pick("2  Second"); await x.pick("1  First"); assert.doesNotMatch(centre(x), recovery);
+	assert.equal(x.plan().initialOutline, "ready"); assert.deepEqual(x.errors, []);
+});
+
 test("a failed learning setup keeps the goal and chat, then c continues under route-only authority", async (t) => {
 	const h = await harness(t, { overview: true });
 	await h.edit((store) => store.updateWork({ workId: h.workId, revision: h.record().revision }, { profile: { ...h.record().profile, learning: { enabled: true, approach: "explain" } } }));
@@ -89,7 +101,7 @@ test("a failed learning setup keeps the goal and chat, then c continues under ro
 test("Manage Plan Leave returns Home without changing saved work or sending a request", async (t) => {
 	const h = await harness(t, { place: "plan" }); await h.say("Keep this Plan", [finished]);
 	const before = structuredClone(h.snapshot()), requests = h.state.contracts.length;
-	h.key("m"); h.click("Leave"); await h.turn();
+	h.key("m"); h.click("Leave Plan"); await h.turn();
 	assert.match(h.text(), /⇧P New plan\s+⇧W New work/); assert.match(h.nativeDock(), /Send to Pi/);
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, requests); assert.deepEqual(h.errors, []);
 });

@@ -5,6 +5,7 @@ import type { Said } from "../../../app/conversation.ts";
 import { SPIN, W, fitTo, wrap, safeText, type Status } from "../../theme/paint.ts";
 import { paletteFor } from "../../theme/palette.ts";
 import { taskLabel } from "../../../app/requests/task-status.ts";
+import type { ActionPanel } from "../../components/action-panel.ts";
 import { Sheet, chips, section, statusText } from "../../components/sheet.ts";
 import { isOn, ownsView, planOf, subjectOf, showsItem, viewSnapshot, type Ctx, type Nav } from "../../shell/state.ts";
 import { truncateToWidth } from "@earendil-works/pi-tui";
@@ -62,16 +63,24 @@ function canChangeOrder(c: Ctx, plan: Plan) {
 	return ownsView(c) && c.shell.entry(c.ctx.cwd)?.kind === "plan" && !plan.closed && initialOutlineReady(plan) && plan.tasks.length > 1 && !workBusy(c) && !c.shell.checking;
 }
 function changeOrder(c: Ctx, nav: Nav, plan: Plan) {
-	const id = subjectOf(c)!.id;
-	nav.modal({ kind: "choice", title: "Move which task?", text: "This changes the task order in every linked Work. Accepted tasks and each Work's progress are kept. Older requests for this Plan stop.", options: plan.tasks.map((task) => [`${task.id} · ${task.name}`, () => {
-		const others = plan.tasks.filter((row) => row.id !== task.id);
-		const move = (before?: string) => {
-			const order = others.map((row) => row.id);
-			order.splice(before ? order.indexOf(before) : order.length, 0, task.id);
-			return c.shell.reorderPlan(c.ctx, order, id, plan.revision).catch(nav.error);
-		};
-		nav.modal({ kind: "choice", title: `Move task ${task.id} where?`, text: "Select its new position in the Plan.", options: [...others.map((row) => [`Before ${row.id} · ${row.name}`, () => move(row.id)] as [string, () => void]), ["At end", () => move()]] });
-	}] as [string, () => void]) });
+	const id = subjectOf(c)!.id, order = [...plan.tasks];
+	const modal: ActionPanel = { kind: "action-panel", title: "Change task order", caption: "Select a task, then move it up or down. Only Save order changes the Plan.", selected: Math.max(0, order.findIndex(t => t.id === c.s.task)), items: [], closeLabel: "Cancel" };
+	function move(from: number, delta: number) {
+		const to = from + delta, task = order[from];
+		order.splice(from, 1); order.splice(to, 0, task); modal.selected = to;
+		// Keep the button focused for repeated moves, unless the task has reached that end.
+		c.s.modalSel = order[to + delta] ? order.length + (delta < 0 ? 0 : 1) : to;
+		c.s.reveal = true; refresh();
+	}
+	function refresh() {
+		modal.items = order.map((task, i) => ({
+			label: `${i + 1}. ${task.name}`,
+			detail: `Task ${task.id} · Position ${i + 1} of ${order.length}. Saving updates every linked Work and stops older Plan requests. IDs, approvals and progress stay the same.`,
+			buttons: [-1, 1].map(delta => ({ label: delta < 0 ? "Move up" : "Move down", keepOpen: true, disabled: !order[i + delta], run: () => move(i, delta) })),
+		}));
+		modal.footer = [{ label: "Save order", disabled: order.every((t, i) => t.id === plan.tasks[i].id), run: () => c.shell.reorderPlan(c.ctx, order.map(t => t.id), id, plan.revision).catch(nav.error) }];
+	}
+	refresh(); nav.modal(modal);
 }
 export function planPage(c: Ctx, nav: Nav): Sheet {
 	if (!showsItem(c)) throw new Error("Choose a Plan on Home first.");
@@ -115,13 +124,10 @@ function planFooter(c: Ctx, nav: Nav, sheet: Sheet): void {
 		shell.dispatch(ctx, `Reorder Plan tasks as explicitly requested; preserve IDs, content, approval and Work context:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan", subject: entry.id }, "plan", { subject: entry.id, planId: entry.id, step: "reorder" }, `Reorder tasks · ${text}`);
 	});
 	const canAdd = !outlining && (owner?.kind === "plan" && owner.id === entry.id || owner?.kind === "work" && owner.planId === entry.id);
-	const manage = () => nav.manage(entry);
-	// Keep editing tools reachable without mixing them into lifecycle management.
-	chips(left, sheet, ["Utilities"], () => nav.modal({ kind: "choice", title: "Plan utilities", text: "", options: [
-		["View plan file", () => nav.work("Show plan file")],
-		...(canAdd && plan.tasks.length ? [["Place new task…", placeTask] as [string, () => void]] : []),
-		...(canReorder ? [["Reorder with Pair…", askReorder] as [string, () => void]] : []),
-	] }), { keys: { Utilities: "u" } });
+	const manage = () => nav.manage(entry, [
+		...(canAdd && plan.tasks.length ? [{ label: "Place new task", detail: "Insert a new draft before an existing task. Choose its position, then enter its name and description.", buttons: [{ label: "Choose position…", run: placeTask }] }] : []),
+		...(canReorder ? [{ label: "Reorder with Pair", detail: "Describe the sequence you want in a message to Pair. To move tasks yourself, use Change order on the Plan page.", buttons: [{ label: "Describe order…", run: askReorder }] }] : []),
+	]);
 	const labels = [
 		...(!plan.closed && !busy ? ["Edit plan"] : []),
 		...(canAdd ? ["New task"] : []),
@@ -184,13 +190,14 @@ export function taskPage(c: Ctx, nav: Nav): Sheet {
 		: [centreHeading(c, title, lw, focused), ...(status && !compact ? [` ${truncateToWidth(status, Math.max(1, lw - 2), "…")}`] : [])];
 	// Fresh paragraphs get a thin green edge and one dim line after the text, never a competing message/background fill.
 	const bar = p.fg("controlFocus", "▌"), edge = p.fg("success", "▐");
-	if (!task.text) sheet.add([`    ${p.fg("dim", readOnly ? "No task text saved." : "No text yet: talk about the task in the prompt.")}`, ""]);
+	if (!task.text) sheet.add([` ${p.fg("dim", readOnly ? "No task text saved." : "No text yet: talk about the task in the prompt.")}`, ""]);
 	for (const [i, para] of paragraphs(task.text).entries()) {
-		const id = `para:${task.id}:${i}`, mark = isOn(c, id) ? bar : " ", fresh = !approved(task) && task.fresh?.includes(i);
-		sheet.add(wrap(p.fg("text", safeText(para)), Math.max(1, lw - 6)).map((line) => fresh ? ` ${mark}${edge} ${line}` : ` ${mark}  ${line}`), id);
+		const id = `para:${task.id}:${i}`, fresh = !approved(task) && task.fresh?.includes(i);
+		const mark = isOn(c, id) ? bar : fresh ? edge : " ";
+		sheet.add(wrap(p.fg("text", safeText(para)), Math.max(1, lw - 1)).map(line => mark + line), id);
 		sheet.add([""]);
 	}
-	if (!approved(task) && task.fresh?.length) sheet.add([`  ${edge} ${p.italic(p.fg("dim", "new since you last looked"))}`, ""]);
+	if (!approved(task) && task.fresh?.length) sheet.add([`${edge}${p.italic(p.fg("dim", "new since you last looked"))}`, ""]);
 	planQuestionBlock({ ...c, w: lw }, nav, sheet, task);
 	if (outlining) planClarification(c, nav, sheet, lw);
 	taskActivityStrip({ ...c, w: lw }, nav, sheet, task);

@@ -53,8 +53,8 @@ use the same compact task name without changing its saved name, acceptance or
 where the prompt goes. **Task info** (`t`) on a Work task opens its
 full title and description without switching to the Plan. The selected task row
 and its state word are both filled; when focused, the amber cursor spans both lines.
-Messages fill the lane with a title strip and a tinted body. File notes keep their
-status glyph beside the cursor.
+Messages leave the lane’s first column free for the amber cursor. The title strip
+and tinted body start in the next column; file notes keep their status glyph there.
 `/pair:start --tasks` opens a separate task-list discussion page without sending a
 request or authorizing implementation. See [navigation](work-navigation.md).
 
@@ -577,14 +577,19 @@ the question appears once in amber in the conversation, with **Press ? to answer
 Use `?` from navigation or an empty composer, or open the question by clicking it.
 A draft's question-mark punctuation stays native editor input. The answer dialog
 hides only its pending conversation copy and has one title; the saved question and
-answer remain in history. The Activity feed closes while an answer is pending.
+answer remain in history. Answer choices stay above Submit and Cancel. If the
+question and its background overflow, focus starts in the text: ↑/↓, PgUp/PgDn
+or the wheel scroll it without moving the choices. Tab moves to the answers;
+Shift+Tab from an answer returns to the text. When the text fits, the first (or
+previously picked) answer has focus immediately. Focus alone never picks it.
+The Activity feed closes while an answer is pending.
 Earlier turns' explanations do not suppress a later question-first dialog.
 
 A used open Plan can revise its existing task definitions for every linked Work.
 The Plan names the affected Works; a different task needs a disclosed impact and
 an explicit decision before it changes. Recorded answers, task IDs, completed
-tasks and Work-local history stay intact. **Reorder tasks** changes only the saved
-sequence, preserving acceptance and started contexts; a model may reorder a used
+tasks and Work-local history stay intact. **Change order** previews the numbered task list; select a task, use **Move up** or
+**Move down**, then **Save order** (or **Cancel**). Saving changes only the sequence, preserving acceptance and started contexts; a model may reorder a used
 Plan only in an explicit Plan-level reorder request, not a task discussion. Every
 linked Work follows the new sequence immediately. An eligible later task can be
 started deliberately after an out-of-order warning, without completing earlier
@@ -594,7 +599,7 @@ Linked Work rows and **Create new work** reuse the normal setup with an independ
 profile, whether first or additional. That action is not implementation and consumes no Plan.
 
 On unused or used Plans, **New task** saves unaccepted drafts at the end, or
-**Place new task…** chooses an existing task to insert them before, through the guarded
+**Manage Plan → Place new task** chooses an existing task to insert them before, through the guarded
 `pair_add_tasks` operation; explicit Work-conversation addition requests use the
 same coordinator. Clarify questions and prepare text/brief on the Plan, then
 **Accept** each ready task. Before saving into a linked or closed Plan, a

@@ -381,22 +381,22 @@ test("Plan task Activity has six content rows while drafting and releases them o
 		assert.equal(activityBodyRows(lines), 6, "the rules are outside the six content rows"); assert.doesNotMatch(lines[top], /Details/, "no visible Details label");
 		assert.match(lines.slice(top + 1, top + 7).join("\n"), /steps? so far/);
 		h.key("\x1b[6~"); assert.equal(panel().top, top, "paging scrolls the task, never Activity");
-		h.key("d"); assert.match(h.text(), /Activity · Task 1[\s\S]*read a.txt/); h.key(KEY.esc);
+		h.key("d"); assert.match(h.text(), /Request details · Task 1[\s\S]*read a.txt/); h.key(KEY.esc);
 		const x = lines[top].indexOf("╌╌ Activity") + 4;
-		for (const y of [top, top + 2, top + 7]) { h.mouse({ type: "click", button: "left", x, y }); assert.match(h.text(), /Activity · Task 1/); h.key(KEY.esc); }
+		for (const y of [top, top + 2, top + 7]) { h.mouse({ type: "click", button: "left", x, y }); assert.match(h.text(), /Request details · Task 1/); h.key(KEY.esc); }
 	} finally { gate.release(); await running; }
 	assert.ok(h.result("wrong-task").isError); assert.deepEqual(h.plan().tasks, before.tasks);
 	assert.equal(panel().top, -1); assert.match(h.text(), /Details\s+Try again/);
 	const requests = h.state.contracts.length;
 	h.click("Details"); assert.match(h.text(), /read a\.txt[\s\S]*What the model was told/);
-	assert.match(h.text(), /Try again\s+Close/); h.key(KEY.esc);
+	assert.match(h.text(), /Try again\s+Dismiss\s+Close/); h.key(KEY.esc);
 	h.key("d"); h.key(KEY.esc); assert.match(h.text(), /Details\s+Try again/, "Esc closes Details without acknowledging the failure");
 	assert.equal(h.state.contracts.length, requests);
 	h.click("Try again", true); await h.turn(); assert.equal(h.state.contracts.length, requests + 1); assert.match(h.state.contracts.at(-1)!, /Continue drafting task 1 from its current saved text/);
 	assert.equal(panel().top, -1); assert.doesNotMatch(h.text(), /Details\s+Try again/, "the retry's success clears the failure"); assert.deepEqual(h.errors, []);
 });
 
-test("Work restores the active feed on detours and releases Activity and its failure shortcut on settlement", async (t) => {
+test("Work restores the active feed on detours and retains an unacknowledged failure after settlement", async (t) => {
 	const inspected = t.mock.method(Conversation.prototype, "inspectFailure");
 	const h = await harness(t, { editor: true }), block = h.block("abort"), paused = h.block("release", [call("abort-warning", "read", { path: "missing.txt" })]), edited = h.block("release", [
 		call("again", "write", { path: "a.txt", content: "second live snapshot\n" }),
@@ -447,9 +447,11 @@ test("Work restores the active feed on detours and releases Activity and its fai
 		h.key("i"); assert.equal(h.key("!"), false, "the native prompt keeps punctuation"); h.click("! read missing.txt failed"); assert.equal(inspected.mock.calls.length, 1, "click reaches the visible error"); assert.ok(inspected.mock.calls[0].result, "the captured failure is readable"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/);
 	} finally { edited.release(); paused.release(); await h.session.abort(); await running; await h.turn(); }
 	assert.match(h.text(), /Tool error[\s\S]*missing.txt/, "settlement does not remove the open error snapshot");
-	h.key(KEY.esc); assert.doesNotMatch(h.text(), /╌╌ Activity|! read missing\.txt failed|Changes in progress\./);
+	h.key(KEY.esc); assert.doesNotMatch(h.text(), /╌╌ Activity|Changes in progress\./);
+	assert.match(h.text(), /! read missing\.txt failed/, "settlement does not acknowledge the failure");
 	h.key(KEY.esc); // Leave the restored native composer before navigating again.
-	h.key("!"); assert.doesNotMatch(h.text(), /Tool error|Activity · First/, "the hidden panel has no shortcut");
+	h.key("!"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/, "the failure remains inspectable");
+	h.click("Dismiss", true); assert.doesNotMatch(h.text(), /! read missing\.txt failed/, "only dismissal acknowledges it");
 	assert.equal(h.snapshot().reviews?.[h.workId].length, 1);
 	assert.equal(h.snapshot().reviews?.[h.workId][0].files.length, 2, "settlement saves the live slice once");
 	assert.ok(h.snapshot().reviews?.[h.workId][0].files.every((file) => file.requests?.length === 1));
@@ -488,7 +490,7 @@ test("Work restores the active feed on detours and releases Activity and its fai
 		assert.match(h.text(), /Earlier note 079/, "the latest saved chat remains visible above Activity");
 		const active = viewport(); assert.equal(active.height, before.height, "the chat viewport stays stable within the running request");
 		assert.doesNotMatch(h.text(), /read missing\.txt failed/, "a new run does not revive the old failure");
-		h.key("d"); assert.match(h.text(), /Activity · First[\s\S]*read a\.txt/); assert.doesNotMatch(h.text(), /missing\.txt|Tool error/); h.key(KEY.esc);
+		h.key("d"); assert.match(h.text(), /Request details · First[\s\S]*read a\.txt/); assert.doesNotMatch(h.text(), /missing\.txt|Tool error/); h.key(KEY.esc);
 		assert.equal(active.top, active.total - active.height, "the native selection viewport follows the last chat row");
 		for (let fold = 0; fold < 2; fold++) {
 			const rows = h.draw().map(stripTerminalSequences), row = rows.find((line) => line.includes("read a.txt"))!;

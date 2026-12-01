@@ -327,7 +327,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		const anchor = dropdown && rects.find((rect) => rect.id === dropdown.anchor && (rect.region === "page" || rect.region === "place"));
 		const bounds = anchor && dropdown && dropdownBounds(anchor, [...(dropdown.choices?.map((choice) => choice.label) ?? []), ...dropdown.options.map(([label]) => label)], w, h, headerH, footerH);
 		const modalH = bounds ? bounds.h : bodyH; // Header and footer stay outside every menu/dialog.
-		const mp = painter(t, true, pageColour(s.place, s.modal)), mw = bounds ? bounds.w : Math.max(20, Math.min(isListModal(s.modal) || s.modal.kind === "settings" || s.modal.kind === "review" ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: mp, w }, mw, modalH, nav);
+		const mp = painter(t, true, pageColour(s.place, s.modal)), mw = bounds ? bounds.w : Math.max(20, Math.min(isListModal(s.modal) || s.modal.kind === "action-panel" || s.modal.kind === "settings" || s.modal.kind === "review" ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: mp, w }, mw, modalH, nav);
 		const selected = s.modal.kind === "form" ? s.modal.field : s.modalSel, tab = s.modal.kind === "ask" || s.modal.kind === "plan-brief" ? s.modal.tab : undefined;
 		const state = { top: s.scroll.modal ?? 0, end: 0, rows: 0, choice: s.scroll.modalChoice, tab: s.scroll.modalTab };
 		const shown = modalViewport(mp, card, mw, modalH, state, { choice: selected, tab,

@@ -35,6 +35,8 @@ export type HomeView = Partial<Record<"Plans" | "Without a plan" | "Learning" | 
 export type Ask = { kind: "ask"; title: string; home: Home; seen?: boolean; questions: Question[]; tab: number; input?: Editor; answers: Answers; done: (answers: Answers) => unknown; cancel?: () => void;
 	/** Saved Plan questions, including previously recorded answers. A review-only dialog never writes. */
 	saved?: true; inline?: true; recorded?: Answers; reviewOnly?: true; save?: (index: number, answer: NonNullable<Answers[number]>) => void;
+	/** Measured question dialog only; inline questions keep using their page's navigation. */
+	textOverflows?: boolean;
 	/** Session-only custom answers, separate from the currently selected, possibly persisted answer. */
 	otherDrafts?: Record<string, string>;
 	/** Saved Plan questions: ids answered or changed since Pair last saw them; Submit answers is offered only for these. */ unsent?: () => readonly string[];
@@ -43,6 +45,7 @@ export type Ask = { kind: "ask"; title: string; home: Home; seen?: boolean; ques
 export type SettingsModal = { kind: "settings"; section: number; controls: Rect[]; prompt: boolean; top: number; rowSel?: Record<string, string> };
 export type Modal = (Ask
 	| SettingsModal
+	| import("../components/action-panel.ts").ActionPanel
 	| { kind: "plan-brief"; planId: string; taskId: string; tab: 0 | 1 }
 	| import("../pages/work/setup.ts").WorkSetup
 	| import("../components/review/navigator.ts").Review
@@ -118,7 +121,7 @@ export type Nav = {
 	go(place: Place, resume?: boolean, preserveScroll?: boolean): void; visit(place: Place): void; back(): void; returnReply(target?: Home): void; retryOutline?(): void; retryPlanTask(id: string, revision: number): void; newInput(): Editor; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
 	pick(item: Entry, from?: Place): void; openItem(item: Entry): void;
-	manage(item: Entry): void; startWork(plan?: Entry): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
+	manage(item: Entry, tools?: import("../components/action-panel.ts").PanelItem[]): void; startWork(plan?: Entry): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
 	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; planQuestions?(): Ask | undefined; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;
 	/** Focus the embedded question, or submit its answer; activate its Work first if needed. */ lessonChoice?(choice?: string): void;
 	/** Opens a Lesson and a saved Step; fresh Next starts at its first Step, reopening restores UI memory. */ lesson(step?: string, card?: string, options?: { native?: true; fresh?: boolean; lesson?: string; collection?: "lesson" | "references"; subject?: "step" | "lesson" }): void;

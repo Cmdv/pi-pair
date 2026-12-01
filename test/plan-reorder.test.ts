@@ -15,11 +15,20 @@ test("Plan owner moves a shared task directly without a model turn or Work conte
 		}
 	});
 	const before = h.snapshot(), calls = h.state.contracts.length;
-	h.key("c"); assert.match(h.text(), /Move which task/); h.key(KEY.esc);
-	h.click("1  First"); h.key("r"); assert.doesNotMatch(h.text(), /Move which task/);
-	h.key("c"); assert.match(h.text(), /Move which task/);
-	h.click("2 · Second"); assert.match(h.text(), /Move task 2 where/);
-	h.click("Before 1 · First"); await until(() => ids(h)[0] === "2", "shared reorder saved");
+	assert.doesNotMatch(h.text(), /Utilities/);
+	h.key("c"); assert.match(h.text(), /Change task order/);
+	const lines = h.text().split("\n"), y = lines.findIndex(line => line.includes("1. First")), x = lines[y].indexOf("1. First");
+	h.mouse({ type: "wheel", x, y, wheelDelta: 1 }); assert.match(h.text(), /Position 2 of 2/);
+	h.mouse({ type: "wheel", x, y, wheelDelta: -1 }); assert.match(h.text(), /Position 1 of 2/);
+	h.key(KEY.down); h.key(KEY.right); h.key(KEY.enter); // Select Second and move it up.
+	assert.match(h.text(), /1\. Second/); assert.deepEqual(ids(h), ["1", "2"], "moves only change the preview");
+	const narrow = h.text(52); assert.match(narrow, /1\. Second/); assert.match(narrow, /Move down/);
+	assert.match(narrow, /Save order.*Cancel/, "the preview and actions survive a resize to the stacked layout");
+	h.key(KEY.esc); assert.deepEqual(ids(h), ["1", "2"], "Escape discards the preview");
+	h.click("1  First"); h.key("r"); assert.doesNotMatch(h.text(), /Change task order/);
+	h.key("c"); h.click("2. Second"); assert.match(h.text(), /Position 2 of 2/);
+	h.click("Move up"); assert.match(h.text(), /Position 1 of 2/);
+	h.click("Save order", true); await until(() => ids(h)[0] === "2", "shared reorder saved");
 	assert.deepEqual(ids(h), ["2", "1"]);
 	for (const task of h.plan().tasks) { assert.deepEqual(task, before.plans[h.planId].tasks.find((old) => old.id === task.id)); assert.equal(approved(task), true); }
 	assert.deepEqual(h.snapshot().works, before.works); assert.equal(h.state.contracts.length, calls);
@@ -35,7 +44,7 @@ test("used Plan model reorder needs an explicit Plan-level request, never task d
 	h.click("1  First");
 	await h.say("Reorder tasks now", [call("task-request", "pair_plan_reorder", { order: ["2", "1"] })], []);
 	assert.equal(h.result("task-request")?.isError, true); assert.deepEqual(h.plan().tasks, before.plans[h.planId].tasks); assert.deepEqual(h.snapshot().works, before.works);
-	h.key("u"); h.click("Reorder with Pair…", true); h.state.script = [[call("plan-move", "pair_plan_reorder", { order: ["2", "1"] })], []];
+	h.key("m"); h.click("Reorder with Pair"); h.click("Describe order…"); h.state.script = [[call("plan-move", "pair_plan_reorder", { order: ["2", "1"] })], []];
 	h.key("Reorder tasks so the second precedes the first"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.result("plan-move")?.isError, false, textOf(h.result("plan-move") ?? { content: "No result" })); assert.deepEqual(ids(h), ["2", "1"]);
 	assert.deepEqual(h.snapshot().works, before.works);
@@ -47,7 +56,7 @@ test("the explicit Plan-level Reorder with Pair action can send a free-form reor
 	const h = await harness(t, { place: "plan" });
 	await h.edit(async (storage) => { await storage.createWork({ title: "Linked", plan: planToken(storage.inspect()!.plans[h.planId]) }); });
 	const before = h.snapshot();
-	h.key("u"); h.click("Reorder with Pair…", true);
+	h.key("m"); h.click("Reorder with Pair"); h.click("Describe order…");
 	h.state.script = [[call("ui-move", "pair_plan_reorder", { order: ["2", "1"] })], []];
 	h.key("The second belongs first"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.result("ui-move")?.isError, false, textOf(h.result("ui-move") ?? { content: "No result" }));
@@ -59,7 +68,7 @@ test("Plan placement control inserts a draft before a chosen task without renumb
 	const h = await harness(t, { place: "plan" });
 	await h.edit(async (storage) => { await storage.createWork({ title: "Linked", plan: planToken(storage.inspect()!.plans[h.planId]) }); });
 	const before = h.snapshot();
-	h.key("u"); h.click("Place new task…"); h.click("Before 2 · Second");
+	h.key("m"); h.click("Place new task"); h.click("Choose position…"); h.click("Before 2 · Second");
 	h.state.script = [[call("placed", "pair_add_tasks", { tasks: [{ name: "Middle", questions: [{ q: "Which path?", options: ["A", "B"] }] }], before: "2" })], []];
 	requestDraft(h, "Middle", "Add a middle draft");
 	await until(() => h.text().includes("? questions"), "shared placement disclosure"); h.key("?");

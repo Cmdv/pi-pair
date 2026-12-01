@@ -248,7 +248,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("tool_execution_update", (event) => { if (shell.active) { shell.conversation.toolUpdate(event); shell.changed(); } });
 	pi.on("tool_execution_end", (event) => {
 		const run = shell.runs.ownerOf(event.toolCallId);
-		// A failed step fails the planning request, as its Activity shows; the latest one is kept to explain it after a restart.
+		// Keep the latest failed step to explain an interrupted request. A committed ready outline supersedes it at settlement.
 		if (run?.purpose === "plan" && run.scope.planId && event.isError)
 			run.planningToolError = contentText(event.result?.content ?? []) || (event.toolName === "pair_plan_write" ? "The planning tool did not complete." : `${event.toolName} did not complete.`);
 		if (event.toolName === "pair_add_tasks" && run?.append) { run.append.phase = "ended"; run.close(); }

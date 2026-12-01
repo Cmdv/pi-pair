@@ -5,8 +5,8 @@ import { chipRow, filledChip } from "./chip.ts";
 import { paletteFor } from "../theme/palette.ts";
 import { isOn, type Ctx, type Filter, type Rect } from "../shell/state.ts";
 export const RESERVED = ["h", "p", "w", "s", "b", "?", "i", "r"];
-/** Conversation text starts after a message's one column of padding. */
-export const CHAT_TEXT_INSET = 1;
+/** One cell for the message cursor, then one for padding inside the message. */
+export const CHAT_TEXT_INSET = 2;
 const EDGE = "│╎┃║▌▐▏▕", FRAME = /^[\s\u2500-\u259f]*$/u;
 /** A painted row as copyable text: styling gone, frame rows blank and the box edges around the text turned into spaces. */
 export function copyText(line: string, _row?: number): string {

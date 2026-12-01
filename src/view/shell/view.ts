@@ -36,6 +36,7 @@ import { lessonOverview, overviewRow } from "../pages/learning/overview.ts";
 import { hit, move, moveRows, scrollbar, hideScrollbars, scrollTo, scrollKey } from "./navigation.ts";
 import { choose, formKey, modalOptions } from "../components/modal.ts";
 import { openQuestionsPane, questionKey } from "../components/question-pane.ts";
+import { panelKey, type PanelItem } from "../components/action-panel.ts";
 import { dialogOptions, manageMenu } from "../components/dialog.ts";
 import { moveSettings, selectSection } from "../pages/settings/settings.ts";
 import { boundChat, boundSelection, chatRows, nativeChatRows, nativeInputFocused, scrollNativeChat, watchLayout, watchPromptMouse } from "../../integrations/pi/layout.ts";
@@ -279,6 +280,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		close(false); modal.returnSettings = settings; modal.returnSetup = setup; s.modal = modal;
 		if (modal.kind === "choice" && !modal.anchor && !modal.reading) modal.options = dialogOptions(modal.options);
 		s.modalSel = modal.kind === "choice" ? modal.anchor ? modal.selected ?? 0 : modal.choices?.length ? 0 : modal.selected !== undefined && modal.options[modal.selected] && !modal.disabled?.includes(modal.options[modal.selected][0]) ? modal.selected : Math.max(0, modal.options.findIndex(([label]) => !modal.disabled?.includes(label))) : 0;
+		if (modal.kind === "action-panel") s.modalSel = modal.selected;
 		if (modal.kind === "ask") openQuestionsPane(s, modal, modal.tab >= modal.questions.length);
 		delete s.scroll.modal; redraw();
 	}
@@ -894,7 +896,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		return answer(ids, at);
 	}
 	const { reviews, review, refreshChanges, closeChanges, resetIntervalScroll } = createReviewActions(actionHost);
-	const { work, workCard } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, offerFinishClosures, back, workOverview, openWorkTask, visit, review, async leaveWork(id) {
+	const { work, workCard, showPlanFile } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, offerFinishClosures, back, workOverview, openWorkTask, visit, review, async leaveWork(id) {
 		if (shell.subject !== id) throw new Error("You can only leave the current item.");
 		await shell.retarget(ctx!);
 		closeChanges(); s = fresh(); go("home"); sync(ctx!);
@@ -1161,7 +1163,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (selected) s.modalSel = Math.max(0, visible.findIndex((item) => item.id === selected) + (tab === "choose" && !query ? 1 : 0));
 	}
 	/** Home controls act on a captured row, without binding this Pi session to it. */
-	function manage(item: store.Entry) {
+	function manage(item: store.Entry, tools: PanelItem[] = []) {
 		if (item.project && item.project.id !== store.activeProject(ctx!.cwd)?.projectId) throw new Error("Open this project before managing its saved items.");
 		const cwd = ctx!.cwd, generation = shell.generation, state = s, data = store.snapshot(cwd)!;
 		const record = item.kind === "work" ? data.works[item.id] : data.plans[item.id];
@@ -1171,7 +1173,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const warning = workRecord ? openTaskWarning(workRecord, plan) : unaccepted.length ? `${unaccepted.map((task) => task.name).join(", ")} ${unaccepted.length === 1 ? "has" : "have"} not been accepted. Drafts and answers stay saved; linked Works are unchanged.` : "";
 		const impact = plan && planImpact(data, plan.id);
 		const guard = () => { if (s !== state || ctx!.cwd !== cwd || shell.generation !== generation) throw new Error("The current item changed. Open Manage again."); shell.requireIdle(ctx!); };
-		askModal(manageMenu(item.kind === "plan" ? "Plan" : "Work", item.title, shell.subject === item.id, !ctx!.isIdle() || !!shell.runs.serving, !item.open, !!warning, (action) => run(async () => {
+		const menu = manageMenu(item.kind === "plan" ? "Plan" : "Work", item.title, shell.subject === item.id, !ctx!.isIdle() || !!shell.runs.serving, !item.open, !!warning, (action) => run(async () => {
 			guard();
 			if (action === "Leave") { if (shell.subject !== item.id) throw new Error("You can only leave the current item."); await shell.retarget(ctx!); sync(ctx!); go("home"); return; }
 			if (action === "Delete") return deleteItem(item);
@@ -1182,7 +1184,22 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			};
 			if (action === "Finish" && warning) askModal({ kind: "choice", title: `Finish “${item.title}”?`, text: `${warning}\nFinish anyway?`, options: [["Finish", apply], ["Cancel", () => {}]] });
 			else await apply();
-		})));
+		}));
+		if (item.kind === "work") return askModal(menu);
+		const linked = Object.values(data.works).filter(work => work.planId === item.id);
+		const descriptions: Record<string, string> = {
+			Leave: "Return to Home without closing this Plan. Drafts and linked Works stay as they are.",
+			Finish: `Mark this Plan finished. You can reopen it later. ${warning || "Linked Works keep their own state."}`,
+			Reopen: "Open this finished Plan for editing again. Linked Works keep their own state.",
+			Delete: linked.length ? `This Plan cannot be deleted while linked to ${linked.map(work => work.title).join(", ")}. Review the linked Works before deciding what to do.` : "Delete this Plan and its Pair conversation. You will be asked to confirm before anything is removed.",
+		};
+		const items = menu.options.filter(([label]) => label !== "Cancel").map(([button, run]) => {
+			const label = button.replace(/…$/, ""), disabled = menu.disabled?.includes(button);
+			return { label, detail: descriptions[label] + (disabled ? ` ${busyMessage()}` : ""), buttons: [{ label: `${label} Plan${button.endsWith("…") ? "…" : ""}`, disabled, run }] };
+		});
+		askModal({ kind: "action-panel", title: "Manage Plan", caption: `${item.title} · ↑↓ select an option · Tab to its actions`, selected: 0, items: [
+			...items.filter(row => row.label !== "Delete"), { label: "Plan file", detail: "Read the generated Markdown for this Plan in your connected editor or here in Pair.", buttons: [{ label: "View plan file", run: () => showPlanFile(item.id) }] }, ...tools, ...items.filter(row => row.label === "Delete"),
+		] });
 	}
 	const nav: Nav = {
 		go, visit, back, returnReply(target) { run(() => {
@@ -1203,7 +1220,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (text !== undefined && s === state && s.modal === modal) return submit(text);
 			return undefined;
 		}, filter() { const filter = filterOf(s); filter.typing = true; if (s.place === "home") { s.sel.home = "filter"; s.reveal = true; } }, error: failed,
-		manage(item) { run(() => manage(item)); },
+		manage(item, tools) { run(() => manage(item, tools)); },
 		startWork(plan) { run(() => {
 			if (plan?.project && plan.project.id !== store.activeProject(ctx!.cwd)?.projectId) throw new Error("Open this project before starting Work from its Plan.");
 			return plan ? setupWork(undefined, plan) : newWork();
@@ -1447,6 +1464,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		else if (modal?.kind === "review") run(() => reviewKey(modal, data, close));
 		else if (modal?.kind === "plan-brief") briefKey(c(), modal, data, close);
 		else if (modal?.kind === "work-setup") run(() => setupKey(s, data));
+		else if (modal?.kind === "action-panel") { if (!pageModal(data)) run(() => panelKey(s, nav, modal, data)); }
 		else if (modal?.kind === "settings") {
 			if (matchesKey(data, Key.escape) || data === "b") close();
 			else if (dir) moveSettings(s, dir);
@@ -1728,7 +1746,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				scrollTo({ s }, viewport.scroll, (s.scroll[viewport.scroll] ?? 0) + by);
 				repaint(); return { handled: true };
 			}
-			if (s.modal?.kind === "review") {
+			// Beside a long task list, wheel over the pinned rail to browse; wheel over details to read.
+			if (s.modal?.kind === "action-panel" && hit(s.rects.filter(r => r.region === "modal" && r.current !== undefined), event.x, event.y)) {
+				choose(s, nav, Math.max(0, Math.min(s.modal.items.length - 1, s.modal.selected + Math.sign(by))));
+			} else if (s.modal?.kind === "review") {
 				const m = s.modal;
 				if (m.reader) m.readerTop = Math.max(0, Math.min(m.readerEnd, m.readerTop + by));
 				else if (m.pane === "details") m.detailTop = Math.max(0, Math.min(m.detailEnd, m.detailTop + by));

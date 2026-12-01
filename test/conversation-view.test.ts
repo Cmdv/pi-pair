@@ -67,7 +67,8 @@ test("Work keeps scoped words and file changes, not reads, commands or thinking"
 				assert.notEqual(colors.bg, colors.body, "the header and body have distinct colours");
 				assert.ok(rows[0].includes(backgroundAnsi(colors.bg, mode)), `${appearance} ${place} ${id} has a filled header`);
 				assert.ok(rows.slice(1).every((line) => line.includes(backgroundAnsi(colors.body, mode))), `${appearance} ${place} ${id} fills the body and padding`);
-				assert.ok(rows.every((line) => visibleWidth(line) === 60), "message backgrounds span the available row");
+				assert.ok(rows.every((line) => line.startsWith(" ") && visibleWidth(line) === 60), "one unpainted cursor cell precedes each filled row, including padding");
+				assert.ok(stripTerminalSequences(rows[0]).startsWith(`  ${id === "user" ? "You" : "Model"} `), "the speaker keeps its padding inside the tint");
 			}
 		}
 	}
@@ -118,7 +119,7 @@ test("file notes keep a cursor cell before the status and have no disclosure or 
 				assert.equal(rect.h, 1); assert.equal(rect.act, undefined); assert.equal(rect.expand, undefined);
 				const line = stripTerminalSequences(sheet.lines[rect.y]);
 				assert.ok(line.startsWith(` ${icon} ${verb} `), line); assert.doesNotMatch(line, /[▸▾]/);
-				assert.equal(sheet.copy.get(rect.y), `  ${line.slice(3)}`, "copyable text stays under the painted filename");
+				assert.equal(sheet.copy.get(rect.y), line.slice(CHAT_TEXT_INSET), "copyable text stays under the painted filename, without the status glyph");
 			}
 			assert.ok(sheet.lines.every((line) => visibleWidth(line) <= width));
 			assert.doesNotMatch(plain(sheet.lines), /const value|answer = 42|Write refused|Successfully replaced/);
@@ -254,6 +255,7 @@ test("a request's cards show once in its conversation, as one box that opens the
 	for (const width of [35, 60, 127]) {
 		const sheet = conversation(c, nav, "work", width), text = plain(sheet.lines), boxes = sheet.rects.filter((rect) => rect.id.startsWith("card-call:"));
 		assert.equal(boxes.length, 1, "one box per request, however many cards it left");
+		assert.ok(sheet.lines.slice(boxes[0].y, boxes[0].y + boxes[0].h).every(line => line.startsWith(" ") && visibleWidth(line) === width), "the cursor stays outside the cards' fill too");
 		assert.match(text, /2 cards · 1 of 2 done/); assert.doesNotMatch(text, /Latest body|original code|Second body/);
 		const before = sheet.rects.find((rect) => rect.id === "talk:before")!, after = sheet.rects.find((rect) => rect.id === "talk:after")!;
 		assert.equal(boxes[0].y, before.y + before.h + 1, "the box does not double the preceding message gap");

@@ -16,6 +16,7 @@ test("Work chat navigates messages and scrolls long replies without selecting fo
 	assert.match(h.text(), /Conversation line 69/, "chat opens at the bottom");
 	h.mouse({ type: "wheel", x: 40, y: 10, wheelDelta: -15 });
 	h.key("\x1b[A"); // Anchor focus in the visible long message, not an offscreen tail item.
+	assert.match(h.text(), /▌ Conversation line \d+/, "the cursor occupies its own cell outside the message padding");
 	const reading = content(h.text());
 	assert.doesNotMatch(reading, /Conversation line 69/);
 	for (const [up, down] of [["\x1b[A", "\x1b[B"], ["\x1b[5~", "\x1b[6~"]]) {

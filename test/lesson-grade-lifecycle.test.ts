@@ -40,7 +40,7 @@ test("an incorrect answer retains feedback and order without inserting a review 
 	const order = e.path()!.steps.map((step) => step.id), requests = h.state.contracts.length, check = structuredClone(await submit(e, false));
 	assert.equal(e.path()!.position, 0); assert.deepEqual(e.path()!.steps.map((step) => step.id), order); assert.ok(e.path()!.steps.every((step) => !step.review)); assert.equal(h.state.contracts.length, requests);
 	assert.equal(memoryEvidence(e.work(), e.task).find((entry) => entry.kind === "question")!.outcome, "difficulty"); assert.match(h.text(), /KEY_WRONG|KEY_OTHER/);
-	assert.match(chatText(h), /Read the feedback on this Step.*choose Next/);
+	assert.match(chatText(h), /Next lesson/, "feedback remains visible and advancing is a separate action");
 	await h.say("Let me answer again", [call("again", "pair_lesson", { action: "question", question: draft })], []); assert.ok(h.result("again")?.isError); assert.deepEqual(e.step().check, check);
 	h.state.script = [[]]; h.click("Next lesson", true); await h.turn(); assert.equal(e.path()!.position, 1); assert.deepEqual(e.path()!.steps.map((step) => step.id), order);
 	await e.save((work) => teachStep(work, e.task, e.path()!.revision, e.step().id, [{ title: "Repair", body: "Rebinding never changes the old value." }]) as WorkView);

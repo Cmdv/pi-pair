@@ -852,6 +852,8 @@ export class Shell {
 		if (!plan) return;
 		const old = this.planningRecovery.get(cwd, planId, task);
 		const outline = step === "outline", unfinished = plan.initialOutline === "drafting" || plan.initialOutline === undefined && !plan.tasks.length;
+		// The explicit ready write commits the whole outline. A rejected attempt earlier in that run is history, not its outcome.
+		if (outline && plan.initialOutline === "ready") return this.planningRecovery.dismiss(cwd, planId, task);
 		if (!aborted && !run.planningToolError && (!outline || !unfinished)) return this.planningRecovery.dismiss(cwd, planId, task);
 		if (!aborted && !run.planningToolError && old) return; // Still unfinished: keep the original reason and its detail.
 		const reason = aborted ? "stopped" : run.planningToolError ? "failed" : "unfinished";

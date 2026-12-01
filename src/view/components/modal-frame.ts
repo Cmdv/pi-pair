@@ -47,7 +47,7 @@ export function modalBox(p: Paint, body: Sheet, width: number, opts: { title?: s
 	const right = W(title ?? "") + W(opts.right ?? "") + 6 <= width ? opts.right : undefined;
 	const [top, bottom] = p.box([], width, 2, { title, right, tone });
 	const line = (text: string) => p.fg(tone, "│") + fitTo(text, width - 2) + p.fg(tone, "│");
-	sheet.edge = tone;
+	sheet.edge = tone; sheet.rail = body.rail; sheet.railW = body.railW;
 	sheet.sticky = [top, ...body.sticky.map(line)];
 	sheet.stickyRects = body.stickyRects.map((r) => ({ ...r, x: r.x + 1, y: r.y + 1 }));
 	sheet.lines = body.lines.map(line); sheet.take(body, 1, 0, width - 2);

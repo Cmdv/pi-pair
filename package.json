@@ -35,13 +35,14 @@
     "docs/shared-append.md",
     "docs/learning-memory.md",
     "docs/acceptance.md",
+    "docs/releasing.md",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
     "test": "node --test test/*.test.ts",
     "check": "tsc --noEmit",
-    "gallery:install": "node scripts/gallery/install.ts"
+    "gallery:install": "node test/scripts/gallery/install.ts"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "1.5.0",

@@ -20,7 +20,7 @@ export function replyHeader(c: Ctx, nav: Nav, rects: Rect[], trail: string, repl
 	const tabs = PLACES.map(([place, name, key, tab]) => {
 		const label = tab ?? name, selected = (PARENT[s.place] ?? s.place) === place;
 		const target = replies.find(home => tabOf(home) === place);
-		const word = target ? p.notice(label) : tabAvailable(c, place) ? hot(c, label, 0, selected ? "text" : "muted") : p.fg("dim", label);
+		const word = target ? p.notice(label, "tab") : tabAvailable(c, place) ? hot(c, label, 0, selected ? "text" : "muted") : p.fg("dim", label);
 		return { place, key, target, text: selected ? `[${word}]` : ` ${word} ` };
 	});
 	const menu = tabs.map(t => t.text).join(" "), tools = hot(c, "Settings", 0, "muted"), settingsX = end - W(tools);

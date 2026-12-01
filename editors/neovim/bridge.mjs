@@ -1,8 +1,24 @@
 // The transport is shared with the other editor companions. This process owns
 // no editor state: requests cross its private stdio pipes to the launching Nvim.
+import { readFileSync } from "node:fs";
+import { registerHooks, stripTypeScriptTypes } from "node:module";
 import { createInterface } from "node:readline";
-import { listenBridge } from "../../protocol/bridge.ts";
-import { checkDiff, checkDiffClose } from "../../protocol/diff.ts";
+
+// Node does not strip TypeScript inside node_modules. Load only the companion's
+// dependency-free shared protocol modules through its built-in type stripper;
+// the same source is used by checkout and npm installations.
+const protocol = ["bridge.ts", "diff.ts", "paths.ts"].map((name) => new URL(`../../protocol/${name}`, import.meta.url).href);
+const hook = registerHooks({
+  load(url, context, nextLoad) {
+    if (!protocol.includes(url)) return nextLoad(url, context);
+    return { format: "module", shortCircuit: true, source: stripTypeScriptTypes(readFileSync(new URL(url), "utf8")) };
+  },
+});
+let transport, diffs;
+try { [transport, diffs] = await Promise.all([import(protocol[0]), import(protocol[1])]); }
+finally { hook.deregister(); }
+const { listenBridge } = transport;
+const { checkDiff, checkDiffClose } = diffs;
 
 const root = process.argv[2];
 const pending = new Map();

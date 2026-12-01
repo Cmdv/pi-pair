@@ -238,8 +238,11 @@ Commands follow the existing command/path rules and permission prompts. There
 is no automatic `gh` approval or separate read-only command allowlist. An allowed
 command can have side effects, including file writes, even where native
 `edit`/`write` tools are unavailable: this gate is **not a shell sandbox**. Keep
-persistent command rules narrow. The model is still instructed not to implement
-source changes through shell commands.
+persistent command rules narrow. For authorized source changes, the model is instructed
+to use native `edit`/`write` for file contents, not shell commands or scripts. It may
+use shell commands to move or delete files when the task requires it, subject to the
+same permission rules. Those operations do not receive native edit/write's unsaved-buffer
+or changed-file tracking safeguards; affected paths should be reported separately.
 
 Execution retains the captured request, cancellation and project effect slot.
 A Plan command creates no Work or implementation approval. Saved-task approval,

@@ -34,21 +34,21 @@ test("Plan deletion explains linked blockers and asks before deleting an unlinke
 		return [a, b];
 	});
 	for (const id of [a.id, b.id]) {
-		h.key("m"); h.click("Delete…"); assert.match(h.text(), /Cannot delete Flow/); assert.match(h.text(), /Works are linked/); assert.match(h.text(), new RegExp(h.snapshot().works[id].title)); assert.doesNotMatch(h.text(), /Detach|canonical/);
+		h.key("m"); h.click("Delete"); h.click("Delete Plan…"); assert.match(h.text(), /Cannot delete Flow/); assert.match(h.text(), /Works are linked/); assert.match(h.text(), new RegExp(h.snapshot().works[id].title)); assert.doesNotMatch(h.text(), /Detach|canonical/);
 		assert.ok(h.snapshot().plans[h.planId]); assert.ok(h.snapshot().works[id]); h.key(KEY.esc);
 		await h.edit((storage) => storage.deleteWork({ workId: id, revision: storage.inspect()!.works[id].revision }));
 	}
 	await h.edit((storage) => storage.createWork({ title: "Unrelated Work" }));
 	const remaining = structuredClone(h.snapshot().works), file = h.session.sessionFile!;
-	h.key("m"); h.click("Delete…"); assert.match(modalWords(h.text()), /A Plan with linked Works can't be deleted/);
+	h.key("m"); h.click("Delete"); h.click("Delete Plan…"); assert.match(modalWords(h.text()), /A Plan with linked Works can't be deleted/);
 	h.key(KEY.right); h.key(KEY.enter); await h.turn(); assert.ok(h.snapshot().plans[h.planId]);
-	h.key("m"); h.click("Delete…"); h.key(KEY.enter); await h.turn();
+	h.key("m"); h.click("Delete"); h.click("Delete Plan…"); h.key(KEY.enter); await h.turn();
 	assert.equal(h.snapshot().plans[h.planId], undefined); assert.deepEqual(h.snapshot().works, remaining); assert.ok(existsSync(file)); assert.equal(h.read("a.txt"), "before\n");
 	assert.deepEqual(h.errors, []);
 });
 
 test("a link created while Delete confirmation is open is rechecked immediately before publication", async (t) => {
-	const h = await harness(t, { place: "plan" }); h.key("m"); h.click("Delete…");
+	const h = await harness(t, { place: "plan" }); h.key("m"); h.click("Delete"); h.click("Delete Plan…");
 	const linked = await h.edit(async (storage) => (await storage.createWork({ title: "Late link", plan: { planId: h.planId, revision: storage.inspect()!.plans[h.planId].revision } })).value);
 	h.key(KEY.enter); await h.turn(); assert.ok(h.snapshot().plans[h.planId]); assert.deepEqual(h.snapshot().works[linked.id], linked); assert.match(h.text(), /changed|linked/i);
 });

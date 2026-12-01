@@ -40,13 +40,17 @@ export function liveActivity(c: Ctx): string | undefined {
 }
 
 function visibleFailure(c: Ctx) {
-	const scope = destination(c); return scope && actualShell(c.shell).conversation.failure(visibleKeys(c), scope, c.ctx.cwd);
+	const scope = destination(c), failure = scope && actualShell(c.shell).conversation.failure(visibleKeys(c), scope, c.ctx.cwd);
+	// Keep the failed call in history, but don't present it as a current interruption after a successful outline retry.
+	return failure?.scope?.step === "outline" && scope?.planId && subjectOf(c)?.kind === "plan" && planOf(c).initialOutline === "ready" ? undefined : failure;
 }
 /** Resolve by displayed destination, not by whichever request happens to be serving now. */
 export function planActivity(c: Ctx) {
 	const scope = destination(c), convo = c.shell.conversation, failure = visibleFailure(c);
 	const error = failure && convo.inspectFailure(failure.id, failure.scope, c.ctx.cwd);
-	const recorded = scope?.planId ? c.shell.planningRecovery.get(c.ctx.cwd, scope.planId, scope.task) : undefined;
+	const savedNotice = scope?.planId ? c.shell.planningRecovery.get(c.ctx.cwd, scope.planId, scope.task) : undefined;
+	// Older versions persisted a failed outline even after the final ready write. Task failures are independent.
+	const recorded = savedNotice?.kind === "outline" && planOf(c).initialOutline === "ready" ? undefined : savedNotice;
 	// Pair the settlement with its own failed call, without acknowledging another request's interruption.
 	const notice = !error || recorded?.detail === error.text || recorded?.scope && recorded.scope === failure?.scope ? recorded : undefined;
 	const dismiss = () => {
