@@ -13,6 +13,8 @@
   "files": [
     "src/",
     "protocol/",
+    "plugin/pi-pair.lua",
+    "editors/neovim/",
     "editors/emacs/pi-pair-terminal.el",
     "editors/emacs/pi-pair-bridge.el",
     "editors/emacs/pi-pair-code.el",

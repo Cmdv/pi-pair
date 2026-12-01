@@ -60,7 +60,7 @@ export class Editor {
 	unavailable(capability: string): string | undefined {
 		if (this.capabilities.has(capability)) return undefined;
 		const action = capability === "buffer_state" ? "confirm unsaved files before checking changes" : "open files";
-		if (!this.expected) return `Connect your editor to ${action}. Start Pair from VS Code or Emacs with the Pair integration enabled.`;
+		if (!this.expected) return `Connect your editor to ${action}. Start Pair from VS Code or Emacs, or use :Pair in Neovim with the Pair integration enabled.`;
 		if (!this.capabilities.size) return editorProblem(this.editor, `Reconnect to ${action}.`);
 		return editorProblem(this.editor, `Update the Pair integration to ${action}.`);
 	}

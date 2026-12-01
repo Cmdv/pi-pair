@@ -9,18 +9,19 @@ Pair history or an alternative comment/reply interface.
 `$defs` entry; the root is a schema collection. [`bridge.schema.json`](bridge.schema.json)
 defines the transport envelopes. The shared TypeScript implementation is
 [`bridge.ts`](bridge.ts); the Emacs server is
-[`pi-pair-bridge.el`](../editors/emacs/pi-pair-bridge.el).
+[`pi-pair-bridge.el`](../editors/emacs/pi-pair-bridge.el), and Neovim uses
+[`bridge.mjs`](../editors/neovim/bridge.mjs) with the shared TypeScript listener.
 
 ## Launch and ownership
 
-Both companions launch Pi directly with `--pair`, without typing startup text or
+The companions launch Pi directly with `--pair`, without typing startup text or
 sending an initial model prompt. VS Code requires a trusted local desktop
 workspace and verifies the selected/discovered Pi executable before launch.
 Emacs launches through Ghostel. Each launched terminal receives its own loopback
 listener and fresh 256-bit token through `PI_PAIR_BRIDGE_ENDPOINT` and
 `PI_PAIR_BRIDGE_TOKEN`. There are no discovery files or terminal-output parsing.
-See the [VS Code](../editors/vscode/README.md) and
-[Emacs](../editors/emacs/README.md) setup guides.
+See the [VS Code](../editors/vscode/README.md),
+[Emacs](../editors/emacs/README.md) and [Neovim](../editors/neovim/README.md) setup guides.
 
 The authenticated root is the canonical Pi working directory, within the launch
 folder's canonical boundary. Every request resolves against that owner's root,
@@ -67,8 +68,9 @@ first unreleased protocol; other version numbers are rejected, not negotiated:
 ```
 
 Only implemented methods are advertised. VS Code implements `open`,
-`open_location`, `buffer_state`, `show`, `clear`, `diff` and `diff_close`. Emacs
-also implements `pair_focus`. The editor label does not select behavior, and
+`open_location`, `buffer_state`, `show`, `clear`, `diff` and `diff_close`.
+Neovim implements the same seven source and diff methods. Emacs also implements
+`pair_focus`. The editor label does not select behavior, and
 capabilities do not confer source-read proof or execution authority.
 
 ## Requests, cancellation and failures
@@ -212,7 +214,7 @@ retained method composition with mocked editor APIs. The isolated VS Code
 inspection nor mocked checks establish full native Pi/editor/model/permission
 acceptance. The [current acceptance ledger](../docs/acceptance.md) lists actual
 artifacts, environments and results separately from unperformed walkthroughs.
-The backend npm package ships the runtime contract and four Emacs libraries;
-the VS Code companion is distributed separately as a VSIX. Loading either
-component is not implicit Pair start: ordinary Pi stays off, the launchers use
-`--pair`, and `/pair:start` / `/pair:stop` control Pair's explicit lifecycle.
+The backend npm package ships the runtime contract, four Emacs libraries and
+the Neovim plugin; the VS Code companion is distributed separately as a VSIX.
+Loading a component is not implicit Pair start: ordinary Pi stays off, the
+launchers use `--pair`, and `/pair:start` / `/pair:stop` control Pair's explicit lifecycle.

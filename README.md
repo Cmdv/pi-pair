@@ -37,8 +37,8 @@ pi install /absolute/path/to/pair-install/node_modules/pi-pair
 ```
 
 Runtime dependencies still install; `--legacy-peer-deps` leaves the host SDK and
-TUI to Pi. All four Emacs libraries and public guides are included. VS Code uses
-a separate VSIX. Restart Pi after updates; `pi list` shows configured packages.
+TUI to Pi. The Neovim plugin, all four Emacs libraries and public guides are
+included. VS Code uses a separate VSIX. Restart Pi after updates; `pi list` shows configured packages.
 Match companion and backend versions. Packaging does not publish a release.
 
 For web research in Plans and Work, we recommend the optional
@@ -384,14 +384,16 @@ mode. Previews are read-only. There is no automatic save, reconnection, rollback
 or bypass retry. A focus-sensitive permission-preview limitation remains; see
 [known limitations](docs/acceptance.md#known-limitations).
 
-Errors name **VS Code** or **Emacs** only after that editor identifies itself.
-Reconnect with **Pi Pair: Start** in VS Code or **M-x pi-pair** in Emacs. Before
-identification, the instruction is to restart Pi from your editor's Pair command.
+Errors name **VS Code**, **Emacs** or **Neovim** only after that editor identifies
+itself. Reconnect with **Pi Pair: Start** in VS Code, **M-x pi-pair** in Emacs or
+**:Pair** in Neovim. Before identification, the instruction is to restart Pi from
+your editor's Pair command.
 
 | Surface | Boundary |
 | --- | --- |
 | Plain Pi terminal | Work, Plans, learning, cards and guarded saved-file tools; no unsaved-buffer visibility. |
 | [Emacs / Doom + Ghostel](editors/emacs/README.md) | Four-library add-on; Emacs 29.1+, Ghostel 0.59.0+. Launch with `M-x pi-pair`; source/buffer/diff bridge, no pi.el frontend. |
+| [Neovim](editors/neovim/README.md) | Neovim 0.10+ on macOS/Linux; launch with `:Pair`, using the built-in terminal and source/buffer/diff bridge. |
 | [VS Code preview](editors/vscode/README.md) | Local trusted desktop VS Code 1.140+; separate VSIX, **Pi Pair: Start**. No webview/comments/reply frontend. |
 | [Zed](editors/zed/README.md) | No implemented companion; an ordinary terminal has plain-terminal limitations. |
 
