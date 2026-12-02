@@ -1,23 +1,29 @@
 # Project-aware learning memory
 
 Learning memory stores reviewed, user-wide observations in the **same global SQLite
-database as projects, Plans and Work**. Memory is on by default; a saved Off
-preference stays off. Learning On does not override it, and enabling memory never
-saves observations automatically. See [Work learning](work-learning.md).
+database as projects, Plans and Work**. It is used automatically when Learning is
+On; there is no separate opt-in or Off switch. Legacy Off values no longer disable
+it, and existing observations are retained. Automatic use does not mean automatic
+saving: each proposed note still needs explicit review. See [Work learning](work-learning.md).
 
 Historical observations help calibrate questions and connections. They do not
 certify understanding or restore permissions. Deterministic model/bridge tests
 are not live editor/OS or real-model acceptance; see the [evidence ledger](acceptance.md).
 
-## Storage and controls
+## Explanation and storage
 
-Open **Settings → Learning memory → Manage memory**. The displayed database is
+**Settings → Learning memory** explains how reviewed notes help Pair connect ideas,
+choose examples and revisit things that need practice. It has no browsing, search,
+management or enable/disable controls. Settings and its Help do not inspect notes.
+
+The database is
 `<Pi agent directory>/pi-pair/workspace.sqlite`, normally
 `~/.pi/agent/pi-pair/workspace.sqlite`. `PI_CODING_AGENT_DIR` changes the agent
 base for both workspace and memory storage. There is no separate memory location.
 
-- `learning_memory_settings` stores enabled state and independent consent/content
-  revisions. Workspace edits do not invalidate memory snapshots.
+- `learning_memory_settings` retains its legacy enabled column for storage compatibility,
+  but use is always enabled. Independent preference/content revisions still guard
+  stale snapshots. Workspace edits do not invalidate memory snapshots.
 - `learning_observations` stores structured observation columns, including project
   identity and name. These rows are **not owned by a project or Work**: deleting
   either cannot cascade into deleting observations.
@@ -30,15 +36,11 @@ base for both workspace and memory storage. There is no separate memory location
   are no schema upgrades. Old JSON records and incompatible databases are rejected,
   not migrated, relabeled or silently reset.
 
-Merely inspecting absent storage creates no database or directories. The first
-write initializes it. New learning Work asks **Enable memory** or **Keep memory
-off** when memory is disabled. Both choices permit local learning. Enabling is
-user-wide; Back and Cancel leave the preference unchanged. Stale confirmations
-are refused rather than applied to a changed record.
-
-Controls work with mouse and keyboard. Import/export paths use Pi's native input,
-preserve its existing draft and are literal text, not model turns. Escape cancels;
-Stop/session/owner changes invalidate pending actions.
+Reading absent storage creates no database or directories. The first write
+initializes it. New Work has no memory-consent step and never writes memory
+preferences. Each eligible learning request captures the current memory snapshot.
+Unavailable storage does not stop local learning; memory tools fail closed until
+a fresh request can capture a usable snapshot.
 
 ## Observation contents and project provenance
 
@@ -90,8 +92,8 @@ Rejected/skipped proposals are not renewed without an explicit user request.
 
 After input/editor/queue waits, guards recheck owner, Work epoch/profile/context,
 session, Plan, current path and evidence, plus the captured memory revisions.
-Forget, disable, correction, import or another memory write invalidates a stale
-proposal. Enabling midway cannot authorize an older request. Repeated identical
+Forget, correction, import or another memory write invalidates a stale
+proposal. Changing memory midway cannot authorize an older request. Repeated identical
 evidence deduplicates within its project; conflicting evidence requires explicit
 correction. Saving changes neither local progress nor source/permission state.
 
@@ -119,32 +121,22 @@ after earlier success, especially across projects or after time/context changes.
 Memory cannot answer a question, pass code, advance a step or bypass current-source
 and permission checks.
 
-Consumed memory is rechecked after queue/editor waits. Consent/content changes
+Consumed memory is rechecked after queue/editor waits. Preference/content changes
 invalidate further tools; a reviewed save cannot refresh an earlier recall's
 authority. Start a new request. Forget cannot erase observations already displayed
 or copied into historical Pi transcripts.
 
 ## Data management and retention
 
-- **Disable memory:** stops use/collection, retaining inspection, correction,
-  import/export and Forget.
-- **Inspect observations:** shows original project, local link, concept/context,
-  evidence/assistance, dates and opaque provenance. Correct conceptual text or
-  assistance; original date, project and evidence identity remain. **Change local
-  project link** changes/removes the association for every observation with that
-  original project ID, after confirmation. Forget invalid kinds/outcomes.
-- **Forget topic:** removes that case-insensitive concept across all projects and
-  contexts. **Forget observation** removes one item; **Forget everything** clears
-  all observations and links. Forgetting the last observation with an original
-  project ID removes its local link. An empty revision remains to refuse stale saves.
-- **Export memory:** choose **All memory** or **Current project**, then a new absolute
-  JSON file path. Current project includes native and explicitly linked origins,
-  not observations with unspecified project. The private file is never overwritten;
-  its parent directory must exist. Confirm the scope, count and destination.
-- **Import memory:** enter an absolute JSON file path, review the new/duplicate/conflict
-  counts and each observation, optionally choose project links, then confirm. Merge
-  skips duplicates and rejects conflicts or oversized merged data as a whole.
-  Import does not enable use or prove present understanding.
+There is currently no saved-note manager in Settings. The storage layer retains
+its correction, forgetting, project-link and reviewed import/export APIs; these
+are not user-facing controls. Removing the manager does not delete existing data.
+
+Those APIs preserve original provenance on correction, invalidate stale snapshots
+on writes, and remove an origin's local link when its last observation is forgotten.
+Exports create a new private absolute-path JSON file without overwriting; reviewed
+imports skip duplicates and reject conflicts or oversized merged data as a whole.
+Neither importing nor linking proves present understanding.
 
 ### Portable files and local project links
 
@@ -157,9 +149,9 @@ project names and conceptual summaries may themselves be sensitive.
 
 Project IDs normally derive from the canonical root path. A checkout on another
 machine may therefore have a different ID even with the same name. Import never
-matches names or silently creates projects. **Project links** lets you choose an
+matches names or silently creates projects. The project-link API accepts an
 existing local project (or the current root before its first Work) for each origin,
-or keep its original ID only. IDs are displayed to distinguish equal names.
+or keeps its original ID only. IDs distinguish equal names.
 There is at most one local target per origin; several origins may link to one
 local project. Existing links are retained unless explicitly changed. A link
 applies to all observations with that original ID, including already-saved rows;
@@ -167,7 +159,7 @@ the confirmation shows those effects. Origins without project metadata cannot
 be linked. Links must be reviewed again on each receiving machine because they
 are not exported.
 
-**Review observations** shows every incoming item, with existing counterparts for
+The import preview contains every incoming item, with existing counterparts for
 duplicates/conflicts, dates and opaque identity. Both observation ID and evidence
 identity are checked. A conflicting summary, assistance or provenance is never
 silently replaced: confirmation is unavailable until the conflicting input is
@@ -178,7 +170,7 @@ Copying a file may change its permissions; restore private access before importi
 
 Observations and explicit link choices commit in **one transaction**. Cancel writes
 neither. A changed record or unavailable/changed link target refuses the save;
-reopen and review instead of retrying with refreshed consent. Reimporting duplicates
+obtain a fresh snapshot and review instead of retrying with refreshed authority. Reimporting duplicates
 does not change their dates, assistance or origin. Linking/unlinking changes memory's
 content revision, invalidating stale recalls and import/export confirmations.
 
@@ -195,11 +187,11 @@ Memory mutations hold the user-wide `pi-pair/writer.lock` and its queue only for
 the save. Runtime sessions hold no file lease, so working in any project does
 not reserve learning memory.
 SQLite serializes their short transactions, with a bounded wait for another writer.
-Memory mutations check consent/content before and inside the transaction and
+Memory mutations check preference/content revisions before and inside the transaction and
 immediately before commit. Cancelled or stale writes roll back. Another process
 may inspect, but cannot mutate memory while its global lease is held; a lease or
 SQLite busy error requires review and retry, never a blind retry with refreshed
-consent. User dialogs do not hold the writer queue.
+snapshots. User review dialogs do not hold the writer queue.
 
 New directories/files use `0700`/`0600` on POSIX. Windows inherits the agent
 directory's ACLs. Unsafe/symlinked database files, malformed records and unsupported

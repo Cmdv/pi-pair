@@ -6,7 +6,7 @@ import { presentChat } from "../src/integrations/pi/chat.ts";
 import { BRIEF, ENTRY } from "../src/app/session.ts";
 import { harness, KEY } from "./fixtures/shell.ts";
 
-const plain = (lines: string[]) => lines.map(stripTerminalSequences).join("\n");
+const plain = (lines: readonly string[]) => lines.map(stripTerminalSequences).join("\n");
 const base = { id: "fixture", parentId: null, timestamp: "2026-01-01T00:00:00.000Z" };
 const assistant = (id: string) => ({ role: "assistant", timestamp: 1, content: [{ type: "toolCall", id, name: "bash", arguments: { command: id } }] });
 function tool(id: string, tui: TuiAltScreen) {
@@ -39,6 +39,26 @@ test("Pi chat hides only Pair internals; details restore the same native message
 	assert.deepEqual(entries, before); assert.deepEqual(chat.children, children);
 	restore(); assert.equal(document.render, original); assert.equal(ownTool.render, toolRender);
 	assert.match(plain(document.render(100)), /pair-only-tool/);
+});
+
+test("Pair chat preserves cached read-only Pi render output across details toggles", () => {
+	initTheme("dark");
+	const tui = new TuiAltScreen({ columns: 100, rows: 30, kittyProtocolActive: false } as Terminal);
+	const document = new Container(), chat = new Container(), ownTool = tool("pair-only-tool", tui);
+	const lines = Object.freeze(["Pair tool result"]);
+	ownTool.render = () => lines;
+	chat.addChild(ownTool); document.addChild(chat);
+	const entries = [{ ...base, type: "custom_message", customType: ENTRY, content: "Pair request", display: true },
+		{ ...base, type: "message", message: assistant("pair-only-tool") }] as unknown as SessionEntry[];
+	let shown = true;
+	const original = ownTool.render, restore = presentChat(document, { shown: () => shown, entries: () => entries });
+	const visible = document.render(100);
+	assert.deepEqual(visible, lines); assert.equal(document.render(100), visible, "unchanged native containers keep their cached array");
+	assert.equal(ownTool.render(100), lines, "the adapter preserves the native read-only result");
+	shown = false; assert.deepEqual(document.render(100), []);
+	shown = true; assert.deepEqual(document.render(100), lines);
+	assert.deepEqual(lines, ["Pair tool result"]); assert.equal(Object.isFrozen(lines), true);
+	restore(); assert.equal(ownTool.render, original); assert.deepEqual(document.render(100), lines);
 });
 
 test("a typed Pair prompt exposes its hidden brief on its original native user message only in details", () => {

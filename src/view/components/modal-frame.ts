@@ -47,7 +47,7 @@ export function modalBox(p: Paint, body: Sheet, width: number, opts: { title?: s
 	const right = W(title ?? "") + W(opts.right ?? "") + 6 <= width ? opts.right : undefined;
 	const [top, bottom] = p.box([], width, 2, { title, right, tone });
 	const line = (text: string) => p.fg(tone, "│") + fitTo(text, width - 2) + p.fg(tone, "│");
-	sheet.edge = tone; sheet.rail = body.rail; sheet.railW = body.railW;
+	sheet.edge = tone; sheet.rail = body.rail; sheet.railW = body.railW; sheet.minBodyRows = body.minBodyRows;
 	sheet.sticky = [top, ...body.sticky.map(line)];
 	sheet.stickyRects = body.stickyRects.map((r) => ({ ...r, x: r.x + 1, y: r.y + 1 }));
 	sheet.lines = body.lines.map(line); sheet.take(body, 1, 0, width - 2);
@@ -60,15 +60,22 @@ export function modalBox(p: Paint, body: Sheet, width: number, opts: { title?: s
 	foot.add([bottom]);
 	return sheet;
 }
+// A controller keeps its frame when its content shrinks; a resize starts a fresh measurement.
+const frameSizes = new WeakMap<object, { width: number; available: number; height: number }>();
 export function modalViewport(p: Paint, card: Sheet, width: number, maxHeight: number, state: ViewportState,
-	opts: { choice?: number; target?: string; tab?: number; reveal?: boolean; caret?: boolean; bar?: Scrollbar; redraw?: () => void; activity?: boolean; progress?: boolean } = {}) {
+	opts: { choice?: number; target?: string; tab?: number; reveal?: boolean; caret?: boolean; bar?: Scrollbar; redraw?: () => void; activity?: boolean; progress?: boolean; minBodyRows?: number; owner?: object } = {}) {
 	const available = Math.max(0, Math.floor(maxHeight)), edge = card.edge ?? "pageBorder";
 	// At tiny heights retain the outer edges first, then at least one content row.
 	const bottomCount = Math.min(card.fixed?.lines.length ?? 0, Math.max(0, available - 2));
 	const fixedCut = (card.fixed?.lines.length ?? 0) - bottomCount;
 	const fixed = card.fixed?.lines.slice(fixedCut) ?? [];
 	const head = card.sticky.slice(0, Math.max(0, available - bottomCount - 1));
-	const rows = Math.min(card.lines.length, Math.max(0, available - head.length - fixed.length));
+	// Reserve height without padding the content itself: blank space is never scrollable.
+	let frameHeight = head.length + Math.max(card.lines.length, card.minBodyRows ?? 0, opts.minBodyRows ?? 0) + fixed.length;
+	const owner = opts.owner ?? state, previous = frameSizes.get(owner);
+	if (previous?.width === width && previous.available === available) frameHeight = Math.max(frameHeight, previous.height);
+	frameSizes.set(owner, { width, available, height: Math.min(available, frameHeight) });
+	const rows = Math.min(Math.max(0, frameHeight - head.length - fixed.length), Math.max(0, available - head.length - fixed.length));
 	if (opts.tab !== state.tab) { state.top = 0; state.choice = undefined; }
 	const reveal = opts.reveal || state.choice !== undefined && state.choice !== opts.choice;
 	const focus = card.rects.find((r) => r.id === opts.target);

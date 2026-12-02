@@ -41,7 +41,7 @@ export type ObservationDraft = Static<typeof observationDraftSchema>;
 export type Observation = Static<typeof observationSchema>;
 const observationsSchema = Type.Array(observationSchema, { maxItems: 1000 });
 const backupSchema = Type.Object({ version: Type.Literal(1), observations: observationsSchema }, { additionalProperties: false });
-export type MemorySnapshot = Readonly<{ enabled: boolean; database: string; observations: Observation[]; projectLinks: MemoryProjectLink[]; preferences: string; data: string; revision: number }>;
+export type MemorySnapshot = Readonly<{ enabled: true; database: string; observations: Observation[]; projectLinks: MemoryProjectLink[]; preferences: string; data: string; revision: number }>;
 export type MemoryImportItem = { observation: Observation; status: "new" | "duplicate" | "conflict"; existing: Observation[] };
 export type MemoryImportPreview = { items: MemoryImportItem[]; newCount: number; duplicateCount: number; conflictCount: number; issues: string[] };
 export type MemoryGuard = () => boolean;
@@ -164,7 +164,8 @@ export class LearningMemory {
 		})) as Observation[];
 		const projectLinks = (db?.prepare("SELECT * FROM learning_project_links ORDER BY origin_project_id").all() ?? []).map((row) => ({ originId: row.origin_project_id, project: { id: row.local_project_id, name: row.local_project_name } })) as MemoryProjectLink[];
 		checkObservations(observations); checkLinks(projectLinks, observations);
-		return { enabled: settings ? settings.enabled === 1 : true, database: this.database, observations, projectLinks, preferences: String(settings?.preferences_revision ?? "missing"), data: String(settings?.data_revision ?? "missing"), revision: Number(settings?.revision ?? 0) };
+		// Legacy Off values are ignored; Learning memory no longer has a separate switch.
+		return { enabled: true, database: this.database, observations, projectLinks, preferences: String(settings?.preferences_revision ?? "missing"), data: String(settings?.data_revision ?? "missing"), revision: Number(settings?.revision ?? 0) };
 	}
 	snapshot(): MemorySnapshot {
 		const reader = openGlobalWorkspaceReader(this.agentDirectory);
@@ -177,11 +178,9 @@ export class LearningMemory {
 		if (now.preferences !== expected.preferences || now.data !== expected.data || now.database !== expected.database) throw new Error("Learning memory changed. Reopen and review the action; nothing was saved.");
 		return now;
 	}
-	/** Read-only consent/CAS check; never creates storage or restores execution authority. */
+	/** Read-only snapshot/CAS check; never creates storage or restores execution authority. */
 	readEnabled(expected: MemorySnapshot, guard: MemoryGuard = () => true): MemorySnapshot {
-		const now = this.current(expected, guard);
-		if (!expected.enabled || !now.enabled) throw new Error("Enable learning memory before starting a new lesson request.");
-		return now;
+		return this.current(expected, guard);
 	}
 	available(expected: MemorySnapshot): boolean { try { this.readEnabled(expected); return true; } catch { return false; } }
 	private async change(expected: MemorySnapshot, edit: (now: MemorySnapshot) => MemorySnapshot, guard: MemoryGuard): Promise<MemorySnapshot> {
@@ -234,18 +233,11 @@ export class LearningMemory {
 	private changeObservations(expected: MemorySnapshot, edit: (observations: Observation[]) => Observation[], guard: MemoryGuard): Promise<MemorySnapshot> {
 		return this.change(expected, (now) => ({ ...now, observations: edit(now.observations), data: randomUUID(), revision: now.revision + 1 }), guard);
 	}
-	setEnabled(expected: MemorySnapshot, enabled: boolean, guard: MemoryGuard = () => true): Promise<MemorySnapshot> {
-		return this.change(expected, (now) => {
-			if (typeof enabled !== "boolean") throw new Error("Invalid learning preferences; nothing was changed.");
-			return { ...now, enabled, preferences: randomUUID() };
-		}, guard);
-	}
 	/** Call only after explicit review of this exact proposed observation, including its project name. */
 	approve(expected: MemorySnapshot, draft: ObservationDraft, guard: MemoryGuard = () => true): Promise<MemorySnapshot> {
 		validateObservationDraft(draft);
 		const reviewed = structuredClone(draft);
 		return this.changeObservations(expected, (observations) => {
-			if (!expected.enabled) throw new Error("Enable learning memory before saving observations.");
 			const old = observations.find((o) => key(o) === key(reviewed));
 			if (old) { const { id: _, recordedAt: __, correctedAt: ___, importedAt: ____, ...original } = old; if (!isDeepStrictEqual(original, reviewed)) throw new Error("This evidence already has a different observation; correct it explicitly instead."); }
 			else observations.push({ ...reviewed, id: randomUUID(), recordedAt: new Date().toISOString() });
@@ -309,7 +301,7 @@ export class LearningMemory {
 		if (!isAbsolute(path)) throw new Error("Choose an absolute backup file path.");
 		const target = join(canonical(dirname(path)), basename(path));
 		if ([this.database, this.database + "-journal", this.database + "-wal", this.database + "-shm", join(dirname(this.database), "writer.lock")].some((reserved) => reserved.toLowerCase() === target.toLowerCase())) throw new Error("Choose a separate backup file, not a database or lock file.");
-		// Portable files contain original observations only, never local links or consent/preferences.
+		// Portable files contain original observations only, never local links or preferences.
 		const raw = JSON.stringify({ version: 1, observations: memoryExportObservations(now, project) }, null, 2) + "\n";
 		let fd: number | undefined, created = false, finished = false;
 		try {

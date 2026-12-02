@@ -3,6 +3,7 @@ import type * as VSCode from "vscode";
 import type { BridgeMethod, Owner } from "../../../protocol/bridge.ts";
 import { checkBatch, checkClear, type Range } from "../../../protocol/presentation.ts";
 import { documentRange, projectDocument } from "./documents.ts";
+import { sourcePreviews } from "./source-previews.ts";
 
 type Location = {
 	source: Range; uri: VSCode.Uri; range: VSCode.Range; start: number; end: number;
@@ -10,13 +11,13 @@ type Location = {
 };
 type Presentation = {
 	owner: Owner; lifetime: AbortController; revision: number; shown: Location[]; column?: VSCode.ViewColumn;
-	/** A tab Pair opened only for this highlight, and the document version it was opened at. */
-	temporary?: { uri: VSCode.Uri; version: number };
 };
 
 /** Session-owned source highlights only. Cards, discussion and learning belong to Pi. */
 export function presentationMethods(vscode: typeof VSCode) {
 	const states = new Map<string, Presentation>();
+	const previews = sourcePreviews(vscode, (owner, uri) => [...states.values()].find(value => value.owner.id !== owner
+		&& value.shown.some(entry => entry.uri.toString() === uri.toString()))?.owner.id);
 	const style = vscode.window.createTextEditorDecorationType({
 		isWholeLine: true, backgroundColor: new vscode.ThemeColor("editor.rangeHighlightBackground"),
 		border: "1px solid", borderColor: new vscode.ThemeColor("contrastBorder"),
@@ -55,17 +56,6 @@ export function presentationMethods(vscode: typeof VSCode) {
 		void vscode.commands.executeCommand("setContext", "piPair.hasShow", vscode.workspace.isTrusted && !!active && [...states.values()].some((value) =>
 			value.shown.some((entry) => key(entry.uri) === key(active.document.uri))));
 	}
-	const tabsOf = (uri: VSCode.Uri) => (vscode.window.tabGroups?.all ?? []).flatMap((group) => group.tabs)
-		.filter((tab) => tab.input instanceof vscode.TabInputText && key(tab.input.uri) === key(uri));
-	/** Highlights borrow a preview tab. It closes when the highlight moves on, unless the user kept it, edited it or pinned it (Edit file pins). */
-	async function release(value: Presentation, keep?: VSCode.Uri) {
-		const temporary = value.temporary; if (!temporary || keep && key(keep) === key(temporary.uri)) return;
-		value.temporary = undefined;
-		const doc = vscode.workspace.textDocuments.find((item) => key(item.uri) === key(temporary.uri));
-		if (doc && (doc.isDirty || doc.version !== temporary.version)) return;
-		const tabs = tabsOf(temporary.uri);
-		if (tabs.length && tabs.every((tab) => tab.isPreview && !tab.isDirty)) await vscode.window.tabGroups.close(tabs, true);
-	}
 	async function prepare(owner: Owner, source: Range): Promise<Location> {
 		const doc = await projectDocument(vscode, owner, source.path);
 		const range = documentRange(vscode, doc, source.start_line, source.end_line);
@@ -90,13 +80,11 @@ export function presentationMethods(vscode: typeof VSCode) {
 		};
 		const entries: Location[] = [];
 		for (const source of sources) { entries.push(await prepare(owner, source)); live(); }
-		// Validate the whole batch before revealing anything. Never focus, pin or save source tabs; only a tab opened for a highlight closes again.
+		// Validate the whole batch before revealing anything. Native previews replace each other;
+		// clearing restores the previous editor (or a blank source pane), never an empty-group collapse.
 		const first = entries[0], doc = await validate(owner, first); live();
 		const column = value.column ?? vscode.window.visibleTextEditors.find((editor) => editor.document.uri.scheme === "file")?.viewColumn ?? vscode.ViewColumn.One;
-		const opened = !tabsOf(doc.uri).length;
-		await release(value, doc.uri);
-		const editor = await vscode.window.showTextDocument(doc, { preserveFocus: true, preview: true, viewColumn: column, selection: first.range });
-		if (opened) value.temporary = { uri: doc.uri, version: doc.version };
+		const editor = await previews.show(owner.id, doc, column, first.range, live);
 		live();
 		if (key(editor.document.uri) !== key(first.uri)) throw new Error("The source editor did not open the requested location.");
 		for (const entry of entries) { await validate(owner, entry); live(); }
@@ -113,7 +101,8 @@ export function presentationMethods(vscode: typeof VSCode) {
 		show: method(show),
 		clear: method(async (args, owner) => {
 			checkClear(args);
-			const value = state(owner); ++value.revision; value.shown = []; paint(); await release(value);
+			const value = state(owner); ++value.revision; value.shown = []; paint();
+			await previews.clear(owner.id);
 		}),
 	};
 	const subscriptions = [
@@ -170,18 +159,19 @@ export function presentationMethods(vscode: typeof VSCode) {
 			const chosen = owners.length === 1 ? owners[0] : (await vscode.window.showQuickPick(owners.map((value) => ({
 				label: `Pi Pair ${value.owner.id.slice(0, 8)}`, description: value.owner.root, value,
 			})), { title: "Dismiss temporary highlights for which session?" }))?.value;
-			if (chosen && states.get(chosen.owner.id) === chosen) { ++chosen.revision; chosen.shown = []; paint(); }
+			if (chosen && states.get(chosen.owner.id) === chosen) { ++chosen.revision; chosen.shown = []; paint(); await previews.clear(chosen.owner.id); }
 		},
 		disconnect(owner: Owner) {
 			const value = states.get(owner.id);
 			if (!value || value.owner.root !== owner.root) return;
 			value.lifetime.abort(); states.delete(owner.id); paint();
+			void previews.clear(owner.id).catch(error => console.error("Pi Pair source cleanup:", error));
 		},
 		dispose() {
 			if (disposed) return;
 			disposed = true;
 			for (const value of states.values()) value.lifetime.abort();
-			states.clear(); for (const item of subscriptions) item.dispose(); style.dispose();
+			states.clear(); previews.dispose(); for (const item of subscriptions) item.dispose(); style.dispose();
 			void vscode.commands.executeCommand("setContext", "piPair.hasShow", false);
 		},
 	};

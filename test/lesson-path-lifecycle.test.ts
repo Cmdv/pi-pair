@@ -6,8 +6,9 @@ import { planPath, reasoningFor } from "../src/core/learning/lesson.ts";
 import * as store from "../src/app/workspace.ts";
 import { learning, prepare, sibling, open, call, KEY, until, deferred } from "./fixtures/learning.ts";
 const probe = { label: "Reasoning", question: "What changes after assignment, and why?", options: ["The binding changes, not the old value", "The old value changes too"] };
-const plan = (cwd: string, id: string, task?: string, expectation: "read" | "answer" = "answer") => async () => [call("plan", "pair_lesson", { action: "plan", basis: "Use actual reasoning about bindings", evidence: reasoningFor(store.loadWork(cwd, id), task).map((e) => e.id).slice(-1), steps: [{ title: "Follow the binding", expectation }, { title: "Apply the distinction", expectation: "answer" }] })];
-const teach = [call("teach", "pair_lesson", { action: "teach", cards: [{ title: "Bindings", body: "A binding names a value; assignment changes the binding." }] })];
+const plan = (cwd: string, id: string, task?: string) => async () => [call("plan", "pair_lesson", { action: "plan", basis: "Use actual reasoning about bindings", evidence: reasoningFor(store.loadWork(cwd, id), task).map((e) => e.id).slice(-1), lessons: [{ title: "Follow the binding" }, { title: "Apply the distinction" }] })];
+const teach = [call("teach", "pair_lesson", { action: "teach", content: [{ kind: "read", title: "Bindings", body: "A binding names a value; assignment changes the binding." }] })];
+const question = [call("question", "pair_lesson", { action: "question", question: { text: probe.question, correct: 0, options: probe.options.map((text) => ({ text, feedback: "Assignment changes the binding, not the old value." })) } })];
 for (const driver of ["user", "model"] as const) test(`Guided walkthrough under ${driver} answers without gates; requested practice is optional and teaching cannot edit`, async (t) => {
 	const e = await learning(t, { driver, approach: "explain", linked: driver === "model" }), { h } = e;
 	assert.equal(h.state.contracts.length, 0); assert.equal(e.path(), undefined);
@@ -16,20 +17,24 @@ for (const driver of ["user", "model"] as const) test(`Guided walkthrough under 
 	assert.ok(h.state.tools.at(-1)!.includes("pair_lesson")); assert.ok(!h.state.tools.at(-1)!.includes("write"));
 	await h.say("Discuss, do not implement", [call("read", "read", { path: "a.txt" })], [call("write", "write", { path: "a.txt", content: "unauthorized\n" })], []);
 	assert.ok(h.result("write")?.isError); assert.equal(h.read("a.txt"), "before\n");
-	await h.say("Now I want optional reading practice: a binding is separate from its value", plan(h.cwd, e.id, e.task, "read"), teach, []);
-	assert.equal(h.result("plan")?.isError, false); assert.equal(e.path()!.position, 0);
-	h.key("o"); h.state.script = [teach, []]; h.key("n"); h.key("n"); await until(() => e.path()?.position === 1 && !h.session.isStreaming); await h.turn();
+	await h.say("Now I want optional reading practice: a binding is separate from its value", plan(h.cwd, e.id, e.task), teach, []);
+	assert.equal(h.result("plan")?.isError, false); assert.equal(e.work().lessonPath!.position, 0);
+	const turns = h.state.contracts.length;
+	h.key("o"); h.key("n"); await h.turn(); assert.equal(e.work().lessonPath!.position, 1);
+	assert.equal(h.state.contracts.length, turns, "Next does not automatically teach an untaught Lesson");
 	assert.deepEqual(e.work().cards, {}); assert.ok(!Object.values(e.record().evidence).some((x) => x.kind === "code" || x.kind === "question")); assert.deepEqual(h.errors, []);
 });
 for (const driver of ["user", "model"] as const) test(`checked ${driver} begins explicitly, captures an ungraded probe and saves a code-free path`, async (t) => {
 	const e = await learning(t, { driver, linked: false }), { h } = e;
-	h.state.script = [[call("probe", "pair_ask", { purpose: "probe", questions: [probe] })], plan(h.cwd, e.id, e.task), teach, []]; h.click("Start learning", true);
+	h.state.script = [[call("probe", "pair_ask", { purpose: "probe", questions: [probe] })], plan(h.cwd, e.id, e.task), teach, question, []]; h.click("Start learning", true);
 	await until(() => h.text().includes("? questions")); assert.equal(e.path(), undefined); assert.deepEqual(reasoningFor(e.work()), []);
 	h.key("?"); assert.doesNotMatch(h.text(), /recommended|KEY_|Correct\./); h.click(probe.options[0], true); h.click("Submit answers", true);
-	await until(() => !!e.step()?.cards && !h.session.isStreaming); await h.turn();
-	assert.equal(h.result("plan")?.isError, false); assert.equal(e.path()!.revision, 2); assert.equal(e.path()!.position, 0);
+	await until(() => !!h.result("question") && !h.session.isStreaming); await h.turn();
+	const path = () => e.work().lessonPath!;
+	assert.equal(h.result("plan")?.isError, false); assert.equal(h.result("question")?.isError, false); assert.equal(path().position, 0);
+	assert.deepEqual(path().lessons[0].steps.map((step) => step.kind), ["read", "question"]);
 	assert.ok(Object.values(e.record().evidence).some((x) => x.kind === "reasoning" && e.record().history.find((v) => v.id === x.historyId)?.kind === "answer"));
-	h.key("n"); await h.turn(); assert.equal(e.path()!.position, 0); assert.deepEqual(e.work().cards, {});
+	h.key("o"); h.key("n"); await h.turn(); assert.equal(path().position, 0, "the unanswered Question still gates Next"); assert.deepEqual(e.work().cards, {});
 	for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) === width)); assert.deepEqual(h.errors, []);
 });
 test("skipped probes provide no evidence and are not silently reopened; recommendations are refused", async (t) => {
@@ -42,7 +47,8 @@ test("skipped probes provide no evidence and are not silently reopened; recommen
 test("two linked Works with different drivers own separate dialogue, paths and evidence on the same task", async (t) => {
 	const e = await learning(t), { h } = e, b = await sibling(e); await prepare(e); const first = structuredClone(e.record()), planBefore = structuredClone(h.plan());
 	await open(h, b.id); await h.say("B_ONLY_REASONING: assignment reads y and rebinds x", plan(h.cwd, b.id, e.task), teach, []);
-	const second = store.workRecord(h.cwd, b.id); assert.ok(second.contexts[second.selectedContextId].path); assert.notEqual(second.contexts[second.selectedContextId].path!.id, first.contexts[first.selectedContextId].path!.id);
+	const second = store.workRecord(h.cwd, b.id); assert.ok(second.contexts[second.selectedContextId].lessonPath); assert.notEqual(second.contexts[second.selectedContextId].lessonPath!.id, first.contexts[first.selectedContextId].path!.id);
+	assert.equal(second.contexts[second.selectedContextId].path, undefined, "new teaching does not flatten into the sibling's legacy path");
 	assert.doesNotMatch(h.state.contracts.at(-1)!, /Apply the actual binding distinction|KEY_RIGHT/); assert.deepEqual(e.record(), first); assert.deepEqual(h.plan(), planBefore);
 	assert.ok(Object.values(second.evidence).every((x) => x.workId === b.id && x.contextId === second.selectedContextId)); assert.deepEqual(h.errors, []);
 });

@@ -72,7 +72,7 @@ export type ListRow = { id: string; name: string; glyph: string; status: string;
 export function workspaceList(c: Ctx, nav: Nav, rows: ListRow[], folded: boolean, title = "Tasks"): Sheet {
 	const sheet = new Sheet(), { p, w, s } = c, focused = !!s.listFocus && !s.modal, fill = paletteFor(c.t).focus;
 	sheet.sticky = [folded ? ` ${p.bold(p.fg("key", "["))}` : ` ${laneHeading(c, title, w, focused, "[")}`, ""];
-	sheet.stickyRects = [{ id: "fold:cards", x: 0, y: 0, w: w + 1, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("cards") }];
+	sheet.stickyRects = [{ id: "fold:cards", x: folded ? 1 : w, y: 0, w: 1, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("cards") }];
 	for (const row of rows) {
 		const mark = isOn(c, row.id) ? p.fg("controlFocus", "▌") : " ", done = row.status === "Done" || row.status === "Accepted";
 		const tone = done ? "taskGreen" : row.tone, label = row.id === "work-setup" ? "" : row.name.split(" ", 1)[0], glyph = p.bold(p.fg(tone ?? "muted", row.glyph));

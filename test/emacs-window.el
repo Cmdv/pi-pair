@@ -31,7 +31,22 @@
                   (should-not (eq window source))
                   ;; Reopening does not accumulate windows.
                   (pi-pair-terminal--display terminal)
-                  (should (= (length (window-list)) 2))))
+                  (should (= (length (window-list)) 2)))
+                (with-current-buffer terminal
+                  (setq-local pi-pair-terminal--bridge t
+                              pi-pair-terminal--source (window-buffer source)))
+                ;; A focus-only shortcut must keep a manually resized split, on every side.
+                (let ((window (selected-window)))
+                  (window-resize window (if (integerp size) 2 -2) (memq side '(left right)))
+                  (let ((edges (mapcar #'window-edges (list source window))))
+                    (dotimes (_ 3)
+                      (pi-pair-toggle)
+                      (should (eq (selected-window) source))
+                      (should (equal (mapcar #'window-edges (list source window)) edges))
+                      (pi-pair-toggle)
+                      (should (eq (selected-window) window))
+                      (should (= (length (window-list)) 2))
+                      (should (equal (mapcar #'window-edges (list source window)) edges))))))
             (kill-buffer terminal)))))))
 
 (ert-deftest pi-pair-window-switch-moves-existing-terminal-and-keeps-source ()

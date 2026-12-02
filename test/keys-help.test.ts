@@ -26,7 +26,7 @@ function context(t: TestContext, h: Harness, id = h.workId) {
 	const nav = new Proxy({ newInput: () => textEditor(h.screen, h.theme), modal: (modal: Modal) => { s.modal = modal; }, close: () => { s.modal = undefined; } }, { get(target, key) { return target[key as keyof typeof target] ?? (() => actions.push(String(key))); } }) as unknown as Nav;
 	return { c, s, nav, actions, draw: (width = 120) => { c.w = width; return frame(c, nav, 40); } };
 }
-const explicit: Record<string, string> = { "New plan": "P", "New work": "W", "See cards": "o", "Set up learning": "u", "Start task": "S", "Start learning": "l", "Write lesson": "t", "Check my changes": "k" };
+const explicit: Record<string, string> = { "New plan": "P", "New work": "W", "See cards": "o", "Set up learning": "u", "Begin task": "b", "Start learning": "l", "Write lesson": "t", "Check my changes": "k" };
 function verify(rects: Rect[], name: string) {
 	const used = new Map<string, string>();
 	for (const rect of rects.filter((rect) => rect.label && rect.act)) {
@@ -34,16 +34,17 @@ function verify(rects: Rect[], name: string) {
 		assert.ok(key, `${name}: ${label} has no key`);
 		assert.equal(used.has(key), false, `${name}: ${key} is shared by ${used.get(key)} and ${label}`); used.set(key, label);
 		assert.notEqual(key, "r", `${name}: Reply owns r`);
-		if (key === "!") { assert.equal(rect.id, "activity:error"); assert.equal(label, "Error details"); continue; }
+		if (rect.id === "activity:error") { assert.equal(label, "View"); assert.ok(["v", "e", "!"].includes(key)); continue; }
 		if (["<", ">", "enter", "?"].includes(key)) continue;
 		assert.ok(key === label[0].toLowerCase() || key === explicit[label], `${name}: unexpected ${key} for ${label}`);
-		if (RESERVED.includes(key)) assert.ok((key === "b" && label.startsWith("Back")) || (name.startsWith("Settings section") && label === "Show files" && key === "s"), `${name}: ${label} shadows a global`);
+		if (RESERVED.includes(key)) assert.ok(name.startsWith("Settings section") && label === "Show files" && key === "s", `${name}: ${label} shadows a global`);
 	}
 	return used;
 }
 
 test("plain mnemonics paint red in place and creation actions show Shift explicitly", async (t) => {
-	assert.deepEqual(RESERVED, ["h", "p", "w", "s", "b", "?", "i", "r"]);
+	assert.deepEqual(RESERVED, ["h", "p", "w", "s", "?", "i", "r"]);
+	assert.equal(hotkeys(["Begin task"]).get("Begin task"), 0, "b is available for Begin task, not global Back");
 	assert.equal(hotkeys(["Keep"]).get("Keep"), 0, "k is no longer a global help shortcut");
 	assert.deepEqual([...hotkeys(["Start work", "Second action", "Learning", "Filter", "Change order", "Open step", "Review changes", "New task"])], [["Learning", 0], ["Filter", 0], ["Change order", 0], ["Open step", 0], ["New task", 0]]);
 	const h = await harness(t), { c } = context(t, h), sheet = new Sheet();
@@ -84,15 +85,15 @@ for (const expectation of ["answer", "code"] as const) test(`every page's actual
 	}
 });
 
-test("the top Start button shows Shift+S but only the page bar owns the shortcut", async (t) => {
+test("the top Begin button shows its b mnemonic but only the page bar owns the shortcut", async (t) => {
 	const h = await harness(t), { c, s, nav } = context(t, h); s.workTask = true;
-	const sheet = taskView(c, nav, "work", { title: "", lines: [], labels: ["Start task"], keys: { "Start task": "S" }, act() {} }, { labels: ["See cards"], keys: { "See cards": "o" }, act() {} });
-	const start = sheet.sticky.find((line) => stripTerminalSequences(line).includes("Start task"))!;
+	const sheet = taskView(c, nav, "work", { title: "", lines: [], labels: ["Start task"], keys: { "Start task": "b" }, act() {} }, { labels: ["See cards"], keys: { "See cards": "o" }, act() {} });
+	const start = sheet.sticky.find((line) => stripTerminalSequences(line).includes("Begin task"))!;
 	const red = foregroundAnsi(paletteFor(h.theme).key, h.theme.getColorMode());
-	assert.ok(start.replace(/\x1b\[(?:1|22)m/g, "").includes(`${red}⇧S`));
+	assert.ok(start.replace(/\x1b\[(?:1|22)m/g, "").includes(`${red}B`));
 	assert.equal(sheet.fixed!.rects.find((rect) => rect.label === "See cards")?.key, "o");
-	assert.equal(sheet.fixed!.rects.find((rect) => rect.label === "Start task")?.key, "S");
-	assert.equal(sheet.stickyRects.find((rect) => rect.id === "task-start:Start task")?.key, undefined, "the duplicate button is mouse-only");
+	assert.equal(sheet.fixed!.rects.find((rect) => rect.label === "Begin task")?.key, "b");
+	assert.equal(sheet.stickyRects.find((rect) => rect.id === "task-start:Begin task")?.key, undefined, "the duplicate button is mouse-only");
 });
 
 test("Work cards, completion, Finish and failure controls stay collision-free", async (t) => {
@@ -109,7 +110,7 @@ test("Work cards, completion, Finish and failure controls stay collision-free", 
 	c.shell.conversation.toolEnd({ type: "tool_execution_end", toolCallId: "failure", toolName: "read", result: { content: [{ type: "text", text: "File unavailable. Choose another file." }], details: {} }, isError: true });
 	const normal = verify((draw(), s.navRects), "user Work with code and a failure");
 	assert.equal(normal.get("v"), "Verify code", JSON.stringify([...normal])); assert.equal(normal.get("c"), "Complete task"); assert.equal(normal.get("o"), "See cards");
-	assert.equal(normal.has("a"), false); assert.equal(normal.has("d"), false); assert.equal(normal.get("!"), "Error details", "a settled failure remains available until dismissed");
+	assert.equal(normal.has("a"), false); assert.equal(normal.has("d"), false); assert.equal(normal.get("e"), "View", "the failure reader avoids Verify code's v");
 	const card = Object.values(h.work().cards)[0]; s.workCards = { group: `card:${card.id}`, card: card.id };
 	h.write("a.txt", "a saved change\n");
 	await until(() => { draw(); return s.navRects.some((rect) => rect.label === "Check my changes" && !!rect.act); }, "saved change is observed");
@@ -133,7 +134,7 @@ test("failed learning setup keeps Continue setup and its failure details on dist
 	c.shell.conversation.toolEnd({ type: "tool_execution_end", toolCallId: "setup-failure", toolName: "read", result: { content: [{ type: "text", text: "File unavailable. Choose another file." }], details: {} }, isError: true });
 	for (const width of [120, 80]) {
 		draw(width); const keys = verify(s.navRects, `failed setup ${width}`);
-		assert.equal(keys.get("c"), "Continue setup"); assert.equal(keys.get("!"), "Error details"); assert.equal(keys.get("t"), undefined);
+		assert.equal(keys.get("c"), "Continue setup"); assert.equal(keys.get("v"), "View"); assert.equal(keys.get("t"), undefined);
 	}
 });
 
@@ -158,7 +159,7 @@ test("Settings replaces Keys on the header; browsing and returning preserve the 
 	h.mouse({ type: "click", button: "left", x: header.indexOf("Settings"), y: 1 });
 	assert.match(h.text(), /Settings · .*\n[\s\S]*Sections/); h.click("Permissions"); assert.match(h.text(), /Permission prompts/);
 	h.key(KEY.right); h.key(KEY.enter); assert.match(h.text(), /○ Everywhere/); h.key(KEY.esc);
-	h.key(KEY.left); h.key(KEY.down); assert.match(h.text(), /Saved observations/); h.key(KEY.esc);
+	h.key(KEY.left); h.key(KEY.down); assert.match(h.text(), /Learning memory helps Pair/); h.key(KEY.esc);
 	assert.match(h.text(), /Esc Back/); assert.equal(h.state.editorText, "keep my draft"); assert.deepEqual(h.snapshot(), before);
 	h.key(KEY.esc); h.key("h"); h.key("P"); for (const letter of "spwPW") h.key(letter);
 	assert.match(h.text(), /New plan[\s\S]*spwPW/, "shortcut letters are text in the name field");

@@ -85,7 +85,6 @@ export function intervalPanel(c: Ctx, nav: Nav, width: number): Sheet {
 	}
 	const cards = page?.cards;
 	cardList.sticky = [subhead(c, `Cards${p.bold(p.fg("text", cards ? ` (${cards.length})` : page ? "" : " (0)"))}`, width)];
-	if (page && cards?.length) cardList.stickyRects.push({ id: "cards:open", x: 0, y: 0, w: width, h: 1, region: "page", mouseOnly: true, act: () => nav.cards(page.id) });
 	if (page && !cards) note(cardList, "This interval was saved before intervals listed their cards.");
 	else if (!cards?.length) note(cardList, "No cards here.");
 	for (const card of cards ?? []) {

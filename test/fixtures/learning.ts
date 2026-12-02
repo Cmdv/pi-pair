@@ -30,10 +30,9 @@ export function privateMemory(t: TestContext) {
 	t.after(() => { keys.forEach((key, i) => { if (old[i] === undefined) delete process.env[key]; else process.env[key] = old[i]; }); rmSync(home, { recursive: true, force: true }); });
 	return { home, get memory() { return new LearningMemory(); } };
 }
-export async function learning(t: TestContext, options: { driver?: Profile["driver"]; approach?: Profile["learning"]["approach"]; linked?: boolean; outline?: boolean; editor?: boolean; bufferState?: boolean; memory?: boolean } = {}) {
+export async function learning(t: TestContext, options: { driver?: Profile["driver"]; approach?: Profile["learning"]["approach"]; linked?: boolean; outline?: boolean; editor?: boolean; bufferState?: boolean } = {}) {
 	const env = privateMemory(t);
 	const h = await harness(t, { seed: options.outline ? false : options.linked !== false, editor: options.editor, bufferState: options.bufferState });
-	if (options.memory !== undefined) await env.memory.setEnabled(env.memory.snapshot(), options.memory);
 	const profile: Profile = { ...defaultProfile(), driver: options.driver ?? "user", learning: { enabled: true, approach: options.approach ?? "checked" } };
 	let id = h.workId;
 	if (!id) { id = (await store.createWork(h.cwd, "Bindings", { intent: "Distinguish assignment and mutation", profile })).id; await open(h, id); }

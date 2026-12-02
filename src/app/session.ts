@@ -658,7 +658,13 @@ export class Shell {
 			const work = this.work(cwd, run.scope.workId), journey = journeyFor(work, run.scope.task), step = currentStep(journey), path = work.lessonPath;
 			run.lesson = path ? { native: true, pathId: path.id, revision: path.revision, lesson: run.scope.lesson ?? path.lessons[path.position]?.id } : { revision: journey?.revision ?? 0, step: step?.id };
 			if (purpose === "guide" && run.scope.card && step?.code?.card === run.scope.card) run.capture = await this.learningSources.capture(cwd, work, run.scope.task, step);
-			try { const store = new LearningMemory(), memory = store.snapshot(); if (memory.enabled) { run.memoryProject = store.project(cwd); run.memory = memory; run.memoryTopic = [work.lesson?.goal, text, step?.title, ...(step?.cards ?? []).map((card) => `${card.title}\n${card.body}`), ...reasoningFor(work, run.scope.task).slice(-10).map((entry) => entry.text)].filter(Boolean).join("\n"); } } catch { /* Memory remains optional. */ }
+			try {
+				const store = new LearningMemory();
+				run.memory = store.snapshot(); run.memoryProject = store.project(cwd);
+				run.memoryTopic = [work.lesson?.goal, text, step?.title, ...(step?.cards ?? []).map((card) => `${card.title}\n${card.body}`), ...reasoningFor(work, run.scope.task).slice(-10).map((entry) => entry.text)].filter(Boolean).join("\n");
+			} catch { /* An unavailable store must not stop local learning or authorize memory tools. */
+				run.memory = undefined; run.memoryProject = undefined; run.memoryTopic = undefined;
+			}
 		}
 		return run;
 	}

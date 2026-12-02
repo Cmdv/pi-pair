@@ -20,7 +20,7 @@ function sizeSiblings(layout: EditorLayout, first: number, second: number, orien
 	return layout;
 }
 
-/** The fresh Pi terminal column takes 30% of its split with the source column. */
+/** Give the fresh Pi terminal 35% of its split so Home has room for type and progress columns. */
 export function sizeTerminalSplit(layout: EditorLayout, source: number, terminal: number): EditorLayout {
-	return sizeSiblings(layout, source, terminal, 0, 0.3, "Pi Pair cannot size the terminal column without changing unrelated groups.");
+	return sizeSiblings(layout, source, terminal, 0, 0.35, "Pi Pair cannot size the terminal column without changing unrelated groups.");
 }

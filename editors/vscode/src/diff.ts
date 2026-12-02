@@ -103,8 +103,10 @@ export function diffMethods(vscode: typeof VSCode) {
 				// Open in reverse so the first record is visible; every record remains available as a native tab.
 				for (const view of [...entry.views].reverse()) {
 					live();
+					// A native preview can replace the only source tab, so closing the review would collapse its group.
+					// Keep each comparison separate; diff_close still removes only these owned snapshot tabs.
 					await vscode.commands.executeCommand("vscode.diff", view.left, view.right, view.title, {
-						preserveFocus: diff.focus !== true, preview: diff.phase === "review" && available.length === 1, viewColumn: source?.viewColumn ?? vscode.ViewColumn.One,
+						preserveFocus: diff.focus !== true, preview: false, viewColumn: source?.viewColumn ?? vscode.ViewColumn.One,
 					});
 					live();
 				}

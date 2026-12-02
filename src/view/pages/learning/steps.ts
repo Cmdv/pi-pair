@@ -2,12 +2,16 @@
 import type { LessonStep } from "../../../core/learning/lesson-model.ts";
 import { passedSourceCheck } from "../../../core/learning/code.ts";
 import { lessonReadKey } from "../../../core/storage/model.ts";
-import { lessonOf, readerIdentity, type Range, type StepCard } from "./cards.ts";
-import { nativeLessonOf, lessonOverview } from "./overview.ts";
+import { savedLesson, readerIdentity, type Range, type StepCard } from "./cards.ts";
+import { savedNativeLesson, lessonOverview } from "./overview.ts";
 import type { Ctx } from "../../shell/state.ts";
 export type ReadingStep = { id: string; title: string; kind: "read" | "code" | "try" | "question"; at?: Range; done: boolean; fresh: boolean; legacy?: StepCard; saved?: LessonStep };
 export function readingOf(c: Pick<Ctx, "s" | "shell" | "ctx">) {
-	const legacy = lessonOf(c), native = nativeLessonOf(c), { work, task, goal } = legacy, read = c.shell.readCards(c.ctx.cwd);
+	return savedReading(c.shell.work(c.ctx.cwd), c.shell.selectedTask(c.ctx.cwd)?.id, c.s, c.shell.readCards(c.ctx.cwd));
+}
+/** Shared with Help so opening it cannot select a Step, mark it read or invoke a check. */
+export function savedReading(work: import("../../../core/work/presentation.ts").WorkView, task: string | undefined, s: Ctx["s"], read: ReadonlySet<string>) {
+	const legacy = savedLesson(work, task, s), native = savedNativeLesson(work, task, s), { goal } = legacy;
 	const pathId = native.path?.id ?? work.origin!.record.contexts[work.origin!.contextId].path?.id;
 	const lesson = native.lesson ?? legacy.step, index = native.path ? native.index : legacy.stepIndex;
 	const position = native.path?.position ?? legacy.journey?.position ?? 0;
@@ -19,8 +23,8 @@ export function readingOf(c: Pick<Ctx, "s" | "shell" | "ctx">) {
 			fresh: !read.has(lessonReadKey({ workId: native.path!.workId, contextId: native.path!.contextId, pathId: native.path!.id, lesson: native.lesson!.id, step: saved.id })),
 			done: saved.kind === "question" ? !!saved.question.attempt : saved.kind === "try" ? !!card && passedSourceCheck(saved.check, card) : false };
 	}) : legacy.step ? legacy.cards.map((card) => ({ id: card.id, title: card.title, kind: card.kind === "write" ? "try" : card.kind === "question" ? "question" : card.at ? "code" : "read", at: card.at, done: card.state === "done" || card.state === "missed", fresh: !card.id.startsWith("prose:") && !read.has(card.id), legacy: card })) : [];
-	const place = c.s.lesson?.task === task ? c.s.lesson : undefined;
-	const selected = steps.find((step) => step.id === (place?.readStep ?? place?.card ?? c.s.readerSteps?.[key])) ?? steps[0];
+	const place = s.lesson?.task === task ? s.lesson : undefined;
+	const selected = steps.find((step) => step.id === (place?.readStep ?? place?.card ?? s.readerSteps?.[key])) ?? steps[0];
 	return { work, task, goal, native: !!native.path, path: native.path, legacy, lesson, index, position, steps, selected, key,
 		summary: lessonOverview(work, task, read).rows[index] };
 }

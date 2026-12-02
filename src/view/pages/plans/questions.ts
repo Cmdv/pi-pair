@@ -63,8 +63,9 @@ function leave(c: Ctx, down: boolean): void {
 /** Consume only the pane's local keys; the surrounding panels retain their arrows and fold state. */
 export function planQuestionKey(c: Ctx, nav: Nav, data: string): boolean {
 	const model = controller(c, nav); if (!model) return false;
-	const { ask, state, local, navigation, sync } = model, id = c.s.sel[c.s.place] ?? "";
-	if (!ask.input && !id.startsWith(PREFIX)) return false;
+	const { ask, state, local, navigation, sync, focused } = model;
+	// Retain an unfinished Other draft, but only its focused pane may receive input.
+	if (!focused) return false;
 	if (!ask.input) {
 		if (matchesKey(data, Key.tab) || matchesKey(data, "shift+tab") || matchesKey(data, Key.escape)) return false;
 		if (matchesKey(data, Key.left) && local.modalSel < ask.questions.length) return false;

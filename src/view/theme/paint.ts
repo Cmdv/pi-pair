@@ -37,8 +37,6 @@ export const height = (lines: string[], rows: number) => [...lines.slice(0, rows
 export const wrap = (text: string, width: number) => text ? wrapTextWithAnsi(text, Math.max(1, width)) : [""];
 export const LOGO = ["█▀█ ▄▀█ █ █▀█", "█▀  █▀█ █ █▀▄"];
 const WHITE = rgbColor(255, 255, 255);
-// White error text needs a strong red on both light and dark terminals.
-const ERROR_RED = rgbColor(176, 36, 48);
 
 /** Fill padding and background resets, without replacing a child's selection/diff background. */
 function fillBackground(text: string, width: number, at: (column: number) => string): string {
@@ -109,7 +107,12 @@ export function painter(theme: Theme, active: boolean, page?: PageColour) {
 		active, fg, bold: (text: string) => theme.bold(text), italic: (text: string) => theme.italic(text), underline: (text: string) => theme.underline(text),
 		/** Text in another page's colour, as when Home names a Plan or a Learning Work. */
 		page: (colour: PageColour, text: string) => active ? theme.style(text, { fg: palette.pages[colour] }) : theme.fg("dim", text),
-		errorLabel: (text: string) => active ? theme.style(text, { fg: WHITE, bg: ERROR_RED }) : theme.fg("dim", text),
+		/** Failure summaries share the same red background as destructive actions. */
+		errorLabel: (text: string) => active ? theme.style(text, { fg: WHITE, bg: palette.danger }) : theme.fg("dim", text),
+		/** Red attention marks share the View tab's neutral background. */
+		errorMark: (text: string) => active ? surface(theme.bold(fg("danger", text)), W(text), palette.button) : theme.fg("dim", text),
+		/** A neutral View tab keeps its red mnemonic distinct from the surrounding warning. */
+		errorView: (text: string, at: number) => active ? surface(fg("buttonText", text.slice(0, at)) + theme.bold(fg("key", text[at] ?? "")) + fg("buttonText", text.slice(at + 1)), W(text), palette.button) : theme.fg("dim", text),
 		notice: (text: string, part?: "tab" | "destination") => foregroundAnsi(part === "destination" ? palette.noticeDestination : WHITE, mode) + backgroundAnsi(palette.notice, mode)
 			+ theme.bold(part === "tab" ? `\x1b[4m${text.charAt(0)}\x1b[24m${text.slice(1)}` : text) + "\x1b[39;49m",
 		bg: (tone: "selectedBg" | "customMessageBg" | "toolPendingBg" | "toolSuccessBg" | "toolErrorBg" | "userMessageBg", text: string) => active ? theme.bg(tone, text) : text,

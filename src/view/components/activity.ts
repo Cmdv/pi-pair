@@ -1,22 +1,43 @@
 /** A reusable, non-interactive activity region. Hosts choose its lane; it never owns focus or history. */
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { mixColors, stripTerminalSequences, truncateToWidth } from "@earendil-works/pi-tui";
-import { fitTo, rule, safeText, wrap, type Paint } from "../theme/paint.ts";
+import { fitTo, rule, safeText, W, wrap, type Paint } from "../theme/paint.ts";
 import { paletteFor } from "../theme/palette.ts";
-import type { Sheet } from "./sheet.ts";
+import { RESERVED, type Sheet } from "./sheet.ts";
 
 export type ActivityMessage = { id: string; text: string; state?: "running" | "success" | "error" | "cancelled" };
 export type ActivityStatus = { title: string; text: string; nextSteps?: readonly string[]; expanded?: boolean; focused?: boolean; details?: readonly { text: string; focused?: boolean; disabled?: boolean }[] };
-type Options = { theme: Theme; p: Paint; width: number; maxRows: number; active: boolean; items: readonly ActivityMessage[]; status?: ActivityStatus; warning?: string; now?: number };
+type Options = { theme: Theme; p: Paint; width: number; maxRows: number; active: boolean; items: readonly ActivityMessage[]; status?: ActivityStatus; warning?: string; warningKey?: string; now?: number };
 // Live Activity has six content rows. Its heading and bottom rule are additional rows.
 const ACTIVITY_BODY_ROWS = 6;
 export const LIVE_ACTIVITY_ROWS = ACTIVITY_BODY_ROWS + 2;
-/** The icon is the shortcut, not part of the coloured message. Never truncate it away. */
-export const errorAction = { id: "activity:error", key: "!", label: "Error details" } as const;
-export function warningLine(p: Paint, width: number, summary: string): string {
-	const mark = p.bold(p.fg("key", errorAction.key));
+/** Prefer View's first letter without stealing a page action or the Interval's local View key. */
+export function errorAction(sheet?: Sheet) {
+	const used = new Set<string>(RESERVED);
+	const scan = (part?: Sheet): void => {
+		if (!part) return;
+		for (const rect of [...part.rects, ...part.stickyRects, ...(part.headRects ?? [])]) {
+			if (rect.key) used.add(rect.key);
+			if (rect.id.startsWith("change:file:")) used.add("v");
+		}
+		for (const child of [part.fixed, part.aboveFooter, part.side, part.rail, part.stepReader?.list, part.stepReader?.text]) scan(child);
+	};
+	scan(sheet);
+	return { id: "activity:error", key: ["v", "e"].find((key) => !used.has(key)) ?? "!", label: "View" } as const;
+}
+/** Keep the reader's mnemonic visible even when there is no room for the summary or attention mark. */
+export function warningLine(p: Paint, width: number, summary: string, key = "v"): string {
+	width = Math.max(0, width);
+	if (!width) return "";
 	const text = safeText(stripTerminalSequences(summary)).replace(/\s+/g, " ").trim();
-	return width > 2 && text ? `${mark} ${p.errorLabel(stripTerminalSequences(fitTo(text, width - 2)))}` : mark;
+	const label = width < (key === "!" ? 6 : 4) ? key : key === "!" ? "! View" : "View";
+	const tab = width >= label.length + 5 ? ` ${label} ` : label;
+	const mark = width >= W(tab) + 3 ? p.errorMark("!! ") : "";
+	const room = Math.max(0, width - W(mark) - W(tab));
+	// Reserve View on the right; only the message between it and the attention mark gets a red background.
+	// Truncation inserts ANSI resets around its ellipsis; style the resulting plain text as one span.
+	return mark + p.errorLabel(stripTerminalSequences(fitTo(room ? ` ${text}` : "", room)))
+		+ p.errorView(tab, tab.toLowerCase().indexOf(key));
 }
 /** In a live Build or Plan strip, the error gets a row before the feed or either border. The whole strip stays clickable. */
 export function mountLiveActivityStrip(sheet: Sheet, p: Paint, details: { label: string; act(): void }, warning: string | undefined, feed: (width: number, room: number) => string[]): void {
@@ -24,7 +45,7 @@ export function mountLiveActivityStrip(sheet: Sheet, p: Paint, details: { label:
 	sheet.activity = (width, maxRows) => {
 		const rows = Math.max(0, Math.min(LIVE_ACTIVITY_ROWS, maxRows));
 		if (!rows) { sheet.activityRects = []; return []; }
-		const action = warning ? errorAction : { id: "activity:details", key: details.label[0].toLowerCase(), label: details.label };
+		const action = warning ? errorAction(sheet) : { id: "activity:details", key: details.label[0].toLowerCase(), label: details.label };
 		sheet.activityRects = [{ ...action, x: 0, y: 0, w: width, h: rows, region: "page", mouseOnly: true, act: details.act }];
 		const lines: string[] = [], reserved = warning ? 1 : 0;
 		if (rows > reserved) lines.push(p.fg("borderMuted", width > 12 ? `╌╌ Activity ${rule(width - 12)}` : rule(width)));
@@ -33,7 +54,7 @@ export function mountLiveActivityStrip(sheet: Sheet, p: Paint, details: { label:
 			const content = feed(width, room).slice(0, room);
 			lines.push(...content, ...Array(room - content.length).fill(""));
 		}
-		if (warning) lines.push(warningLine(p, width, warning));
+		if (warning) lines.push(warningLine(p, width, warning, action.key));
 		if (bottom) lines.push(p.fg("borderMuted", rule(width)));
 		return lines.map((line) => fitTo(line, width));
 	};
@@ -58,7 +79,7 @@ export class ActivityRegion {
 		return !!this.queue.length || this.transition.from !== this.transition.to && now - this.transition.started < 120
 			|| this.tail.from !== this.tail.to && now - this.tail.started < 300;
 	}
-	render({ theme, p, width, maxRows, active, items, status, warning, now = Date.now() }: Options): string[] {
+	render({ theme, p, width, maxRows, active, items, status, warning, warningKey, now = Date.now() }: Options): string[] {
 		width = Math.max(1, width); maxRows = Math.max(0, active ? Math.min(maxRows, LIVE_ACTIVITY_ROWS) : maxRows);
 		this.layout = { status: -1, details: -1, detailRows: 0 }; this.warningRow = -1;
 		const clean = (text: string) => safeText(stripTerminalSequences(text)).replace(/\s+/g, " ").trim();
@@ -66,7 +87,7 @@ export class ActivityRegion {
 		const label = status?.expanded === undefined ? statusText : `${status.expanded ? "▾" : "▸"} ${statusText}`;
 		const suggestions = (status?.nextSteps ?? []).slice(0, 3).map((line) => `• ${clean(line).slice(0, 300)}`);
 		const palette = paletteFor(theme);
-		const warningText = warning ? warningLine(p, width, warning) : "";
+		const warningText = warning ? warningLine(p, width, warning, warningKey) : "";
 		const warningRows = warningText && maxRows >= 3 ? [warningText] : [];
 		const capacity = Math.max(0, maxRows - 2 - warningRows.length), reserve = Math.min(status?.details?.length ?? 0, 4, Math.max(0, capacity - 1));
 		let remaining = suggestions.length ? capacity - reserve : Math.min(3, capacity);

@@ -3,31 +3,31 @@ import { randomUUID } from "node:crypto";
 import { userMessage } from "../../../core/messages.ts";
 import { Key, matchesKey, type Editor } from "@earendil-works/pi-tui";
 import type { Profile } from "../../../core/work/profile.ts";
-import type { MemorySnapshot } from "../../../core/memory/memory.ts";
 import type { Goal } from "../../../core/storage/model.ts";
 import { MAX_SETUP_GOALS } from "../../../core/work/setup.ts";
 import { MAX_WORK_TITLE, type Entry } from "../../../app/workspace/queries.ts";
 import { dialogHint, dialogRow } from "../../components/dialog.ts";
 import { Sheet, choiceCards } from "../../components/sheet.ts";
-import { dropdownSetting, profileExplanation, profileSections } from "../settings/profile.ts";
-import { fitTo, safeText, wrap } from "../../theme/paint.ts";
+import { profileExplanation, profileSections } from "../settings/profile.ts";
+import { dropdownField } from "../../components/dropdown.ts";
+import { fitTo, painter, safeText, W, wrap } from "../../theme/paint.ts";
 import { moveRows } from "../../shell/navigation.ts";
 import { modalBox, viewportKey } from "../../components/modal-frame.ts";
 import { fieldKey, inputField } from "../../components/text-input.ts";
 import { FORM_STACK, formRow } from "../../components/form.ts";
 import type { Ctx, Nav, Rect, State } from "../../shell/state.ts";
-type Step = "details" | "profile" | "goal" | "memory" | "start";
+type Step = "details" | "profile" | "goal" | "start";
 export type GoalDraft = Omit<Goal, "text"> & { input: Editor };
 export const goalDraft = ({ text, ...goal }: Goal, input: Editor): GoalDraft => { input.setText(text); return { ...goal, input }; };
 export type WorkDraft = { title: string; intent: string; profile: Profile; learningGoals: Goal[] };
 export type WorkSetup = {
-	kind: "work-setup"; step: Step; name: Editor; intent: Editor; mode?: "plan" | "none"; plan?: Entry; plans: Entry[]; profile: Profile; editing?: boolean; fromPlan?: boolean; focusAction?: boolean;
+	kind: "work-setup"; step: Step; name: Editor; intent: Editor; mode?: "plan" | "none"; plan?: Entry; plans: Entry[]; profile: Profile; editing?: boolean; fromPlan?: boolean;
 	goals: GoalDraft[]; error: string; committed: boolean; rowSel?: Record<string, string>; controls: { label: string; act: () => unknown; input?: Editor; changed?: () => void }[]; rects: Rect[];
 	validate: (name: string, plan?: Entry) => void; selectPlan: (plan: Entry) => void;
-	readMemory: () => MemorySnapshot; memory?: MemorySnapshot; enableMemory?: MemorySnapshot; newInput: () => Editor;
-	done: (draft: WorkDraft, plan?: Entry, enableMemory?: MemorySnapshot) => void | Promise<void>; cancel: () => void;
+	newInput: () => Editor;
+	done: (draft: WorkDraft, plan?: Entry) => void | Promise<void>; cancel: () => void;
 };
-export function setupStep(s: State, m: WorkSetup, step: Step) { m.step = step; m.error = ""; m.focusAction = true; s.modalSel = 0; s.scroll.modal = 0; delete s.scroll.modalChoice; }
+export function setupStep(s: State, m: WorkSetup, step: Step) { m.step = step; m.error = ""; s.modalSel = 0; s.scroll.modal = 0; delete s.scroll.modalChoice; }
 export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 	const { p, s } = c, m = s.modal as WorkSetup, body = new Sheet(), tw = Math.max(1, width - 4), focused = m.controls[s.modalSel]?.label;
 	const open = c.openDropdown?.startsWith("opt:") ? m.controls[Number(c.openDropdown.slice(4))]?.label : c.openDropdown;
@@ -52,11 +52,10 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 		for (const [i, rect] of section.rects.entries()) { m.controls.push({ label: rect.id, act: () => rect.act?.() }); rect.id = `opt:${base + i}`; }
 		body.take(section, 1, body.lines.length, tw); body.add(section.lines);
 	};
-	const choice = (label: string, act: () => unknown, selected: boolean, unavailable = false) => {
+	const choice = (label: string, act: () => unknown, selected: boolean, unavailable = false, rowWidth = tw) => {
 		const i = m.controls.length; m.controls.push({ label, act });
-		const y = body.lines.length;
-		choiceCards({ ...c, w: tw }, body, [{ id: `opt:${i}`, label, selected, focused: s.modalSel === i, act }], 1);
-		if (unavailable) for (let j = y; j < body.lines.length; j++) body.lines[j] = p.fg("dim", body.lines[j]);
+		choiceCards({ ...c, p: unavailable ? painter(c.t, false) : p, w: rowWidth }, body, [{ id: `opt:${i}`, label, selected, focused: s.modalSel === i, act }], 1);
+		return body.rects.at(-1)!;
 	};
 	// Labels share the profile rows' column, so fields and dropdowns line up.
 	const column = tw >= FORM_STACK ? 24 : 0;
@@ -74,15 +73,11 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 		if (m.mode === "plan" && !m.plan) throw new Error("Choose a Plan.");
 		m.validate(name, m.mode === "plan" ? m.plan : undefined); return name;
 	};
-	const startStep = (enableMemory?: MemorySnapshot) => { m.enableMemory = enableMemory; setupStep(s, m, "start"); };
 	const beforeStart = () => setupStep(s, m, m.mode === "none" ? "goal" : "profile");
-	const continueStart = () => {
-		if (m.profile.learning.enabled) { m.memory = m.readMemory(); if (!m.memory.enabled) { setupStep(s, m, "memory"); return; } }
-		startStep();
-	};
+	const continueStart = () => setupStep(s, m, "start");
 	const commit = async () => {
 		if (m.committed) return; const title = validate(); m.committed = true;
-		try { await m.done({ title, intent: m.intent.getExpandedText().trim(), profile: structuredClone(m.profile), learningGoals: m.goals.filter((goal) => goal.input.getExpandedText().trim()).map(({ input, ...goal }) => ({ ...goal, text: input.getExpandedText().trim() })) }, m.mode === "plan" ? m.plan : undefined, m.enableMemory); }
+		try { await m.done({ title, intent: m.intent.getExpandedText().trim(), profile: structuredClone(m.profile), learningGoals: m.goals.filter((goal) => goal.input.getExpandedText().trim()).map(({ input, ...goal }) => ({ ...goal, text: input.getExpandedText().trim() })) }, m.mode === "plan" ? m.plan : undefined); }
 		catch (error) { m.committed = false; throw error; }
 	};
 	const errors = m.error ? wrap(p.fg("warning", safeText(m.error)), tw).map((line) => ` ${line}`) : [];
@@ -93,20 +88,25 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 		if (m.editing) lines(`Plan: ${m.plan?.title ?? "none"}`);
 		else {
 			choice("Without a plan", () => { m.mode = "none"; m.plan = undefined; }, m.mode === "none");
-			choice("With a plan", () => { if (m.plans.length) { m.mode = "plan"; m.plan ??= m.plans[0]; m.selectPlan(m.plan); } }, m.mode === "plan", !m.plans.length);
+			const planX = Math.min(column || 18, Math.max(2, tw - 12));
+			const withPlan = choice("With a plan", () => { if (m.plans.length) { m.mode = "plan"; m.plan ??= m.plans[0]; m.selectPlan(m.plan); } }, m.mode === "plan", !m.plans.length, planX - 1);
+			const enabled = m.mode === "plan" && !!m.plans.length, i = m.controls.length;
+			const fieldPaint = enabled ? open === "plan" ? painter(c.t, true) : p : painter(c.t, false);
+			const fieldWidth = Math.max(1, Math.min(tw - planX - 6, Math.max(W("plan name"), ...m.plans.map((plan) => W(safeText(plan.title))))));
+			const field = dropdownField(fieldPaint, enabled ? m.plan?.title ?? "plan name" : "plan name", fieldWidth, enabled && (s.modalSel === i || open === "plan"));
+			body.lines[withPlan.y] = fitTo(body.lines[withPlan.y], planX) + field;
+			if (enabled) {
+				const act = () => localNav.modal({ kind: "choice", title: "Choose a Plan", text: "", anchor: "plan", selected: Math.max(0, m.plans.findIndex((plan) => plan.id === m.plan?.id)), options: m.plans.map((plan) => [plan.title, () => { m.plan = plan; m.selectPlan(plan); }]) });
+				m.controls.push({ label: "plan", act }); body.place(`opt:${i}`, withPlan.y, planX, W(field), 1, act);
+				Object.assign(body.rects.at(-1)!, { dropdown: true, row: withPlan.row });
+			}
 			if (!m.plans.length) lines("No Plan has every task accepted yet.", "dim");
-			const plans = new Sheet();
-			dropdownSetting({ ...c, w: tw, controlFocus: focused, openDropdown: open }, localNav, plans, "Plan", "plan", m.plans.length ? m.plans.map((plan) => plan.title) : ["No accepted Plan"], Math.max(0, m.plans.findIndex((plan) => plan.id === m.plan?.id)), (i) => { m.plan = m.plans[i]; m.mode = "plan"; m.selectPlan(m.plan); }, undefined, !m.plans.length ? "No Plan has every task accepted yet." : undefined);
-			take(plans);
+			body.add([""]);
 		}
 		actions(["Continue to profile", () => { validate(); setupStep(s, m, "profile"); }], cancel);
 	} else if (m.step === "goal") {
 		input("Goal", m.intent, undefined, true);
 		actions(["Continue to start", continueStart], ["Back to profile", () => setupStep(s, m, "profile")], cancel);
-	} else if (m.step === "memory") {
-		lines("Learning memory is off. Enable it?", "text"); body.add([""]);
-		lines("Everywhere · Reviewed observations can be recalled across projects. Each new observation needs your review before saving."); body.add([""]);
-		actions(["Keep memory off", () => startStep()], ["Enable memory", () => startStep(m.memory)], ["Show files", () => nav.modal({ kind: "choice", title: "Learning memory files", text: m.memory!.database, options: [["Close", () => {}]] })], [m.mode === "none" ? "Back to goal" : "Back to profile", beforeStart], cancel);
 	} else if (m.step === "start") {
 		lines(m.name.getExpandedText().trim(), "text");
 		if (m.plan) lines(`Plan: ${m.plan.title}`);
@@ -133,11 +133,20 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 			continueStart();
 		}], [m.editing ? "Back to name and goal" : "Back to name and Plan", () => setupStep(s, m, "details")], cancel);
 	}
-	if (m.focusAction) { m.focusAction = false; s.modalSel = Math.max(0, m.controls.findIndex((control) => /^(Continue|Start work|Save Work settings|Keep memory off)/.test(control.label))); return setupCard(c, width, nav); }
-	const title = m.editing ? "Work settings" : `New work${m.step === "details" ? "" : ` · ${m.step === "profile" ? "Profile" : m.step === "goal" ? "Goal" : m.step === "memory" ? "Learning memory" : "Start"}`}`;
+	s.modalSel = Math.max(0, Math.min(s.modalSel, m.controls.length - 1));
+	// Rebuild once when a step or conditional row changes the focused control's identity.
+	if (focused !== m.controls[s.modalSel]?.label) return setupCard(c, width, nav);
+	const title = m.editing ? "Work settings" : `New work${m.step === "details" ? "" : ` · ${m.step === "profile" ? "Profile" : m.step === "goal" ? "Goal" : "Start"}`}`;
 	const sheet = modalBox(p, body, width, { title: ` ${p.bold(p.fg("pageHeading", title))} `, right: dialogHint(c) });
+	// Reserve the full profile (including Approach) from the first setup step, not on its first visit.
+	const reference = profileSections({ ...c, w: tw }, { ...m.profile, learning: { ...m.profile.learning, enabled: true } }, () => {}, localNav);
+	const referenceActions = dialogRow(c, [m.editing ? "Save Work settings" : m.mode === "none" ? "Continue to goal" : "Continue to start", m.editing ? "Back to name and goal" : "Back to name and Plan", "Cancel"], 0, tw);
+	const profileBodyRows = 2 + reference.pairing.lines.length + reference.tests.lines.length;
+	// Context, divider, wrapped action row and bottom edge are pinned below that body.
+	const profileFooterRows = 3 + referenceActions.lines.length;
+	sheet.minBodyRows = Math.max(0, profileBodyRows + profileFooterRows - (sheet.fixed?.lines.length ?? 0));
 	m.rects = [...sheet.rects, ...(sheet.fixed?.rects ?? []).map((rect) => ({ ...rect, y: rect.y + sheet.lines.length }))];
-	s.modalSel = Math.max(0, Math.min(s.modalSel, m.controls.length - 1)); return sheet;
+	return sheet;
 }
 export function chooseSetup(s: State, i: number) {
 	const m = s.modal; if (m?.kind !== "work-setup" || m.committed) return; s.modalSel = i;
@@ -169,6 +178,6 @@ export function setupKey(s: State, data: string) {
 	if (!input && data && !/[\x00-\x1f\x7f]/.test(data)) {
 		const goal = m.step === "goal";
 		if (!goal && m.step !== "details") setupStep(s, m, "details");
-		m.focusAction = false; s.modalSel = 0; (goal ? m.intent : m.name).handleInput(data); m.error = "";
+		s.modalSel = 0; (goal ? m.intent : m.name).handleInput(data); m.error = "";
 	}
 }

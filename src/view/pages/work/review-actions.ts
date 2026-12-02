@@ -32,7 +32,7 @@ export function createReviewActions(host: PageActionHost) {
 		const index = groups.findIndex((group) => group.id === id);
 		return { handbacks: groups.length > 1 ? () => {
 			if (!current()) return;
-			askModal({ kind: "choice", title: "Handbacks", text: "Newest first. Each interval lists its own files. Open a file to compare its first recorded version with its version at that interval.",
+			askModal({ kind: "choice", helpTopic: "dialog:work-result", title: "Handbacks", text: "Newest first. Each interval lists its own files. Open a file to compare its first recorded version with its version at that interval.",
 				options: [...reviews().toReversed().map((item): [string, () => void] => [
 					`${item.label} · ${safeText(item.report?.summary ?? "Not yet handed back").slice(0, 70)}`,
 					() => { if (current()) review(item.id); },
@@ -58,7 +58,7 @@ export function createReviewActions(host: PageActionHost) {
 	function review(id?: string, passive = false) {
 		const view = display(), task = view.shell.selectedTask(host.ctx.cwd), groups = reviews();
 		const group = id ? groups.find((item) => item.id === id) : groups.at(-1);
-		if (!group) return askModal({ kind: "choice", title: "Review changes", text: "No recorded changes are available for this task yet.", options: [["Back", () => {}]] });
+		if (!group) return askModal({ kind: "choice", helpTopic: "dialog:review", title: "Review changes", text: "No recorded changes are available for this task yet.", options: [["Back", () => {}]] });
 		const { files, notice, missing } = intervalOverview(root(), groups, group);
 		// Both drivers review in the Interval panel when it is showing; otherwise (a compact page) in the review dialog.
 		const inline = host.state.place === "work" && workDetail(c()) && !host.state.workCards && workPanel(c());

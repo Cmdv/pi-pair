@@ -18,7 +18,7 @@ export const WIDE = 96;
 export type Thread = string | null | readonly string[];
 /** A Cards reader: the chosen card's place among the collection's numbered titles, and that card's own chat. */
 export type Reader = { at: number; total: number; pick: (index: number) => void; chat: { title: string; card: string; label: string } };
-export type Content = { title?: string; sub?: string; meter?: string; body: (left: Ctx, sheet: Sheet) => void; card?: string | null; learningThread?: ChatNotes["thread"]; chat?: string; setup?: boolean; listed?: boolean; list?: (into: Ctx, folded: boolean) => Sheet; reader?: Reader };
+export type Content = { title?: string; sub?: string; meter?: string; headingFocused?: boolean; body: (left: Ctx, sheet: Sheet) => void; card?: string | null; learningThread?: ChatNotes["thread"]; chat?: string; setup?: boolean; listed?: boolean; list?: (into: Ctx, folded: boolean) => Sheet; reader?: Reader };
 export const panels = (c: Pick<Ctx, "s" | "w">, talk = c.s.learnChat ?? true) => {
 	const cols = workspaceColumns(c, true, talk, c.s.foldCards);
 	return { list: cols.list, card: true, talk: cols.side, listW: cols.listW, talkW: cols.sideW };
@@ -27,7 +27,7 @@ export const panels = (c: Pick<Ctx, "s" | "w">, talk = c.s.learnChat ?? true) =>
 export function talkToggle(c: Ctx, nav: Nav, width: number, unread: boolean, title = "Chat"): { line: string; rect: Rect } {
 	const focused = !c.s.modal && !c.s.listFocus && (c.s.chatFocus === "side" || !!c.s.inPanel);
 	return { line: laneHeading(c, title, width, focused, "]", unread ? c.p.fg("notice", "●") : " "),
-		rect: { id: "fold:talk", x: 0, y: 0, w: width, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("talk") } };
+		rect: { id: "fold:talk", x: Math.max(0, width - 1), y: 0, w: 1, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("talk") } };
 }
 export function openTalk(c: Ctx, nav: Nav, homes: string[], width: number, thread: Thread, title = "Chat", empty?: string, notes?: ChatNotes): Sheet {
 	const sheet = conversation(c, nav, homes, width, thread, empty, false, notes), toggle = talkToggle(c, nav, width, false, title);
@@ -50,7 +50,7 @@ export const listedWork = (c: Pick<Ctx, "s" | "ctx" | "shell">) => !c.s.workCard
 export function workTaskRows(c: Ctx, nav: Nav): ListRow[] {
 	const { shell, ctx, s } = c, entry = subjectOf(c)!, record = presentedRecord(shell, ctx.cwd, entry.id), selected = shell.selectedTask(ctx.cwd)?.id;
 	const rows: ListRow[] = shell.load(ctx.cwd).tasks.map((task) => {
-		const label = taskCompleted(record, task.id) ? "Done" : shell.label(ctx.cwd, task) ?? "Not started", mark = stateMark(isLabel(label) ? label : "Not started");
+		const label = taskCompleted(record, task.id) ? "Done" : shell.label(ctx.cwd, task) ?? "Not started", mark = stateMark(isLabel(label) ? label : "Not started", s.frame);
 		return { id: `work-task:${task.id}`, name: `${task.id} ${shortTaskName(task.name)}`, glyph: mark.glyph, status: label, tone: mark.tone, current: !!s.workTask && selected === task.id, act: () => nav.workTask(task.id) };
 	});
 	const accepted = record.route?.status === "accepted";
@@ -88,7 +88,11 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 			{ id: "cards:previous", x, y: 0, w: 3, h: 1, region: "page", mouseOnly: true, act: () => { if (reader.at > 0) reader.pick(reader.at - 1); } },
 			{ id: "cards:next", x: x + 3, y: 0, w: 3, h: 1, region: "page", mouseOnly: true, act: () => { if (reader.at < reader.total - 1) reader.pick(reader.at + 1); } },
 		] : [];
-	} else sheet.sticky = [centreHeading(c, title, cols.centre, centreFocused(c), mark ? p.bold(p.fg(mark.tone, mark.word)) : ""), ...(content?.sub ? [` ${p.fg("muted", safeText(content.sub))}`] : []), ""];
+	} else {
+		// Without a Tasks lane, supply the one-cell inset that its divider normally gives the heading.
+		const inset = listed ? "" : " ";
+		sheet.sticky = [`${inset}${centreHeading(c, title, cols.centre - inset.length, content?.headingFocused ?? centreFocused(c), mark ? p.bold(p.fg(mark.tone, mark.word)) : "")}`, ...(content?.sub ? [` ${p.fg("muted", safeText(content.sub))}`] : []), ""];
+	}
 	const labels = [...new Set([...step.labels, ...footer.labels.filter((label) => label !== "Learning" || !content?.setup)])];
 	const display = (label: string) => actionLabel(label, mode === "work" && !s.workCards);
 	const keys = Object.fromEntries(Object.entries({ ...footer.keys, ...step.keys }).map(([label, key]) => [display(label), display(label) === label ? key : display(label)[0].toLowerCase()]));
@@ -96,7 +100,7 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	const start = mode === "work" && !content && step.labels.includes("Start task");
 	if (start) {
 		const top = new Sheet();
-		chips({ ...c, w: cols.centre }, top, ["Start task"], step.act, { id: "task-start", keys, plain: true, disabled: [...step.disabled ?? [], ...footer.disabled ?? []] });
+		chips({ ...c, w: cols.centre }, top, [display("Start task")], () => step.act("Start task"), { id: "task-start", keys, plain: true, disabled: [...step.disabled ?? [], ...footer.disabled ?? []].map(display) });
 		const y = sheet.sticky.length;
 		sheet.sticky.push(...top.lines, "");
 		// The page bar owns the shortcut; this is only a second mouse target for the same action.
@@ -109,7 +113,7 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 		}
 		else sheet.add(wrap(p.fg("muted", "Start learning on the page bar, or send a prompt about this task."), cols.centre - 1).map((line) => ` ${line}`));
 	} else {
-		const empty = start ? "Start this task with its brief, or write your own prompt." : task ? "No conversation for this task yet." : "Write your first prompt to begin.";
+		const empty = start ? "Begin this task with its brief, or write your own prompt." : task ? "No conversation for this task yet." : "Write your first prompt to begin.";
 		const chat = conversation(c, nav, homes, cols.centre, false, empty, true, { note: chatNote, warning, handback: step.handback });
 		sheet.virtual = chat.virtual; sheet.add(chat.lines); sheet.take(chat, 0, 0, cols.centre); sheet.bottom = true; sheet.chat = true;
 	}

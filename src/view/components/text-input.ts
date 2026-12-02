@@ -51,22 +51,29 @@ export function fieldKey(input: Editor, data: string): "up" | "down" | undefined
 	return !completing && before.line === after.line && before.col === after.col && text === input.getText() ? dir : undefined;
 }
 const FAKE_CURSOR = /\x1b_pi:\/?fc\x07/g;
+const tipGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const hiddenRows = (border: string | undefined) => { const shown = stripTerminalSequences(border ?? ""); return Number(/[↑↓] (\d+) more/.exec(shown)?.[1] ?? (/[↑↓]/.test(shown) ? 1 : 0)); };
 /** A one-line field is `[ text ]`; a multiline field has horizontal rules above and below, like the prompt. Both sit on the control fill and turn amber while focused.
  * MINROWS/MAXROWS bound a box's text rows; it grows with wrapped text in between, then follows the cursor. CURSOR (default: FOCUSED)
  * says whether the field is taking typed text; a field can look focused while its keys still move between controls. */
 export type FieldOptions = { box?: boolean; minRows?: number; maxRows?: number; cursor?: boolean };
 /** The rulebook's text field. Pi's editor still owns typing, the cursor, wrapping and multi-line keys; this only frames its
- * rows. The tip stays dim and italic while the field is empty, even in focus, where the cursor waits just before it. */
+ * rows. The tip stays dim and italic while the field is empty, even in focus; the cursor marks where typing starts. */
 export function inputField(theme: Theme, input: Editor, width: number, focused: boolean, tip = "", opts: FieldOptions = {}): string[] {
-	const p = painter(theme, true), box = !!opts.box, textW = Math.max(1, width - 4), caret = opts.cursor ?? focused;
-	width = textW + 4; input.focused = caret; input.borderColor = (text) => text;
+	const p = painter(theme, true), box = !!opts.box, textW = Math.max(1, width - (box ? 0 : 4)), caret = opts.cursor ?? focused;
+	width = textW + (box ? 0 : 4); input.focused = caret; input.borderColor = (text) => text;
 	// Always lay out at the shown width, so the editor's own cursor movement wraps the way the field does.
 	const rendered = input.render(textW), text = input.getExpandedText();
 	const lines = rendered.slice(1, rendered.length - 1), cursor = Math.max(0, lines.findIndex((line) => line.includes("\x1b_pi:fc\x07")));
 	const ink = (line: string) => p.fg("controlText", caret ? line : line.replace(FAKE_CURSOR, ""));
-	const tips = tip ? wrap(safeText(tip), textW) : [""], tipRows = (rows: number) => tips.slice(0, rows).map((line) => line && p.italic(p.fg("dim", line)));
-	// Before anything is typed, the cursor waits in the padding cell so the tip keeps its place.
+	const tips = tip ? wrap(safeText(tip), textW) : [""], tipRows = (rows: number) => tips.slice(0, rows).map((line, i) => {
+		if (box && caret && i === 0) {
+			const first = tipGraphemes.segment(line)[Symbol.iterator]().next().value?.segment ?? " ";
+			line = `${CURSOR_MARKER}${renderFakeCursor(first)}${line.slice(first.length)}`;
+		}
+		return line && p.italic(p.fg("dim", line));
+	});
+	// An empty one-line field has a padding cell for the cursor; boxes start at the rule's first column.
 	const lead = (first: boolean) => first && caret && !text ? `${CURSOR_MARKER}${renderFakeCursor(" ")}` : " ";
 	if (!box) {
 		const row = text ? caret ? ink(lines[cursor] ?? "") : p.fg("controlText", truncateToWidth(safeText(text).replace(/\s+/g, " "), textW, "…")) : tipRows(1)[0] ?? "";
@@ -79,7 +86,7 @@ export function inputField(theme: Theme, input: Editor, width: number, focused: 
 	const above = hiddenRows(rendered[0]) + top, below = hiddenRows(rendered.at(-1)) + Math.max(0, content.length - top - rows);
 	const edge = (mark: string) => p.fg(focused ? "controlFocus" : "controlBorder", mark), fill = (line: string) => p.controlFill(line, width);
 	const rule = (arrow: string, hidden: number) => fill(edge(hidden ? `${arrow}${"─".repeat(width - 1)}` : "─".repeat(width)));
-	const body = Array.from({ length: rows }, (_, i) => fill(` ${lead(i === 0)}${fitTo(content[top + i] ?? "", textW)}  `));
+	const body = Array.from({ length: rows }, (_, i) => fill(fitTo(content[top + i] ?? "", textW)));
 	return [rule("↑", above), ...body, rule("↓", below)];
 }
 

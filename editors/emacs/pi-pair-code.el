@@ -222,7 +222,7 @@ instead of opening another window beside the terminal."
   "Display a complete before/after pair, retaining this terminal's ownership."
   (let* ((owner (current-buffer)) (files (pi-pair-code--get args 'files)) (file (aref files index))
          (unavailable (pi-pair-code--get file 'unavailable))
-         (label (format "%s / %s / %d of %d%s%s -- decide in Pi; n/p files; Esc closes"
+         (label (format "%s / %s / %d of %d%s%s -- decide in Pi; n/p files; TAB/S-TAB hunks; Esc closes"
                         (if (equal (pi-pair-code--get args 'phase) "proposal") "PROPOSED" "REVIEW") (pi-pair-code--get file 'path)
                         (1+ index) (length files)
                         (if (eq (pi-pair-code--get args 'partial) t) " / partial" "")
@@ -235,9 +235,10 @@ instead of opening another window beside the terminal."
     (dolist (buffer (pi-review--session-buffers session))
       (with-current-buffer buffer
         (setq-local pi-pair-code--owner owner)
-        (use-local-map (copy-keymap pi-review-mode-map))
-        (local-set-key (kbd "n") (lambda () (interactive) (pi-pair-code--next-file 1)))
-        (local-set-key (kbd "p") (lambda () (interactive) (pi-pair-code--next-file -1)))))
+        (let ((map (copy-keymap pi-review-mode-map)))
+          (define-key map (kbd "n") (lambda () (interactive) (pi-pair-code--next-file 1)))
+          (define-key map (kbd "p") (lambda () (interactive) (pi-pair-code--next-file -1)))
+          (setf (alist-get 'pi-review-mode minor-mode-overriding-map-alist) map))))
     (setq pi-pair-code--preview session pi-pair-code--preview-args args
           pi-pair-code--preview-id (pi-pair-code--get args 'id) pi-pair-code--preview-index index)))
 

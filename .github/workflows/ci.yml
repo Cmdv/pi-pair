@@ -3,9 +3,10 @@ name: Checks and release artifacts
 on:
   push:
     branches: ['**']
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
+  # Tag releases call these same checks before gaining any publishing permission.
+  workflow_call:
 
 permissions:
   contents: read
@@ -15,6 +16,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require release commits to be on main
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || {
+            echo 'Release tags must point to a commit already merged into main.' >&2
+            exit 1
+          }
       - uses: actions/setup-node@v4
         with:
           node-version: '22.19.0'
@@ -68,7 +79,7 @@ jobs:
           artifact=$(npm pack --json --pack-destination "$RUNNER_TEMP/pair-artifacts" | node -e "let s=''; process.stdin.on('data', c => s += c).on('end', () => console.log(JSON.parse(s)[0].filename))")
           artifact="$RUNNER_TEMP/pair-artifacts/$artifact"
           tar -tzf "$artifact" > "$RUNNER_TEMP/pair-backend-contents"
-          for file in package/src/index.ts package/protocol/bridge.ts package/protocol/diff.ts package/plugin/pi-pair.lua package/editors/neovim/bridge.mjs package/editors/emacs/pi-pair-terminal.el; do
+          for file in package/src/index.ts package/protocol/bridge.ts package/protocol/diff.ts package/plugin/pi-pair.lua package/editors/neovim/bridge.mjs package/editors/emacs/pi-pair-terminal.el package/editors/emacs/vendor/vdiff.el package/editors/emacs/vendor/hydra.el package/editors/emacs/vendor/lv.el package/editors/emacs/vendor/VDIFF-LICENSE package/editors/emacs/vendor/HYDRA-LICENSE; do
             grep -Fx "$file" "$RUNNER_TEMP/pair-backend-contents"
           done
           npm install --prefix "$RUNNER_TEMP/pair-package-smoke" --omit=dev --legacy-peer-deps "$artifact"
@@ -124,4 +135,5 @@ jobs:
           name: pi-pair-packages
           path: ${{ runner.temp }}/pair-artifacts/
           if-no-files-found: error
+          overwrite: true
           retention-days: 14

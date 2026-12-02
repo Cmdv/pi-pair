@@ -115,14 +115,14 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 			const start = () => {
 				if (action === "Start learning") { visit("learn"); beginLearning(c(), action); redraw(); return; }
 				go("work");
-				return dispatch(chosen ? `Start task ${chosen.id}: ${chosen.name}.` : "Start the work.", { key: "work", label: `Work · ${store.displayTitle(entry)}`, place: "work" }, undefined, { subject: entry.id, task: chosen?.id });
+				return dispatch(chosen ? `Begin task ${chosen.id}: ${chosen.name}.` : "Begin the work.", { key: "work", label: `Work · ${store.displayTitle(entry)}`, place: "work" }, undefined, { subject: entry.id, task: chosen?.id });
 			};
 			if (onTask && chosen && entry.planId) {
 				const sequence = taskStates(view), at = sequence.findIndex((item) => item.task.id === chosen.id);
 				const earlier = sequence.slice(0, at).filter((item) => item.state !== "done").map((item) => `${item.task.id} · ${item.task.name}`);
 				if (earlier.length) {
 					const revision = store.planRecord(host.ctx.cwd, entry.planId).revision, generation = shell.generation, owner = shell.subject;
-					return askModal({ kind: "choice", title: `Start task ${chosen.id} out of order?`, text: `Earlier unfinished tasks in the saved Plan order: ${earlier.join(", ")}. You may start this eligible task now; none of those tasks will be marked done or skipped.`, options: [["Back", () => {}], ["Start out of order", () => {
+					return askModal({ kind: "choice", title: `Begin task ${chosen.id} out of order?`, text: `Earlier unfinished tasks in the saved Plan order: ${earlier.join(", ")}. You may begin this eligible task now; none of those tasks will be marked done or skipped.`, options: [["Back", () => {}], ["Begin out of order", () => {
 						if (generation !== shell.generation || owner !== shell.subject || shell.selectedTask(host.ctx.cwd)?.id !== chosen.id || store.planRecord(host.ctx.cwd, entry.planId!).revision !== revision || !entry.open) throw new Error("The Work or Plan changed while choosing a task. Make a fresh choice.");
 						return start();
 					}]] });

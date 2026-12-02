@@ -3,6 +3,7 @@
 import { checked, currentStep, journeyFor, taught, type Journey } from "../../../core/learning/lesson.ts";
 import { guidanceVersion } from "../../../core/learning/code.ts";
 import { savedChangesFor } from "../../components/saved-changes.ts";
+import { centreFocused } from "../../components/workspace-layout.ts";
 import { taskCompleted } from "../../../core/work/status.ts";
 import { nextStepsAfter } from "../../../core/work/history.ts";
 import { actualShell, isPresentation, presentWork } from "../../shell/presentation.ts";
@@ -70,7 +71,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 			else if (def) nav.work("Start learning");
 			else if (isPresentation(shell)) nav.learningAction?.(label);
 			else beginLearning(c);
-		} }, content: { ...(def ? {} : { title: "Lessons" }), chat: def ? "Task chat" : "Goal chat", learningThread: {}, ...(goal ? { listed: false, ...(!native.path ? { list: (into: Ctx, folded: boolean) => stepsRail(into, nav, folded) } : {}) } : {}),
+		} }, content: { ...(def ? {} : { title: "Lessons" }), ...(overview.rows.length ? { headingFocused: centreFocused(c) && s.sel.learn === "learning-brief" } : {}), chat: def ? "Task chat" : "Goal chat", learningThread: {}, ...(goal ? { listed: false, ...(!native.path ? { list: (into: Ctx, folded: boolean) => stepsRail(into, nav, folded) } : {}) } : {}),
 			body(left, sheet) { overviewBody(left, sheet, overview, def?.text || work.lesson?.goal || record.intent, enter); } } };
 	}
 	const isCurrent = current === step, last = step.code?.attempts.at(-1), guide = step.code && work.cards[step.code.card];
@@ -123,8 +124,8 @@ export function taskFooter(c: Ctx, nav: Nav, mode: Mode): Actions {
 	if (reading?.lesson && task && c.shell.load(c.ctx.cwd).tasks.length > 1) labels.push("Tasks");
 	return { labels, keys: { "Task info": "t", "Goal chat": "g", ...(reading?.lesson ? { Tasks: "t" } : {}), "Edit learning": "e", "Manage Work": "m" }, disabled: !c.ctx.isIdle() || actualShell(c.shell).runs.serving?.open ? ["Edit learning"] : [], act(label) {
 		if (label === "Goal chat") nav.lesson();
-		else if (label === "Tasks") nav.modal({ kind: "choice", title: "Tasks", text: "", options: workTaskRows(c, nav).filter((row) => row.id.startsWith("work-task:")).map((row) => [row.name, row.act]) });
-		else if (label === "Task info" && task) nav.modal({ kind: "choice", title: `Task info · ${task.id}`, text: `${safeText(task.name)}\n\n${safeText(task.text) || "No description yet."}`, reading: true, options: [["Close", () => {}]] });
+		else if (label === "Tasks") nav.modal({ kind: "choice", helpTopic: "dialog:work-tasks", title: "Tasks", text: "", options: workTaskRows(c, nav).filter((row) => row.id.startsWith("work-task:")).map((row) => [row.name, row.act]) });
+		else if (label === "Task info" && task) nav.modal({ kind: "choice", helpTopic: "dialog:work-tasks", title: `Task info · ${task.id}`, text: `${safeText(task.name)}\n\n${safeText(task.text) || "No description yet."}`, reading: true, options: [["Close", () => {}]] });
 		else if (label === "Learning") nav.go("learn"); else if (label === "Manage Work") manage(c, nav); else nav.work(label);
 	} };
 }

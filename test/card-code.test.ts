@@ -117,7 +117,7 @@ test("a card question sent while Pi works reaches that card's own chat later, an
 	assert.ok(thread(first).includes("What does the first note mean?") && thread(first).includes("The first note explains line one."), JSON.stringify(thread(first)));
 	assert.deepEqual(thread(second).filter((text) => /first note mean|explains line one/.test(text ?? "")), [], "browsing elsewhere never redirects the queued question");
 	// The reply is in that card's chat, not the Work chat.
-	h.key("w"); assert.doesNotMatch(h.text(), /explains line one/); h.click("First note"); assert.match(side(), /Work card 2 chat[\s\S]*The first note explains line\s+one\./);
+	h.key("w"); assert.doesNotMatch(h.text(), /explains line one/); h.click("First note"); assert.match(side(), /Work card 2 chat[\s\S]*The first note explains line[\s▌]+one\./);
 	assert.deepEqual(h.errors, []);
 });
 

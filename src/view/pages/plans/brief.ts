@@ -47,23 +47,28 @@ export function briefBlock(c: Ctx, nav: Nav, sheet: Sheet, plan: Plan, task: Tas
 	}
 	sheet.take(controls, 0, sheet.lines.length, w); sheet.add(controls.lines);
 }
-const readers = new WeakMap<BriefReader, { theme: Ctx["t"]; colors: Ctx["t"]["colors"]; text: string; body: Markdown }>();
+const readers = new WeakMap<BriefReader, { theme: Ctx["t"]; colors: Ctx["t"]["colors"]; texts: string[]; bodies: Markdown[] }>();
 export function briefCard(c: Ctx, m: BriefReader, width: number): Sheet {
 	const { p } = c, sheet = new Sheet(), item = subjectOf(c);
 	const plan = item?.kind === "plan" && item.id === m.planId ? planOf(c) : undefined, task = plan && findTask(plan, m.taskId);
-	const text = task ? m.tab ? task.research?.trim() || "No research notes saved yet." : task.brief?.trim() || "No brief saved yet." : "This task is no longer available.";
+	const texts = task ? [task.brief?.trim() || "No brief saved yet.", task.research?.trim() || "No research notes saved yet."] : ["This task is no longer available.", "This task is no longer available."];
 	let entry = readers.get(m);
-	if (!entry || entry.theme !== c.t || entry.colors !== c.t.colors || entry.text !== text) {
-		entry = { theme: c.t, colors: c.t.colors, text, body: new Markdown(safeText(text), 0, 0, getMarkdownTheme()) }; readers.set(m, entry);
+	if (!entry || entry.theme !== c.t || entry.colors !== c.t.colors || entry.texts.some((text, i) => text !== texts[i])) {
+		entry = { theme: c.t, colors: c.t.colors, texts, bodies: texts.map(text => new Markdown(safeText(text), 0, 0, getMarkdownTheme())) }; readers.set(m, entry);
 	}
-	sheet.add(entry.body.render(Math.max(1, width - 4)).map((line) => ` ${line}`));
+	const articles = entry.bodies.map(body => body.render(Math.max(1, width - 4)));
+	sheet.add(articles[m.tab].map((line) => ` ${line}`));
+	const notice = task && plan && planReview(c, plan, task).writing
+		? [...wrap(p.fg("muted", "The model is still writing this brief; it may change."), Math.max(1, width - 4)).map((line) => ` ${line}`), ""] : [];
+	// Both tabs reserve the tallest article plus its pinned context from the first render.
+	sheet.minBodyRows = Math.max(articles[0].length + notice.length, articles[1].length) - (m.tab ? 0 : notice.length);
 	const tabs = ["Brief", "Research"].map((label, i) => i === m.tab ? p.bold(p.fg("text", label)) : p.fg("muted", label));
 	sheet.sticky = [` ${tabs.join("   ")}`, ""];
 	let x = 1;
 	for (const [i, label] of ["Brief", "Research"].entries()) {
 		sheet.stickyRects.push({ id: `brief-tab:${i}`, x, y: 0, w: label.length, h: 1, region: "modal", act: () => briefTab(c, m, i as 0 | 1) }); x += label.length + 3;
 	}
-	if (task && plan && planReview(c, plan, task).writing && !m.tab) sheet.sticky.push(...wrap(p.fg("muted", "The model is still writing this brief; it may change."), Math.max(1, width - 4)).map((line) => ` ${line}`), "");
+	if (!m.tab) sheet.sticky.push(...notice);
 	sheet.fixed = dialogRow(c, ["Close"], 0, width - 2);
 	return modalBox(p, sheet, width, { title: ` ${p.bold(p.fg("pageHeading", safeText(`Task ${m.taskId} · ${task?.name ?? "Brief"}`)))} ` });
 }

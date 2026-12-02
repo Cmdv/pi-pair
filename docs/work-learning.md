@@ -108,7 +108,7 @@ pickers or a transcript without replacing the passage.
 - **New** counts distinct appended cards, not replies or edits. Reading the
   transcript or a list of titles does not clear a badge. Displaying a detail
   clears just that member, including across restarts. No read mark passes a step.
-- Esc or `b` from a collection returns to its originating passage, folds and
+- Esc from a collection returns to its originating passage, folds and
   reading position, even from card chat. Within a linked Work, **Tasks** lets
   you visit a sibling without losing that place. The Plan and Work tabs keep
   separate bookmarks. Neither switching tabs nor reading starts a request.
@@ -229,7 +229,7 @@ open without starting a request. Fresh Pi sessions retain saved
 history/choices/results without the original native transcript, but restore no
 live requests, queues, source-read grants or execution/check authority.
 
-## Evidence and optional memory
+## Evidence and learning memory
 
 Canonical local evidence distinguishes actual learner reasoning, submitted
 question outcomes, settled code outcomes and model delivery. Action messages,
@@ -242,9 +242,9 @@ independent understanding.
 it through assessment parameters. Unknown-authored code cannot support a
 learner-code memory proposal. Settled source outcomes remain local.
 
-[Global memory](learning-memory.md) is on by default, independently of Learning.
-A saved Off preference stays off: new learning Work asks before enabling it, and
-local learning works with it off. Eligible proposals show the actual local evidence and exact compact
+[Global memory](learning-memory.md) is used automatically when Learning is On,
+without a separate opt-in or Off switch. Settings explains its benefits but has
+no saved-note search or management controls. Eligible proposals show the actual local evidence and exact compact
 draft, with Reject first and explicit review/edit/Save. Question/code outcomes and
 provenance cannot be relabelled. Source identity includes canonical root, Work and
 context UUIDs; another Work selecting the same task supplies no personal evidence.
@@ -253,10 +253,10 @@ No transcripts, code, paths or reusable Plan material are copied into observatio
 Recall is one exact normalized concept **and** context query per request, returning
 at most six dated observations. Nothing is loaded eagerly; returned claims are
 untrusted historical hypotheses, not current reasoning, mastery or permissions.
-Forget, disable, correction, import, relocation or concurrent writes invalidate
-requests that consumed the older snapshot and pending reviewed proposals. Enabling
-mid-request grants no rights, and saving a reviewed observation never refreshes an
-older recall/consent snapshot. Deleting Work retains the independent global record;
+Forget, correction, import, relocation or concurrent writes invalidate requests
+that consumed the older snapshot and pending reviewed proposals. Mid-request
+changes grant no rights, and saving a reviewed observation never refreshes an
+older recall/memory snapshot. Deleting Work retains the independent global record;
 Forget and external backups have their own boundaries.
 
 ## Historical validation of the original teaching engine

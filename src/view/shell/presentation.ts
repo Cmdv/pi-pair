@@ -6,7 +6,7 @@ import type { Shell } from "../../app/session.ts";
 import type { Range } from "../../integrations/editor/protocol.ts";
 import { foreignWork, subjectOf, viewSnapshot, type Ctx } from "./state.ts";
 import { contextTask, projectWork } from "../../core/work/presentation.ts";
-import type { LocalContext } from "../../core/storage/model.ts";
+import type { LocalContext, WorkRecord } from "../../core/storage/model.ts";
 import { taskLabel } from "../../app/requests/task-status.ts";
 import { eligibility } from "../../core/work/lifecycle.ts";
 
@@ -18,6 +18,12 @@ export const actualShell = (shell: Shell): Shell => (shell as PresentedShell)[PR
 export const isPresentation = (shell: Shell): boolean => !!(shell as PresentedShell)[PRESENTATION_OWNER];
 export const presentedRecord = (shell: Shell, cwd: string, id: string) => (shell as PresentedShell)[PRESENTATION_RECORD]?.work ?? store.workRecord(cwd, id);
 export const presentedPlan = (shell: Shell, cwd: string, id: string) => (shell as PresentedShell)[PRESENTATION_RECORD]?.plan ?? (isPresentation(shell) ? undefined : store.planRecord(cwd, id));
+
+/** A task may be browsed before it has any saved context. Never substitute the active task. */
+export function viewedContext(record: WorkRecord, contextId: string, task?: string) {
+	const at = record.contexts[contextId];
+	return !task || at && contextTask(at) === task ? at : Object.values(record.contexts).find(context => contextTask(context) === task);
+}
 
 /** Expose saved data, plus live display data only for Pi's unchanged current context.
  * Local saved-byte observation is read-only even on a passive view; it never selects a context or exposes execution methods. */
@@ -31,8 +37,7 @@ export function presentWork(c: Ctx): Ctx {
 	const selected = c.s.browseTask?.workId === entry.id ? c.s.browseTask.id : undefined;
 	const plan = store.presentationTasks(state, entry.id);
 	if (selected && !plan.tasks.some((item) => item.id === selected)) throw new Error("This task is no longer here.");
-	let context = selected ? (saved.contexts[route.contextId] && contextTask(saved.contexts[route.contextId]) === selected ? saved.contexts[route.contextId]
-		: Object.values(saved.contexts).find((item) => contextTask(item) === selected)) : saved.contexts[route.contextId];
+	let context = viewedContext(saved, route.contextId, selected);
 	if (!context && !selected) throw new Error("This task is no longer here.");
 	if (!context) context = { id: `preview:${selected}`, binding: saved.planId ? { kind: "plan-task", planId: saved.planId, taskId: selected! } : { kind: "work-task", taskId: selected! }, participates: false, progress: "idle", targets: [] } satisfies LocalContext;
 	const record = { ...saved, selectedContextId: context.id, contexts: saved.contexts[context.id] ? saved.contexts : { ...saved.contexts, [context.id]: context } };

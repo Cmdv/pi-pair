@@ -34,6 +34,8 @@ test("You-driven approved implementation, checked learning and a differently pro
 	const b = await sibling(e, "model");
 	await h.edit((s) => s.updateWork({ workId: b.id, revision: s.inspect()!.works[b.id].revision }, { profile: { ...b.profile, learning: { enabled: true, approach: "explain" } } }));
 	const other = structuredClone(h.snapshot().works[b.id]); await prepare(e); h.state.script = [[said("Step 2's notes.")], []]; await submit(e); await until(() => !h.session.isStreaming); await h.turn();
+	assert.equal(e.path()!.position, 0, "submitting an answer does not advance");
+	h.click("Next lesson", true); await h.turn();
 	const path = structuredClone(e.path()); assert.equal(path!.position, 1);
 	h.state.script = [[call("no-user-write", "write", { path: "a.txt", content: "not mine" })], []];
 	await h.command(`/pair:start --activate ${JSON.stringify({ id: e.id, task: e.task, contextId: e.record().selectedContextId, place: "work", input: { text: "Guide my implementation" } })}`);
@@ -43,24 +45,25 @@ test("You-driven approved implementation, checked learning and a differently pro
 	h.key(KEY.enter); await h.turn(); assert.ok(e.record().completedTasks?.includes("1"));
 	assert.equal(e.record().status, "open"); assert.equal(h.plan().closed, undefined); assert.deepEqual(e.path(), path);
 	// Learning stays open on the accepted task: the next step can still be written.
-	await h.pick("1  First"); h.click("2  Explain the repair"); h.state.script = [[said("Learning may continue after delivery acceptance.")], []]; h.click("Teach step", true);
+	h.click("Explain the re"); h.state.script = [[said("Learning may continue after delivery acceptance.")], []]; h.click("Write lesson", true);
 	await until(() => h.state.contracts.length > 0 && !h.session.isStreaming); await h.turn(); assert.match(h.state.contracts.at(-1)!, /Write step 2/); assert.equal(e.path()!.position, 1);
 	assert.deepEqual(h.snapshot().works[b.id], other); assert.equal(h.plan().closed, undefined);
 	assert.equal(Object.values(e.record().evidence).filter((item) => item.kind === "code").length, 0); assert.deepEqual(h.errors, []);
 });
 
-for (const driver of ["user", "model"] as const) test(`${driver}: no-plan/no-code learning pauses and resumes its actual saved journey without global memory`, async (t) => {
-	const e = await learning(t, { driver, approach: "explain", linked: false, memory: false }), { h } = e;
+for (const driver of ["user", "model"] as const) test(`${driver}: no-plan/no-code learning pauses and resumes its actual saved journey without saving memory notes`, async (t) => {
+	const e = await learning(t, { driver, approach: "explain", linked: false }), { h } = e;
 	await h.say("Discuss assignment without creating a mandatory path", [said("Assignment rebinds the left-hand name.")]);
-	assert.equal(e.path(), undefined); assert.equal(e.memory.snapshot().enabled, false); assert.equal(e.record().planId, undefined);
-	await prepare(e); await submit(e); await until(() => !h.session.isStreaming); await h.turn(); const contexts = structuredClone(e.record().contexts), evidence = structuredClone(e.record().evidence);
+	assert.equal(e.path(), undefined); assert.equal(e.memory.snapshot().enabled, true); assert.deepEqual(e.memory.snapshot().observations, []); assert.equal(e.record().planId, undefined);
+	await prepare(e); await submit(e); await until(() => !h.session.isStreaming); await h.turn();
+	assert.equal(e.path()!.position, 0); h.click("Next lesson", true); await h.turn(); const contexts = structuredClone(e.record().contexts), evidence = structuredClone(e.record().evidence);
 	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.record().profile, learning: { enabled: false, approach: "explain" } } }));
-	assert.match(h.text(), /KEY_RIGHT/); assert.deepEqual(e.record().contexts, contexts); assert.deepEqual(e.record().evidence, evidence);
+	h.click("Predict assign"); e.answer(); assert.match(h.text(), /KEY_RIGHT/); assert.deepEqual(e.record().contexts, contexts); assert.deepEqual(e.record().evidence, evidence);
 	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.record().profile, learning: { enabled: true, approach: "explain" } } }));
 	assert.equal(e.path()!.position, 1); assert.match(h.text(), /KEY_RIGHT/); assert.deepEqual(e.work().cards, {});
 	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { status: "finished" }));
 	await open(h, e.id); assert.equal(e.record().status, "finished"); assert.equal(e.path()!.position, 1); assert.deepEqual(e.record().evidence, evidence);
-	assert.equal(e.memory.snapshot().enabled, false); assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.errors, []);
+	assert.equal(e.memory.snapshot().enabled, true); assert.deepEqual(e.memory.snapshot().observations, []); assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.errors, []);
 });
 
 // Which relationship changes make a captured request stale is runtime-lifecycle's job; a profile change stands in for them here.

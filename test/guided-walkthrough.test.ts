@@ -44,28 +44,35 @@ for (const driver of ["user", "model"] as const) for (const linked of [false, tr
 	const e = await learning(t, { driver, approach: "explain", linked }), { h } = e;
 	assert.equal(e.path(), undefined); assert.equal(h.state.contracts.length, 0);
 	assert.doesNotMatch(h.text(), /starting questions|you explain it back/i);
-	h.state.script = [[call("walkthrough-plan", "pair_lesson", { action: "plan", basis: "Trace the requested startup example", evidence: [], steps: [read, { ...read, title: "Follow the connection" }] })],
-		[call("walkthrough-teach", "pair_lesson", { action: "teach", cards: [{ title: "Entry point", body: "The program starts here.", at: { path: "a.txt", start_line: 1, end_line: 1 } }, { title: "Configuration", body: "Configuration determines the next connection." }] })], []];
+	const path = () => e.work().lessonPath!, first = () => path().lessons[0];
+	h.state.script = [[call("walkthrough-plan", "pair_lesson", { action: "plan", basis: "Trace the requested startup example", evidence: [], lessons: [{ title: read.title }, { title: "Follow the connection" }] })],
+		[call("walkthrough-teach", "pair_lesson", { action: "teach", content: [{ kind: "code", title: "Entry point", body: "The program starts here.", at: { path: "a.txt", start_line: 1, end_line: 1 } }, { kind: "read", title: "Configuration", body: "Configuration determines the next connection." }] })], []];
 	h.click("Start learning", true); await until(() => !!h.result("walkthrough-teach") && !h.session.isStreaming); await h.turn();
 	assert.equal(h.result("walkthrough-plan")?.isError, false); assert.equal(h.result("walkthrough-teach")?.isError, false);
-	assert.deepEqual(e.path()!.evidence, []); assert.equal(e.path()!.position, 0); assert.equal(e.step().cards!.length, 2);
-	assert.deepEqual(e.step().cards![0].at, { path: "a.txt", start_line: 1, end_line: 1 });
+	assert.equal(e.path(), undefined, "new teaching is native, not a legacy journey");
+	assert.deepEqual(path().evidence, []); assert.equal(path().position, 0); assert.equal(first().steps.length, 2);
+	const entry = first().steps[0]; assert.equal(entry.kind, "code");
+	assert.deepEqual(entry.kind === "code" && entry.at, { path: "a.txt", start_line: 1, end_line: 1 });
 	assert.deepEqual(e.record().evidence, {}); assert.deepEqual(e.work().cards, {});
 	assert.match(h.state.contracts.at(-1)!, /Guided walkthrough/); assert.match(h.state.contracts.at(-1)!, /evidence: \[\]/);
 	assert.ok(!h.state.tools.at(-1)!.includes("write")); assert.equal(h.read("a.txt"), "before\n");
-	e.go("Open step"); assert.match(h.text(), /Cards \(2\)/); h.key("c");
-	assert.match(h.text(), /a\.txt:1/); assert.match(h.text(), /1 │ before/);
+	e.go("Open step"); assert.match(h.text(), /2 steps · 0 to do/);
+	assert.match(h.text(), /a\.txt:1/); assert.match(h.text(), /Enter opens the real file/);
 	assert.doesNotMatch(h.text(), /Do it myself|Previous card|╌╌ Next/);
-	const barRow = (width: number) => h.text(width).split("\n").findIndex((line) => line.includes("→ Cards"));
+	const barRow = (width: number) => h.text(width).split("\n").findIndex((line) => line.includes("→ Lesson"));
 	const rows = [64, 80, 130].map(barRow);
-	h.key("n"); assert.equal(e.path()!.position, 0, "card detail cannot continue a step");
-	h.key(">"); assert.equal(e.path()!.position, 0, "card navigation is not a check or step completion");
+	h.key(">"); assert.equal(path().position, 0, "Step navigation is not a check or Lesson completion");
 	assert.match(h.text(), /Configuration determines the next connection/); assert.doesNotMatch(h.text(), /Do it myself|╌╌ Next/);
 	assert.deepEqual([64, 80, 130].map(barRow), rows, "changing cards does not change the reader level");
-	h.state.script = [[call("next-reading", "pair_lesson", { action: "teach", cards: [{ title: "Connection", body: "The parsed configuration supplies the connection details." }] })], []];
-	h.key(KEY.esc); h.click("Next step", true); await until(() => e.path()?.position === 1 && !h.session.isStreaming); await h.turn();
+	const turns = h.state.contracts.length;
+	h.click("Next lesson", true); await h.turn(); assert.equal(path().position, 1);
+	assert.equal(h.state.contracts.length, turns, "Next opens the untaught Lesson without asking the model");
+	assert.equal(path().lessons[1].state, "untaught");
+	h.state.script = [[call("next-reading", "pair_lesson", { action: "teach", content: [{ kind: "read", title: "Connection", body: "The parsed configuration supplies the connection details." }] })], []];
+	h.click("Write lesson", true); await until(() => !!h.result("next-reading") && !h.session.isStreaming); await h.turn();
+	assert.equal(h.result("next-reading")?.isError, false); assert.equal(path().lessons[1].state, "taught");
 	assert.deepEqual(e.record().evidence, {}); assert.equal(e.record().completedTasks, undefined);
-	await open(h, e.id); assert.equal(e.path()!.position, 1); assert.equal(e.path()!.steps[0].cards!.length, 2);
+	await open(h, e.id); assert.equal(path().position, 1); assert.equal(first().steps.length, 2);
 	for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 	assert.deepEqual(h.errors, []);
 });
@@ -74,7 +81,7 @@ for (const editor of [false, true]) test(`Enter on a code-linked read card ${edi
 	const e = await learning(t, { approach: "explain", editor }), { h } = e;
 	await e.save((w) => planPath(w, e.task, 0, "Trace the source", [], [read]));
 	await e.save((w) => teachStep(w, e.task, 1, e.step().id, [{ title: "Entry", body: "Look at this saved line.", at: { path: "a.txt", start_line: 1, end_line: 1 } }]));
-	e.go("Open step"); h.key("c"); assert.match(h.text(), /1 │ before/);
+	e.go("Open step"); assert.match(h.text(), /a\.txt:1/); assert.match(h.text(), /Enter opens the real file/);
 	h.key(KEY.enter); await h.turn();
 	if (editor) assert.deepEqual(h.state.views.find(([name]) => name === "open_location")?.[1], { path: "a.txt", start_line: 1, end_line: 1 });
 	else { assert.match(h.text(), /Connect your editor to open files/); assert.match(h.text().replace(/\s+/g, " "), /Start Pair from VS Code or Emacs/); }

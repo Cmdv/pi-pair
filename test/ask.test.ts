@@ -143,7 +143,8 @@ test("Pair questions show the actual prompt and typed path, including at narrow 
 	assert.deepEqual((await tabs(questions.slice(0, 1), [DOWN, DOWN, ENTER, " ", ENTER, ESC, ESC])).answers, [null]);
 	const multiline = await tabs(questions.slice(0, 1), [DOWN, DOWN, ENTER, "First line", "\x1b[13;2u", "Second line", ENTER]);
 	assert.deepEqual(multiline.answers, [{ answer: "First line\nSecond line", typed: true }]);
-	assert.ok(multiline.screens.at(-1)!.split("\n").length > multiline.screens[3].split("\n").length, "the field grows for a second line");
+	assert.match(multiline.screens.at(-1)!, /First line[\s\S]*Second line/, "both typed lines remain visible");
+	assert.equal(multiline.screens.at(-1)!.split("\n").length, multiline.screens[3].split("\n").length, "the question keeps its bounded outer frame");
 });
 
 test("sequential cancellation rejects late choices and typed text without opening another prompt", async () => {

@@ -161,8 +161,9 @@ once which function made it."
     (pop-to-buffer buffer)))
 
 ;;;###autoload
-(defun pi-pair-switch ()
-  "Switch to the sole Pair terminal, or choose among several, without starting Pi."
+(defun pi-pair-switch (&optional preserve-window)
+  "Switch to the sole Pair terminal, or choose among several, without starting Pi.
+With PRESERVE-WINDOW, select an already visible terminal without changing its layout."
   (interactive)
   (let* ((buffers (cl-remove-if-not (lambda (buffer) (buffer-local-value 'pi-pair-terminal--bridge buffer)) (buffer-list)))
          (source (unless pi-pair-terminal--bridge (current-buffer))))
@@ -171,7 +172,8 @@ once which function made it."
                       (get-buffer (completing-read "Pair terminal: " (mapcar #'buffer-name buffers) nil t))
                     (car buffers))))
       (when source (with-current-buffer buffer (setq pi-pair-terminal--source source)))
-      (pi-pair-terminal--display buffer)
+      (let ((window (and preserve-window (get-buffer-window buffer (selected-frame)))))
+        (if window (select-window window) (pi-pair-terminal--display buffer)))
       (pi-pair-terminal--evil-emacs-state))))
 
 ;;;###autoload
@@ -179,7 +181,21 @@ once which function made it."
   "Return from a Pair terminal to its source buffer, leaving Pi running."
   (interactive)
   (unless (buffer-live-p pi-pair-terminal--source) (user-error "The source buffer is no longer available"))
-  (pop-to-buffer pi-pair-terminal--source))
+  (let ((window (get-buffer-window pi-pair-terminal--source (selected-frame))))
+    (if window (select-window window) (pop-to-buffer pi-pair-terminal--source))))
+
+;;;###autoload
+(defun pi-pair-toggle ()
+  "Toggle between a Pair terminal and its source buffer without starting Pi.
+Keep visible windows at their current sizes and positions.
+From another buffer, switch to the sole Pair terminal or choose among several."
+  (interactive)
+  (if pi-pair-terminal--bridge
+      (pi-pair-to-editor)
+    (pi-pair-switch t)))
+
+;; Match VS Code's macOS shortcut: Command is Super and Option is Meta.
+(global-set-key (kbd "s-M-p") #'pi-pair-toggle)
 
 (defun pi-pair-terminal--project-launch (directory &optional handoff origin)
   "Launch DIRECTORY after the old terminal exits, retaining HANDOFF on failure."

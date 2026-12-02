@@ -66,12 +66,16 @@ test("correction retains identity, provenance and date; forgetting retains a pro
 	const after = await memory.forget(corrected, "Closures"); assert.equal(after.observations.length, 0); assert.ok(after.revision > corrected.revision);
 	await assert.rejects(memory.approve(before, draft()), /changed/);
 });
-test("disable retains inspection/correction/forget but refuses stale or new collection", async (t) => {
-	const { memory } = fixture(t); const s = await memory.approve(memory.snapshot(), draft()), off = await memory.setEnabled(s, false);
-	assert.equal(new LearningMemory(memory.agentDirectory).snapshot().enabled, false);
-	assert.equal(off.observations.length, 1); await assert.rejects(memory.approve(s, draft()), /changed/); await assert.rejects(memory.approve(off, draft()), /Enable/);
-	const corrected = await memory.correct(off, off.observations[0].id, { summary: "Corrected while disabled." });
-	assert.equal((await memory.forgetObservation(corrected, corrected.observations[0].id)).observations.length, 0);
+test("legacy Off cannot disable learning memory or erase notes; stale revisions still fail closed", async (t) => {
+	const { memory } = fixture(t); const s = await memory.approve(memory.snapshot(), draft());
+	const db = new DatabaseSync(memory.database);
+	try { db.exec("UPDATE learning_memory_settings SET enabled = 0, preferences_revision = 'legacy-off', revision = revision + 1 WHERE id = 1"); } finally { db.close(); }
+	const current = new LearningMemory(memory.agentDirectory).snapshot();
+	assert.equal(current.enabled, true); assert.deepEqual(current.observations, s.observations);
+	await assert.rejects(memory.approve(s, draft()), /changed/);
+	const saved = await memory.approve(current, draft({ concept: "Promises" })); assert.equal(saved.observations.length, 2);
+	const corrected = await memory.correct(saved, saved.observations[0].id, { summary: "Corrected with automatic memory." });
+	assert.equal((await memory.forgetObservation(corrected, corrected.observations[0].id)).observations.length, 1);
 });
 test("cancellation at the transaction's final guard rolls back data and releases the shared lease", async (t) => {
 	const { memory, root } = fixture(t); const s = await memory.approve(memory.snapshot(), draft());
@@ -85,8 +89,8 @@ test("cancellation at the transaction's final guard rolls back data and releases
 });
 test("portable JSON import/export is private, reviewed, idempotent and preserves project metadata", async (t) => {
 	const { memory, home } = fixture(t); const original = await memory.approve(memory.snapshot(), draft()), path = join(home, "backup.json"); memory.export(original, path);
-	const other = new LearningMemory(join(home, "second-user")), off = await other.setEnabled(other.snapshot(), false), imported = await other.importReviewed(off, other.readImport(path));
-	assert.equal(imported.enabled, false); assert.equal(imported.observations.length, 1); assert.ok(imported.observations[0].importedAt); assert.deepEqual(imported.observations[0].project, project);
+	const other = new LearningMemory(join(home, "second-user")), imported = await other.importReviewed(other.snapshot(), other.readImport(path));
+	assert.equal(imported.enabled, true); assert.equal(imported.observations.length, 1); assert.ok(imported.observations[0].importedAt); assert.deepEqual(imported.observations[0].project, project);
 	assert.equal((await other.importReviewed(imported, other.readImport(path))).observations.length, 1);
 	assert.throws(() => memory.export(original, path), /EEXIST/);
 	for (const reserved of [memory.database, memory.database + "-wal", join(dirname(memory.database), "writer.lock")]) assert.throws(() => memory.export(original, reserved), /separate/);
@@ -102,7 +106,7 @@ test("invalid imports, corrupt databases and symlinks fail closed", async (t) =>
 	rmSync(data); symlinkSync(path, data); assert.throws(() => memory.snapshot(), /Unsafe/);
 });
 test("ambiguous locks are not stolen and same-process queued writers cannot lose updates", async (t) => {
-	const { memory, root } = fixture(t); const before = await memory.setEnabled(memory.snapshot(), true), lock = join(root, "writer.lock"); writeFileSync(lock, "", { mode: 0o600 });
+	const { memory, root } = fixture(t); const before = memory.snapshot(), lock = join(root, "writer.lock"); mkdirSync(root, { recursive: true, mode: 0o700 }); writeFileSync(lock, "", { mode: 0o600 });
 	await assert.rejects(memory.approve(before, draft()), /Another Pair/); rmSync(lock);
 	const other = new LearningMemory(memory.agentDirectory), results = await Promise.allSettled([memory.approve(before, draft()), other.approve(before, draft({ concept: "Promises" }))]);
 	assert.equal(results.filter((r) => r.status === "fulfilled").length, 1); assert.equal(memory.snapshot().observations.length, 1);
@@ -124,13 +128,13 @@ test("memory has an independent short-lived queue and revisions, and survives pr
 		// A real workspace publication must preserve memory and its independent revisions.
 		const work = (await store.createWork({ title: "Local Work", profile: defaultProfile() })).value;
 		assert.equal(memory.available(saved), true); assert.deepEqual(memory.snapshot(), saved);
-		const off = await memory.setEnabled(saved, false);
+		const corrected = await memory.correct(saved, saved.observations[0].id, { summary: "A separate reviewed correction." });
 		assert.deepEqual(store.inspect()!.works[work.id], work);
 		// Project deletion cannot cascade into memory.
 		const db = new DatabaseSync(memory.database);
 		try { db.exec("PRAGMA foreign_keys = ON"); db.prepare("DELETE FROM projects WHERE id = ?").run(location.projectId); }
 		finally { db.close(); }
-		assert.equal(store.inspect(), undefined); assert.deepEqual(memory.snapshot(), off);
+		assert.equal(store.inspect(), undefined); assert.deepEqual(memory.snapshot(), corrected);
 	} finally { await store.release(); }
 });
 test("memory uses the catalog's project identity and resolves remembered roots from subdirectories", async (t) => {
@@ -142,7 +146,7 @@ test("memory uses the catalog's project identity and resolves remembered roots f
 	assert.deepEqual((await memory.approve(memory.snapshot(), draft({ project }))).observations[0].project, project);
 });
 test("simultaneous processes serialize shared persistence without lost observations", async (t) => {
-	const { memory } = fixture(t); await memory.setEnabled(memory.snapshot(), true);
+	const { memory } = fixture(t);
 	const url = new URL("../src/core/memory/memory.ts", import.meta.url).href;
 	const script = `import {LearningMemory} from ${JSON.stringify(url)}; const m=new LearningMemory(process.argv[1]), s=m.snapshot(); process.send('ready'); process.on('message', async d=>{try {await m.approve(s,d);process.send('saved')}catch(e){process.send(e.message)}finally{process.disconnect()}});`;
 	const children = [0, 1].map(() => spawn(process.execPath, ["--input-type=module", "-e", script, memory.agentDirectory], { stdio: ["ignore", "pipe", "pipe", "ipc"] }));

@@ -45,7 +45,7 @@ export class Run {
 	}
 	/** Captured lesson position; updated only by this request's successful guarded saves. */
 	lesson?: { revision: number; step?: string; native?: true; pathId?: string; lesson?: string; planning?: true };
-	/** Captured consent/data revision, never restored or exposed as teaching context. */
+	/** Captured memory revisions, never restored or exposed as teaching context. */
 	memory?: import("../../core/memory/memory.ts").MemorySnapshot;
 	memoryProject?: import("../../core/memory/memory.ts").MemoryProject;
 	/** Local topic captured at delivery; never send this detailed text to the global store. */

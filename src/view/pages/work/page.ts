@@ -212,6 +212,6 @@ function workStep(c: Ctx, nav: Nav): Step {
 		: has("Reopen task") ? has("Finish Work") ? "All tasks are done. Choose Finish Work, or Continue task to make more changes." : "Choose another task, or Continue task to make more changes."
 		: has("Check my changes") ? "Write and save your code, then choose Verify code. Ask here if you are stuck." : undefined;
 	const checkReason = actualShell(c.shell).editor.unavailable("buffer_state");
-	return { title: "", lines: [], hideStatus: true, chatNote, labels, reasons: { "Check my changes": checkReason, ...(busy && labels.includes("Start task") ? { "Start task": "Start task once Pi has finished the current request." } : {}) }, disabled: labels.filter((label) => !allowed.includes(label) || label === "Check my changes" && !!checkReason),
-		keys: { "Start task": "S" }, act: (label) => nav.work(label === "Finish Work…" ? "Finish Work" : label) };
+	return { title: "", lines: [], hideStatus: true, chatNote, labels, reasons: { "Check my changes": checkReason, ...(busy && labels.includes("Start task") ? { "Start task": "Begin task once Pi has finished the current request." } : {}) }, disabled: labels.filter((label) => !allowed.includes(label) || label === "Check my changes" && !!checkReason),
+		keys: { "Start task": "b" }, act: (label) => nav.work(label === "Finish Work…" ? "Finish Work" : label) };
 }

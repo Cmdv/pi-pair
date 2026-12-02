@@ -86,11 +86,11 @@ test("Work follows moved order, warns before deliberate skip-ahead, and never co
 	assert.deepEqual(ids(h), ["2", "1"]); assert.deepEqual(h.snapshot().works, before.works);
 	const page = h.text(); assert.ok(page.indexOf("2 Second") < page.indexOf("1 First"), page);
 	await h.pick("1  First");
-	const calls = h.state.contracts.length; await h.pick("Start task", true);
-	assert.match(h.text(), /Start task 1 out of order/); assert.match(h.text(), /2 · Second/);
+	const calls = h.state.contracts.length; await h.pick("Begin task", true);
+	assert.match(h.text(), /Begin task 1 out of order/); assert.match(h.text(), /2 · Second/);
 	h.key(KEY.esc); await h.turn(); assert.equal(h.state.contracts.length, calls);
 	assert.ok(!h.record().completedTasks?.includes("2"));
-	h.state.script = [[]]; await h.pick("Start task", true); await h.pick("Start out of order");
+	h.state.script = [[]]; await h.pick("Begin task", true); await h.pick("Begin out of order");
 	assert.equal(h.state.contracts.length, calls + 1);
 	assert.ok(!h.record().completedTasks?.includes("2"));
 	assert.ok(!h.work().progress["2"]?.started);

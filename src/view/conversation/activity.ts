@@ -75,7 +75,7 @@ export function openActivityError(c: Ctx, nav: Pick<Nav, "modal">, request?: Sco
 	if (!detail) return false;
 	const prompt = c.s.prompt;
 	c.s.prompt = false;
-	nav.modal({ kind: "choice", title: failure ? "Tool error" : "Activity details", text: detail.text, reading: true, toolError: detail.label,
+	nav.modal({ kind: "choice", helpTopic: c.s.place === "work" || c.s.place === "learn" ? "dialog:work-error" : undefined, title: failure ? "Tool error" : "Activity details", text: detail.text, reading: true, toolError: detail.label,
 		options: [["Dismiss", detail.dismiss], ["Close", () => {}]], close: () => { c.s.prompt = prompt; } });
 	return true;
 }
@@ -101,8 +101,9 @@ export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, build?: { scope: s
 		if (!failure || wholePlan(c)) return;
 		sheet.activityMinRows = 1;
 		sheet.activity = (width, maxRows) => {
-			sheet.activityRects = maxRows > 0 ? [{ ...errorAction, x: 0, y: 0, w: width, h: 1, region: "page", act: () => openActivityError(c, nav, failure.scope) }] : [];
-			return maxRows > 0 ? [warningLine(c.p, width, `${failure.text.replace(/…$/, "")} failed`)] : [];
+			const action = errorAction(sheet);
+			sheet.activityRects = maxRows > 0 ? [{ ...action, x: 0, y: 0, w: width, h: 1, region: "page", act: () => openActivityError(c, nav, failure.scope) }] : [];
+			return maxRows > 0 ? [warningLine(c.p, width, `${failure.text.replace(/…$/, "")} failed`, action.key)] : [];
 		};
 		return;
 	}
@@ -115,8 +116,9 @@ export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, build?: { scope: s
 	const warning = plan?.error ? "Outline hit a problem; drafts and answers are kept." : failure ? `${failure.text.replace(/…$/, "")} failed` : undefined;
 	sheet.activityMinRows = warning ? 1 : 0;
 	sheet.activity = (width, maxRows) => {
-		const lines = region.render({ theme: c.t, p: c.p, width, maxRows, active: true, items, warning });
-		sheet.activityRects = region.warningRow >= 0 ? [{ ...errorAction, x: 0, y: region.warningRow, w: width, h: 1, region: "page", act: () => openActivityError(c, nav) }] : [];
+		const action = errorAction(sheet);
+		const lines = region.render({ theme: c.t, p: c.p, width, maxRows, active: true, items, warning, warningKey: action.key });
+		sheet.activityRects = region.warningRow >= 0 ? [{ ...action, x: 0, y: region.warningRow, w: width, h: 1, region: "page", act: () => openActivityError(c, nav) }] : [];
 		return lines;
 	};
 }
@@ -130,13 +132,12 @@ function buildActivity(c: Ctx, sheet: Sheet, nav: Nav, region: ActivityRegion, r
 		if (failure && openActivityError(c, nav, run.scope)) return;
 		const steps = actualShell(c.shell).conversation.steps(visibleKeys(c), run.scope, c.ctx.cwd, "request");
 		const glyph = (state?: string) => state === "error" ? "!" : state === "running" ? "⠸" : state === "cancelled" ? "○" : "✓";
-		nav.modal({ kind: "choice", title: `Request details · ${scope}`, reading: true, options: [["Close", () => {}]],
+		nav.modal({ kind: "choice", helpTopic: "dialog:work-activity", title: `Request details · ${scope}`, reading: true, options: [["Close", () => {}]],
 			text: ["Snapshot · captured while Pi was working.", "", ...steps.length ? steps.map((step) => `${glyph(step.state)} ${safeText(step.text)}`) : ["No steps in this request yet."]].join("\n") });
 	};
 	mountLiveActivityStrip(sheet, p, { label: name, act: details }, failure && `${failure.text.replace(/…$/, "")} failed`, (width, room) => {
 		const inner = region.render({ theme: c.t, p, width, maxRows: room + 2, active: true, items }).slice(1, -1).filter((row) => stripTerminalSequences(row).trim());
 		if (!inner.length) inner.push(` ${p.fg("muted", truncateToWidth(fallback(run), Math.max(1, width - 2), "…"))}`);
-		if (!failure && inner.length < room) inner.push(`  ${p.fg("dim", truncateToWidth("Browsing never stops the model.", Math.max(0, width - 3), "…"))}`);
 		return inner;
 	});
 }

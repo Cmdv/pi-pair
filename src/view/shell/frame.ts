@@ -27,6 +27,7 @@ import { paletteFor } from "../theme/palette.ts";
 import { pageColour } from "../theme/pages.ts";
 import { openWorkCard } from "../pages/work/cards.ts";
 import { userMessage } from "../../core/messages.ts";
+import { helpEntry, helpFrame } from "../help/reader.ts";
 
 export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 	const { place } = c.s;
@@ -70,6 +71,7 @@ const page = (c: Ctx, nav: Nav) => c.s.previewProject && !foreignWork(c) ? proje
 export const frame = (c: Ctx, nav: Nav, h: number, native?: string[]): string[] => painting(() => draw(c, nav, h, native));
 function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const actual = c.s;
+	if (actual.help) return helpFrame(c, h);
 	const areas: TextArea[] = actual.textAreas = [];
 	if (actual.error) {
 		const scroll = { ...actual.scroll }; delete scroll.modalTab;
@@ -78,14 +80,21 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	// Below the two Pair bands: the trail, a spacing row (dropped first on short terminals), then the chosen item's title.
 	const { s, t, shell, ctx, w } = c, workspace = ["plan", "task", "work", "learn", "tasks"].includes(s.place), spaced = h >= 20;
 	const headRows = s.place === "talk" ? 1 : 1 + (spaced ? 1 : 0) + (s.place === "home" ? 0 : 1), headerH = 2 + headRows;
-	const footerH = s.place === "talk" && s.nativeChat && !s.modal && !filterOf(s).typing ? 0 : 1, pageH = h - headerH - footerH;
+	const footerH = 1;
+	let pageH = h - headerH - footerH;
 	const dropdown = s.modal?.kind === "choice" && s.modal.anchor ? s.modal : undefined;
 	if (dropdown) s.reveal = true; // Keep its field visible when a narrow resize wraps the filter row.
 	// Home supplies its own one-cell inset for labels and row cursors.
 	const gutter = s.place === "home" ? 0 : 1;
 	// A page-owned dropdown keeps the page active; a dropdown inside a modal must not undim the page behind that modal.
 	const p = painter(t, !s.modal || !!dropdown && !dropdown.returnSetup && !dropdown.returnSettings, pageColour(s.place)), pc = { ...c, p, w: Math.max(1, w - (workspace || chatPage(c) ? 0 : 2 + gutter)), h: Math.max(1, pageH) }, rects: Rect[] = [];
-	if (h < 12 || w < 38) { actual.rects = []; actual.navRects = []; return height([fitTo(`  ${t.fg("accent", t.bold("PAIR"))}  ${t.fg("dim", "Pi needs the room below; the view comes back when it closes")}`, w)], h).map((line) => fitTo(line, w)); }
+	if (h < 12 || w < 38) {
+		const entry = helpEntry(c, Math.max(0, h - 1)); entry.rect.act = nav.help;
+		actual.rects = [entry.rect]; actual.navRects = [];
+		const lines = height([fitTo(`  ${t.fg("accent", t.bold("PAIR"))}  ${t.fg("dim", "Pi needs the room below; the view comes back when it closes")}`, w)], h).map(line => fitTo(line, w));
+		if (h) lines[h - 1] = compositeTuiLine(lines[h - 1], entry.text, entry.rect.x, entry.rect.w, w);
+		return lines;
+	}
 	if (listy(pc)) s.chatFocus = undefined;
 	let sheet: Sheet;
 	// Build the actual visible lanes before acknowledging a reply: lists and folded rails do not show it.
@@ -124,8 +133,12 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	if (s.inPanel && sheet.area !== "changes" && (!sheet.chat || !sheet.side || sheet.side.chat || sheet.side.area === "talkrail")) s.inPanel = false;
 	if (sheet.chat && !s.inPanel && !s.listFocus && !s.sel[s.place]?.startsWith("now")) s.chatFocus = "main";
 	else if (s.listFocus || !sheet.side?.chat || s.chatFocus === "main") s.chatFocus = undefined;
-	// The page bar includes its spacer and any wrapped actions; its last row uses the shell footer.
-	const fixedH = Math.min(sheet.fixed?.lines.length ?? 0, pageBarRoom(pageH)), bodyH = pageH - Math.max(0, fixedH - 1);
+	// Share the page bar's last row when Help fits. A crowded bar keeps every control and gains a separate footer row.
+	const entry = helpEntry(c, h - 1), lastBar = sheet.fixed?.lines[Math.min(sheet.fixed.lines.length, pageBarRoom(pageH)) - 1];
+	const separateHelp = lastBar !== undefined && W(stripTerminalSequences(lastBar).trimEnd()) + 2 > entry.rect.x;
+	if (separateHelp) { pageH--; pc.h = Math.max(1, pageH); }
+	// Take the extra row from content, not from controls that were already visible.
+	const fixedH = Math.min(sheet.fixed?.lines.length ?? 0, pageBarRoom(pageH + (separateHelp ? 1 : 0))), bodyH = pageH - Math.max(0, fixedH - 1);
 	// Chats and a folded conversation's rail reclaim the outer right padding and scrollbar column; ordinary lanes keep their gutters.
 	const inset = workspace || sheet.chat ? 0 : gutter, mainW = sheet.side ? sheet.split : workspace || sheet.chat ? w : Math.max(1, w - 2 - inset);
 	if (!workspace && (!s.previewProject || foreignWork(pc)) && showsItem(pc)) {
@@ -151,6 +164,23 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const sideTop = sheet.rail ? headH : 0, sideRoom = bodyH - sideTop, lower = sheet.side?.fixed;
 	const sideFixedH = sheet.side?.fixedRows?.(sideRoom) ?? Math.min((lower?.lines.length ?? 0) + (lower?.sticky.length ?? 0), Math.max(0, sideRoom - 3));
 	const sideBodyH = bodyH - sideFixedH;
+	const headingRows = (part: Sheet, rows: number) => {
+		const limit = Math.max(0, rows - 1);
+		let heading = part.sticky.map((line, y) => ({ line, y }));
+		if (heading.length > limit) heading = heading.filter(({ line }) => W(line) > 0);
+		return heading.length > limit ? limit ? [...heading.slice(0, limit - 1), heading.at(-1)!] : [] : heading;
+	};
+	// Short introductory text needs no focus stop; its list below receives the keys directly.
+	const selectedIntro = sheet.rects.find(rect => rect.overflowOnly && rect.id === s.sel[s.place]);
+	const readingRows = Math.max(0, mainBodyH - headH - headingRows(sheet, mainBodyH - headH).length);
+	sheet.rects = sheet.rects.filter(rect => !rect.overflowOnly || rect.h > readingRows);
+	if (selectedIntro && !sheet.rects.includes(selectedIntro)) {
+		const next = sheet.rects.find(rect => !rect.mouseOnly && rect.w > 0 && rect.y >= selectedIntro.y + selectedIntro.h);
+		if (next) {
+			s.sel[s.place] = next.id; if (!s.listFocus && !s.chatFocus) s.reveal = true;
+			return frame({ ...c, s: actual }, nav, h, native);
+		}
+	}
 	const readerRects = sheet.stepReader ? [sheet.stepReader.list, sheet.stepReader.text].flatMap((part) => [...part.rects, ...part.stickyRects]) : [];
 	const fullRects: Rect[] = [...readerRects, ...sheet.rects.map((r) => ({ ...r, w: Math.min(r.w, mainW - railOff - r.x) })), ...sheet.stickyRects.map((r) => ({ ...r, w: Math.min(r.w, mainW - railOff - r.x) })), ...(sheet.rail?.rects ?? []).map((r) => ({ ...r, w: Math.min(r.w, railW - r.x) }))];
 	if (sheet.side) {
@@ -177,17 +207,16 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const lane = (part: Sheet, name: "main" | "side", left: number, width: number, rows = bodyH, top = headerH, area: string = name) => {
 		// A chat, and a folded conversation's rail, run to the screen's edge without the lane's gutter.
 		const key = part.scrollKey ?? scrollKey(pc, part.scrollAs ?? area), overlay = workspace || part.chat || name === "side" && (!!sheet.side?.chat || sheet.side?.area === "talkrail");
-		const limit = Math.max(0, rows - 1);
 		// Small terminals lose heading spacing before content, and retain the final status row.
-		let heading = part.sticky.map((line, y) => ({ line, y }));
-		if (heading.length > limit) heading = heading.filter(({ line }) => W(line) > 0);
-		if (heading.length > limit) heading = limit ? [...heading.slice(0, limit - 1), heading.at(-1)!] : [];
+		const heading = headingRows(part, rows);
 		const stickyH = heading.length, sticky = heading.map(({ line }) => fitTo(line, width) + (overlay ? "" : " "));
-		if (part.chat || area !== name) {
-			// In a split panel the wheel belongs to the half under the pointer, including its heading.
-			const inset = left > 0 ? 1 : 0, skip = name === "side" && lower ? 0 : stickyH;
+		if (area !== "talkrail" && width > 0 && rows > 0) {
+			// Every visible pane owns its blank space as well as its controls. Keep the chat's
+			// navigation bounds below its heading; a separate mouse target covers that heading.
+			const inset = left > 0 ? 1 : 0, skip = part.chat ? stickyH : 0;
 			const viewport: Rect = { id: part.chat ? `chat:${name}` : `viewport:${area}`, x: left - inset, y: top + skip, w: width + inset, h: rows - skip, region: "page", ...(name === "side" ? { lane: "side" } : {}), mouseOnly: true, chat: part.chat, scroll: key };
 			navRects.push(viewport); rects.push(viewport);
+			if (part.chat && skip) rects.push({ ...viewport, id: `viewport:${area}:heading`, y: top, h: skip });
 		}
 		// Hit targets follow the retained rows, not their positions before heading compaction.
 		for (const r of part.stickyRects) {
@@ -201,6 +230,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		part.fit?.(rows);
 		const content = part.virtual ?? part.lines, messages = part.rects.filter((r) => r.message), last = Math.max(0, content.length - rows);
 		const before = s.scroll[key], selection = s.chatMessage ??= {};
+		// Modal focus reveals its own controls, never a message or control in the page behind it.
+		const reveal = s.reveal && p.active;
 		let first = before ?? (part.bottom ? last : 0);
 		// Resizing the viewport follows the last message only while already at the tail.
 		// Explicit wheel/page reading keeps its message anchor as Activity or Next changes height.
@@ -208,12 +239,12 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		first = part.virtual?.align(first, following) ?? first;
 		if (following) first = last;
 		const oldTail = actual.navRects.filter((r) => r.message && (r.lane ?? "main") === name).at(-1)?.id;
-		if (messages.length && (!messages.some((r) => r.id === selection[key]) || following && !(s.reveal && s.chatFocus === name) && selection[key] === oldTail)) selection[key] = messages.at(-1)!.id;
+		if (messages.length && (!messages.some((r) => r.id === selection[key]) || following && !(reveal && s.chatFocus === name) && selection[key] === oldTail)) selection[key] = messages.at(-1)!.id;
 		const message = messages.find((r) => r.id === selection[key]);
 		const chosen = area === "steps" ? part.rects.find((r) => r.current) : part.chat && s.chatFocus === name ? message : part.rects.find((r) => !r.mouseOnly && r.id === s.sel[s.place]);
 		const changedStep = area === "steps" && chosen && s.scroll[`${key}:choice`] !== chosen.y;
 		if (area === "steps" && chosen) s.scroll[`${key}:choice`] = chosen.y;
-		if ((s.reveal || changedStep || (area === "steps" || area === "changes" || part === lower || area === "reading" && chosen?.id.startsWith("qresult:")) && (rows !== s.scroll[`${key}:rows`] || width !== s.scroll[`${key}:width`])) && chosen) {
+		if ((reveal || changedStep || (area === "steps" || area === "changes" || part === lower || area === "reading" && chosen?.id.startsWith("qresult:")) && (rows !== s.scroll[`${key}:rows`] || width !== s.scroll[`${key}:width`])) && chosen) {
 			if (chosen.h > rows) {
 				// A partly visible long message/question need not jump to its header or tail.
 				if (chosen.y + chosen.h <= first) first = chosen.y + chosen.h - rows;
@@ -318,7 +349,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 			const setup = dropdown.returnSetup, form = setup?.draft ?? { ...dropdown.returnSettings! }, width = Math.max(20, Math.min(setup ? 76 : 110, w - 6));
 			const parent = { ...pc, openDropdown: dropdown.anchor, dropdownPreview: s.modalSel, p: painter(t, true, "settings"), s: { ...s, sel: { ...s.sel }, modal: form, modalSel: setup?.selected ?? s.modalSel } };
 			const card = modalCard(parent, width, bodyH, nav), state = { top: setup?.top ?? dropdown.returnSettings!.top, end: 0, rows: 0 };
-			const shown = modalViewport(parent.p, card, width, bodyH, state, { target: `opt:${parent.s.modalSel}`, reveal: true });
+			const shown = modalViewport(parent.p, card, width, bodyH, state, { target: `opt:${parent.s.modalSel}`, reveal: true, owner: setup?.draft ?? dropdown.returnSettings });
 			const x = Math.floor((w - width) / 2), y = headerH + Math.floor((bodyH - shown.lines.length) / 2);
 			out = out.map((line, i) => i >= y && i < y + shown.lines.length ? compositeTuiLine(line, shown.lines[i - y], x, width, w) : line);
 			rects.length = 0;
@@ -330,7 +361,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		const mp = painter(t, true, pageColour(s.place, s.modal)), mw = bounds ? bounds.w : Math.max(20, Math.min(isListModal(s.modal) || s.modal.kind === "action-panel" || s.modal.kind === "settings" || s.modal.kind === "review" ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: mp, w }, mw, modalH, nav);
 		const selected = s.modal.kind === "form" ? s.modal.field : s.modalSel, tab = s.modal.kind === "ask" || s.modal.kind === "plan-brief" ? s.modal.tab : undefined;
 		const state = { top: s.scroll.modal ?? 0, end: 0, rows: 0, choice: s.scroll.modalChoice, tab: s.scroll.modalTab };
-		const shown = modalViewport(mp, card, mw, modalH, state, { choice: selected, tab,
+		const shown = modalViewport(mp, card, mw, modalH, state, { choice: selected, tab, owner: bounds ? undefined : s.modal,
 			target: s.modal.kind === "form" && selected < 2 ? `field:${selected}` : `opt:${s.modal.kind === "form" ? selected - 2 : s.modalSel}`,
 			reveal: s.reveal, caret: s.reveal && (s.modal.kind === "form" || s.modal.kind === "work-setup" || s.modal.kind === "ask" && !!s.modal.input),
 			bar: scrollbar(c, actual.error ? "error" : "modal"), redraw: c.redraw, activity: s.userScroll, progress: s.modal.kind === "plan-brief" });
@@ -351,7 +382,15 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	if (actual.error) { actual.error.top = s.scroll.modal ?? 0; actual.error.end = s.scroll["modal:end"] ?? 0; }
 	const hint = !s.prompt && !s.modal && filterOf(s).typing ? [["type", "Filter"], ["enter", "Keep filter"], ["esc", "Clear filter"]].map(([key, value]) => `${t.fg("accent", key)} ${t.fg("muted", value)}`).join("  ") : "";
 	const footer = hint ? ` ${hint}` : "";
-	if (!fixedH && footerH) out.push(footer);
+	if (!fixedH || separateHelp) out.push(footer);
 	else if (hint && s.place !== "home") out[out.length - 1] = footer;
+	out = height(out, h);
+	const bottom = h - 1;
+	if (bottom >= 0) {
+		// Only the typing hint may shorten; page actions have their own row if needed.
+		if (hint && W(stripTerminalSequences(out[bottom]).trimEnd()) > entry.rect.x) out[bottom] = fitTo(footer, entry.rect.x);
+		out[bottom] = compositeTuiLine(fitTo(out[bottom], w), entry.text, entry.rect.x, entry.rect.w, w);
+		entry.rect.act = nav.help; actual.rects.push(entry.rect);
+	}
 	return out.map((line) => fitTo(line, w));
 }

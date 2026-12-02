@@ -23,10 +23,10 @@ Work has one draft-only setup flow, reached through **New work** or a Plan's
    next field; Shift+Enter, Alt+Enter or Ctrl+J adds a line. Empty fields show
    a dim tip. Back keeps the text and choices. A Plan supplies linked Work's
    goal and task context, so linked setup skips this screen.
-4. If Learning is On and memory is Off, choose **Enable memory** or **Keep
-   memory off** in a separate step. Consent is only a draft until starting.
-5. **Start work** saves the Work and starts it. Cancel before saving publishes
-   neither Work nor memory changes. The main action is focused and first;
+4. **Start work** saves the Work and starts it. Learning uses memory automatically,
+   with no separate consent step; each new note still needs explicit review.
+   Cancel before saving publishes neither Work nor memory changes. Each step
+   focuses its first control rather than its action buttons;
    Cancel is last. Letters in a text field type normally. Typing on a choice
    goes to Name or Goal when that step has a text field.
 
@@ -46,7 +46,7 @@ text is not used as the automatic request or overwritten.
 If starting fails after saving, the dialog says that the name, Goal and profile
 were saved. **Reopen Work** opens that same record passively; it never makes a
 second Work or retries an uncertain request automatically. Plan revisions,
-current ownership, idle state and memory consent are rechecked before saving.
+current ownership and idle state are rechecked before saving.
 Opening existing Work, browsing tasks or changing Settings never auto-starts it.
 
 ## Settings for the viewed Work
@@ -54,7 +54,8 @@ Opening existing Work, browsing tasks or changing Settings never auto-starts it.
 Use **Settings** in the top header, `/pair:settings`, or `s` while browsing.
 In **Sections**, ↑/↓ selects the editor. → or Enter moves into it; ← returns
 to Sections. Esc dismisses a dropdown without choosing, or closes the main
-dialog. The title names the Work being edited; Work profile and Tests say
+dialog. Its frame and Close stay in place across sections, like Help; only the
+body scrolls. The title names the Work being edited; Work profile and Tests say
 **This Work**. Editing another Work does not adopt it or switch conversations.
 Without a Work, permissions and memory remain accessible. **Edit goals** uses
 a cancellable draft for that Work only.
@@ -80,6 +81,7 @@ only) and **Everywhere**. Paths and configuration details are behind **Show
 files**. See [permissions](permissions.md) for the gate and configuration keys.
 
 Learning memory is **Everywhere**, separate from Work-local paths and history.
-Its description precedes **Manage memory**; its database path is behind **Show
-files**. Memory is on by default, but a saved Off preference stays off unless
-you explicitly enable it. Every proposed observation still requires review.
+The section explains how reviewed notes connect ideas, improve examples and
+revisit practice. It offers no opt-in/out, browsing, search or management controls.
+Memory is used automatically while Learning is On, including for legacy Off
+stores. Every proposed observation still requires review before saving.

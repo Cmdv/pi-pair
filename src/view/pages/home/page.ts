@@ -29,7 +29,7 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	sheet.add(stacked ? [row, control] : [`${fitTo(row, markX)}${control}`]);
 	sheet.place("filter", top, 0, 8 + fieldW, 1, () => nav.filter());
 	Object.assign(sheet.rects.at(-1)!, { row: "home:controls", key: "f", label: "Filter" });
-	sheet.place("home:view", top + (stacked ? 1 : 0), viewX + 6, valueW + 6, 1, () => nav.modal({ kind: "choice", title: "View", text: "", anchor: "home:view", options: [],
+	sheet.place("home:view", top + (stacked ? 1 : 0), viewX + 6, valueW + 6, 1, () => nav.modal({ kind: "choice", helpTopic: "dialog:home-view", title: "View", text: "", anchor: "home:view", options: [],
 		choices: HOME_VIEWS.map((name) => ({ label: name, selected: s.homeView?.[name] !== false, set(value) { (s.homeView ??= {})[name] = value; } })) }));
 	Object.assign(sheet.rects.at(-1)!, { row: "home:controls", dropdown: true, key: "v", label: "View" });
 	sheet.add([""]); sheet.sticky = sheet.lines; sheet.lines = []; sheet.stickyRects = sheet.rects; sheet.rects = [];

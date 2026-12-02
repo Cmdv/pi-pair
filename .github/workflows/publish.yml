@@ -1,0 +1,87 @@
+name: Publish release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.repository == 'Cmdv/pi-pair'
+    uses: ./.github/workflows/ci.yml
+
+  marketplace:
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - run: npm --prefix editors/vscode ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: pi-pair-packages
+          path: ${{ runner.temp }}/pair-release
+      # Publish the exact VSIX inspected by CI; do not rebuild or mint a new version.
+      # --skip-duplicate allows retrying the SAME tag/commit after a later job fails.
+      - name: Publish VS Code companion using trusted publishing
+        working-directory: editors/vscode
+        env:
+          ARTIFACT_DIR: ${{ runner.temp }}/pair-release
+        run: |
+          version=$(node -p "require('./package.json').version")
+          ./node_modules/.bin/vsce publish --oidc \
+            --packagePath "$ARTIFACT_DIR/pi-pair-vscode-$version.vsix" \
+            --skip-duplicate
+
+  github-release:
+    needs: marketplace
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: pi-pair-packages
+          path: ${{ runner.temp }}/pair-release
+      - name: Create GitHub Release after Marketplace publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_COMMIT: ${{ github.sha }}
+          ARTIFACT_DIR: ${{ runner.temp }}/pair-release
+        run: |
+          version=$(node -p "require('./package.json').version")
+          backend="$ARTIFACT_DIR/pi-pair-$version.tgz"
+          test -f "$backend"
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$backend" --clobber
+          else
+            gh release create "$RELEASE_TAG" "$backend" \
+              --verify-tag --target "$RELEASE_COMMIT" \
+              --title "Pi Pair $RELEASE_TAG" --generate-notes \
+              --notes "Install the backend with: pi install git:github.com/Cmdv/pi-pair@$RELEASE_TAG
+
+          Install the matching VS Code companion from the Marketplace: cmdv.pi-pair-vscode.
+          Emacs and Neovim companions install from this repository at the same release commit/tag.
+
+          Targets Pi 1.7.0 and Node.js 22.19+; VS Code 1.140+, Emacs 29.1+ with Ghostel 0.59.0+, or Neovim 0.10+ on macOS/Linux. See the README for platform limitations and setup."
+          fi

@@ -112,7 +112,7 @@ function answerRows(c: Ctx, nav: Nav, m: Ask, inner: number, focused: boolean, m
 		const y = picks.lines.length;
 		picks.add(lines.map((line, j) => `${!j && i === q.recommended ? p.bold(p.fg("muted", "★")) : " "} ${line}`));
 		if (!saving(m, m.tab)) picks.place(`opt:${n + i}`, y, 0, inner, lines.length, () => { m.input = undefined; return chooseQuestion(s, nav, m, n + i); });
-		if (own && m.input) picks.add(inputField(c.t, m.input, chipW, true, OTHER_TIP, { box: true, maxRows }).map(line => `  ${line}`));
+		if (own && m.input) picks.add(inputField(c.t, m.input, chipW, focused, OTHER_TIP, { box: true, maxRows }).map(line => `  ${line}`));
 		else if (typed) {
 			const quoted = wrap(safeText(`“${previous.answer}”`).replace(/\s+/g, " "), Math.max(1, chipW - 3));
 			picks.add((quoted.length > 4 ? [...quoted.slice(0, 3), truncateToWidth(quoted.slice(3).join(" "), Math.max(1, chipW - 3), "…")] : quoted).map(line => `   ${p.fg("selection", "│")} ${p.fg("muted", line)}`));
@@ -168,6 +168,8 @@ export function questionPane(c: Ctx, m: Ask, width: number, nav: Nav, focused = 
 		sheet.sticky.length = room >= 6 ? 1 : 0;
 		const pickH = Math.min(picks.lines.length, Math.max(1, room - sheet.sticky.length - 1));
 		const textH = Math.max(1, room - sheet.sticky.length - pickH);
+		// Keep the outer frame fixed as questions trade space between text and answers.
+		sheet.minBodyRows = textH;
 		m.textOverflows = detail.lines.length > textH;
 		if (s.modalSel === ENTER_PANE || s.modalSel === READ_TEXT && !m.textOverflows) {
 			s.modalSel = m.tab;

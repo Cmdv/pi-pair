@@ -64,7 +64,10 @@ export function savedCardsOf(work: import("../../../core/work/presentation.ts").
 
 /** What Learning shows for the selected task: its path and selected direct Step. */
 export function lessonOf(c: Pick<Ctx, "s" | "shell" | "ctx">) {
-	const { s, shell, ctx } = c, work = shell.work(ctx.cwd), task = shell.selectedTask(ctx.cwd)?.id, journey = journeyFor(work, task);
+	return savedLesson(c.shell.work(c.ctx.cwd), c.shell.selectedTask(c.ctx.cwd)?.id, c.s);
+}
+export function savedLesson(work: import("../../../core/work/presentation.ts").WorkView, task: string | undefined, s: Ctx["s"]) {
+	const journey = journeyFor(work, task);
 	const open = s.lesson && s.lesson.task === task ? s.lesson : undefined;
 	const origin = work.origin!, goal = !task && !origin.record.planId && !origin.record.outline?.length;
 	const stepIndex = journey && open?.step ? journey.steps.findIndex((step) => step.id === open.step) : goal && !open?.overviewOnly && journey ? Math.min(journey.position, journey.steps.length - 1) : -1;

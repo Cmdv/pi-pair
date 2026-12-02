@@ -1,7 +1,7 @@
 /** Questions, interruptions and native prompt input stay with their owning Work task. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { approveTask, writeTask } from "../src/core/plans/plan.ts";
 import { savePlan } from "./fixtures/records.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
@@ -24,17 +24,32 @@ test("model questions leave a draft alone, open on request, and auto-open for an
 		assert.equal(h.state.editorText, "keep this unsent draft");
 		assert.equal(h.work().history!.filter((item) => item.kind === "question").length, 1);
 	} finally { await h.session.abort(); await running; }
+	// Goal-led Work uses the same dialog without a Plan or a Tasks rail.
+	const goal = (await h.edit(s => s.createWork({ title: "Solo questions" }))).value;
+	await h.command(`/pair:start --session ${JSON.stringify({ id: goal.id })}`); h.key(KEY.focus); h.key("w");
 	// An explanation in this turn no longer suppresses the automatic question dialog.
 	h.state.editorText = ""; h.key("i");
 	const pendingQuestion = "What should follow the explanation?";
-	h.state.script = [[{ type: "text", text: "Read this explanation before deciding." }, call("explained-question", "pair_ask", { questions: [{ label: "Followup", question: pendingQuestion, options: ["Review", "Continue"] }] })]];
+	const explanation = ["Read this explanation before deciding.", ...Array.from({ length: 80 }, (_, i) => `Background row ${String(i + 1).padStart(2, "0")} before choosing.`)].join("\n");
+	await h.say("Earlier context", [{ type: "text", text: explanation }]);
+	h.key(KEY.focus); h.draw();
+	h.mouse({ type: "wheel", x: 10, y: 12, wheelDelta: -999 }); h.draw(); h.click("Earlier context");
+	h.mouse({ type: "wheel", x: 10, y: 12, wheelDelta: 999 }); h.draw();
+	h.state.script = [[{ type: "text", text: explanation }, call("explained-question", "pair_ask", { questions: [{ label: "Followup", question: pendingQuestion, options: ["Review", "Continue"] }] })]];
 	const explained = h.session.prompt("Explain, then ask");
 	try {
 		await until(() => h.nativeDock().includes("? questions"));
 		assert.match(h.text(), /Pair question/);
 		assert.equal(h.draw().join("\n").split("Pair question").length - 1, 1, "the dialog title is not repeated inside it");
 		assert.equal(h.draw().join("\n").split(pendingQuestion).length - 1, 1, "the automatic dialog hides its pending chat copy");
-		h.key(KEY.right); h.key(KEY.enter); h.key(KEY.enter); await explained; await h.turn();
+		// At 130 columns the centred 76-column dialog leaves these chat cells uncovered.
+		const background = () => h.draw().slice(7, -2).map(line => stripTerminalSequences(line).slice(0, 24));
+		const before = background(); assert.match(before.join("\n"), /Background row/);
+		for (const key of [KEY.down, KEY.up, KEY.tab, "\x1b[Z"]) {
+			h.key(key); assert.deepEqual(background(), before, "answer focus does not reveal a background chat message");
+		}
+		h.key(KEY.enter); assert.deepEqual(background(), before, "saving an answer leaves the background in place");
+		h.key(KEY.enter); await explained; await h.turn();
 	} finally { await h.session.abort(); await explained; }
 	// A new question-first turn can auto-open despite the previous turn's explanation.
 	h.state.script = [[call("fresh-question", "pair_ask", { questions: [{ label: "Fresh", question: "Which direction now?", options: ["Left", "Right"] }] })]]; const again = h.session.prompt("A new question first");

@@ -4,7 +4,7 @@ import { fitTo, height, spread, W, wrap, safeText, type Status, type Tone } from
 import { chipRow, filledChip } from "./chip.ts";
 import { paletteFor } from "../theme/palette.ts";
 import { isOn, type Ctx, type Filter, type Rect } from "../shell/state.ts";
-export const RESERVED = ["h", "p", "w", "s", "b", "?", "i", "r"];
+export const RESERVED = ["h", "p", "w", "s", "?", "i", "r"];
 /** One cell for the message cursor, then one for padding inside the message. */
 export const CHAT_TEXT_INSET = 2;
 const EDGE = "│╎┃║▌▐▏▕", FRAME = /^[\s\u2500-\u259f]*$/u;
@@ -58,6 +58,8 @@ export class Sheet {
 	scrollKey?: string;
 	/** A compact Step list above a separately scrolling reading pane (Learning only). */
 	stepReader?: { list: Sheet; text: Sheet };
+	/** Reserved modal body space, independent of actual content and its scroll range. */
+	minBodyRows?: number;
 	/** A framed modal's edge colour, redrawn around every scrolled row. */
 	edge?: "pageBorder" | "controlFocus";
 	/** A short dim key hint at the right of the shell's trail row, left out when it doesn't fit (Home only). */

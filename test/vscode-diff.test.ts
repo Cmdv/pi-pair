@@ -269,28 +269,34 @@ test("VS Code native diffs preserve exact snapshots, dirty sources, labels and f
 	assert.equal(f.documents.length, 1, "no source documents opened");
 	assert.equal(f.documents[0].isDirty, true);
 	const selected = payload(); await f.viewer.methods.diff(selected, f.owner);
-	assert.deepEqual(f.opened.at(-1)!.options, { preserveFocus: true, preview: true, viewColumn: 3 });
+	assert.deepEqual(f.opened.at(-1)!.options, { preserveFocus: true, preview: false, viewColumn: 3 });
 	await f.viewer.methods.diff_close({ id: selected.id }, f.owner);
 	await f.viewer.methods.diff({ ...payload(), focus: true }, f.owner);
-	assert.deepEqual(f.opened.at(-1)!.options, { preserveFocus: false, preview: true, viewColumn: 3 }, "only explicit opening focuses the native diff");
+	assert.deepEqual(f.opened.at(-1)!.options, { preserveFocus: false, preview: false, viewColumn: 3 }, "only explicit opening focuses the native diff");
 });
 
 test("diff close, local tab closure and disconnect clean only owned snapshots", async (t) => {
 	const f = fixture(t), first = payload(), second = payload(), other = { ...f.owner, id: randomUUID() };
+	const source = { input: new f.host.TabInputText(f.uri("file:/project/prior.ts") as any), isPreview: true, isDirty: false };
+	f.tabs.push(source);
 	await f.viewer.methods.diff(first, f.owner); await f.viewer.methods.diff(second, other);
+	assert.ok(f.tabs.includes(source), "opening reviews never replaces the prior source preview");
 	const provider = f.providers.get(f.opened[0].left.scheme), old = f.opened[0].left;
 	const refreshed: string[] = [];
 	const refresh = provider.onDidChange((uri: any) => refreshed.push(provider.provideTextDocumentContent(uri)));
 	t.after(() => refresh.dispose());
 	assert.deepEqual(await f.viewer.methods.diff_close({ id: first.id }, other), { ok: true });
-	assert.equal(f.tabs.length, 2, "another owner cannot close a diff");
+	assert.equal(f.tabs.length, 3, "another owner cannot close a diff or the source preview");
 	f.viewer.disconnect(f.owner);
-	assert.equal(f.tabs.length, 1); assert.equal(provider.provideTextDocumentContent(old), "This Pair snapshot is no longer available.");
+	assert.equal(f.tabs.length, 2); assert.equal(provider.provideTextDocumentContent(old), "This Pair snapshot is no longer available.");
 	const current = f.opened[1].left;
-	await f.host.window.tabGroups.close(f.tabs, true);
+	await f.host.window.tabGroups.close(f.tabs.filter(tab => tab !== source), true);
 	assert.equal(provider.provideTextDocumentContent(current), "This Pair snapshot is no longer available.");
 	assert.deepEqual(refreshed, Array(4).fill("This Pair snapshot is no longer available."), "VS Code can refresh released documents without a rejected provider request");
 	assert.deepEqual(await f.viewer.methods.diff_close({ id: second.id }, other), { ok: true }, "already closed is a no-op");
+	assert.deepEqual(f.tabs, [source]);
+	assert.equal(f.host.window.tabGroups.all.length, 1, "closing reviews keeps the original source group open");
+	assert.equal(source.isPreview, true, "preserving the source does not pin it");
 });
 
 test("diffs reject unsafe paths, expired requests and over-budget retention", async (t) => {

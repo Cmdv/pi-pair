@@ -8,6 +8,7 @@ import { planPath } from "../src/core/learning/lesson.ts";
 import { defaultSettings } from "../src/core/work/profile.ts";
 import { emptyWork, type Work } from "../src/core/work/work.ts";
 import * as store from "../src/app/workspace.ts";
+import { scope } from "./workspace-fixtures.ts";
 
 const said = (text: string) => ({ type: "text", text });
 const route = { basis: "Knows loops; new to parsing.", goals: ["Parse a header by hand"], tasks: [{ id: "1", focus: "learn", writes: ["parse_header()"] }, { id: "2", focus: "build", writes: [] }] };
@@ -105,13 +106,13 @@ test("a route request only proposes; accepting copies goals, focus and what the 
 			await h.command(`/pair:start --activate ${JSON.stringify({ id: h.workId, place: "work", contextId: contextOf(h, "1")!.id, input: { text: "Explain field boundaries again" } })}`);
 			const followUp = h.record().history.find((entry) => entry.who === "You" && entry.text === "Explain field boundaries again")!;
 			assert.equal(followUp.channel, "work", "Task chat stays on the Task rather than inferring a current Lesson"); assert.equal(followUp.step, undefined);
-			const path = structuredClone(contextOf(h, "1")!.path!); assert.equal(path.position, 0); assert.equal(path.steps.length, 2);
+			const path = structuredClone(contextOf(h, "1")!.lessonPath!); assert.equal(path.position, 0); assert.equal(path.lessons.length, 2);
 			h.click("1  Trace a header"); if (h.text().includes("Back to steps")) h.key(KEY.esc);
 			assert.match(h.text(), /Lessons[\s\S]*0\/2 done/); assert.match(h.text(), /Future field anatomy/);
-			h.click("Future field anatomy", true); assert.deepEqual(contextOf(h, "1")!.path, path, "browsing a later step never advances the path");
+			h.click("Future field anatomy", true); assert.deepEqual(contextOf(h, "1")!.lessonPath, path, "browsing a later step never advances the path");
 			const cards = structuredClone(h.record().cards);
 			await h.command(`/pair:start --session ${JSON.stringify({ id: h.workId, ready: true })}`); h.key(KEY.esc); await h.pick("1  Trace a header");
-			assert.deepEqual(contextOf(h, "1")!.path, path); assert.deepEqual(h.record().cards, cards); assert.equal(Object.keys(h.snapshot().plans).length, 0);
+			assert.deepEqual(contextOf(h, "1")!.lessonPath, path); assert.deepEqual(h.record().cards, cards); assert.equal(Object.keys(h.snapshot().plans).length, 0);
 		}
 		assert.deepEqual(h.errors, []);
 	}
@@ -154,7 +155,7 @@ test("only a route request can propose a route, and a route request cannot teach
 	assert.deepEqual(h.record().cards, {}); assert.deepEqual(h.errors, []);
 });
 
-// Run the same lesson and its two threads through both entrances, not just the data projection.
+// Preserved legacy multi-passage lessons still keep both conversation scopes through either entrance.
 for (const goal of [true, false]) test(`${goal ? "standalone goal" : "mixed Plan"}: read a lesson, follow replies, and reopen with exactly one new member`, async (t) => {
 	let h = await learningWork(t, goal, goal ? "model" : "user", "explain");
 	const { cwd, workId, planId } = h, record = () => store.workRecord(cwd, workId), path = () => record().contexts[record().selectedContextId].path!;
@@ -171,10 +172,14 @@ for (const goal of [true, false]) test(`${goal ? "standalone goal" : "mixed Plan
 	await h.say(reason, [said("We can test that prediction.")]);
 	const root = record().history.find((entry) => entry.text === reason)!;
 	assert.equal(root.step, undefined); assert.equal(root.lesson, undefined); assert.equal(root.card, undefined);
-	const steps = [{ title: "Read lengths", expectation: "read" }, { title: "Apply lengths", expectation: "answer" }, ...goal ? [] : [{ title: "Compare headers", expectation: "read" }]];
-	await h.say("Show me a reading and a prediction", [lesson("path", { action: "plan", evidence: [root.id], basis: "Apply the length prediction", steps })],
-		[lesson("first", { action: "teach", title: "Boundaries", body: "Lengths delimit fields." })], []); ok("first");
-	if (!goal) { assert.match(h.text(), /Task chat/); assert.match(h.text(), /Lessons[\s\S]*0\/3 done/); h.key("o"); }
+	const steps = [{ title: "Read lengths", expectation: "read" as const }, { title: "Apply lengths", expectation: "answer" as const }, ...goal ? [] : [{ title: "Compare headers", expectation: "read" as const }]];
+	// Load a path saved by the legacy format. Fresh tool plans now create native Lessons.
+	const before = store.loadWork(cwd, workId), legacy = planPath(before, before.selection, 0, "Apply the length prediction", [root.id], steps);
+	await h.edit((storage) => storage.saveLocal(scope(storage, workId), store.localDelta(before, legacy)));
+	h.state.script = [[lesson("first", { action: "teach", title: "Boundaries", body: "Lengths delimit fields." })], []];
+	if (!goal) h.key("o"); h.click("Write lesson", true);
+	await until(() => !!h.result("first") && !h.session.isStreaming); await h.turn(); ok("first");
+	if (!goal) assert.match(h.text(), /Lessons[\s\S]*Read lengths/);
 	assert.match(h.text(), /Lengths delimit fields/); assert.doesNotMatch(h.text(), /Cards \(|References/); assert.equal(path().position, 0);
 	const prose = Array.from({ length: 45 }, (_, i) => `Passage line ${i + 1}.`).join("\n\n");
 	h.state.script = [[lesson("plain", { action: "teach", title: "Widths", body: "Compare two lengths." })],
@@ -211,7 +216,7 @@ for (const goal of [true, false]) test(`${goal ? "standalone goal" : "mixed Plan
 	if (goal) h.key("h"); else { h.click("Tasks", true); h.click("2 Second"); assert.match(h.text(), /Interval/); h.key("p"); }
 	heldCard.release(); await replying; await h.turn(); ok("from-card"); assert.doesNotMatch(h.text(), /MEMBER_REPLY/);
 	const planBefore = goal ? undefined : structuredClone(h.plan()), requests = h.state.contracts.length;
-	h.key("w"); if (!goal) { assert.match(h.text(), /Interval/); h.click("1  First"); }
+	h.key("w"); if (!goal) { h.click("Tasks", true); h.click("1 First"); }
 	assert.match(h.text(), /MEMBER_REPLY/); assert.doesNotMatch(h.text(), /LESSON_REPLY/);
 	const [x, y] = part().lessons![1].arrived!;
 	assert.deepEqual(part().lessons![1].cards, [...practice.cards, x, y]); assert.equal(part().cards!.find((item) => item.id === y)?.from, original);
@@ -240,21 +245,23 @@ for (const goal of [true, false]) test(`${goal ? "standalone goal" : "mixed Plan
 	assert.deepEqual(path(), saved); assert.deepEqual(h.errors, []);
 });
 
-test("a reopened goal keeps its overview prompt separate and shows a final summary without finishing Work", async (t) => {
+test("a reopened native goal keeps its overview prompt separate and ends reading without finishing Work", async (t) => {
 	let h = await learningWork(t, true);
-	const { cwd, workId } = h, record = () => store.workRecord(cwd, workId), path = () => record().contexts[record().selectedContextId].path!;
+	const { cwd, workId } = h, record = () => store.workRecord(cwd, workId), path = () => record().contexts[record().selectedContextId].lessonPath!;
 	h.state.script = [[call("goal", "pair_route", { basis: "Read a single field", goals: ["Interpret a field"], tasks: [] })], []];
 	await h.pick("Set up learning"); await h.pick("Accept setup", true);
-	await h.say("Show me one field", [call("path", "pair_lesson", { action: "plan", evidence: [], basis: "Read a field", steps: [{ title: "Read a field", expectation: "read" }] })],
-		[call("prose", "pair_lesson", { action: "teach", title: "Byte length", body: "A length field counts bytes." })], []);
+	await h.say("Show me one field", [call("path", "pair_lesson", { action: "plan", evidence: [], basis: "Read a field", lessons: [{ title: "Read a field" }] })],
+		[call("prose", "pair_lesson", { action: "teach", content: [{ kind: "read", title: "Byte length", body: "A length field counts bytes." }] })], []);
+	assert.equal(h.result("path")?.isError, false); assert.equal(h.result("prose")?.isError, false);
 	const before = structuredClone(path()); assert.equal(before.position, 0);
 	await h.close(); h = await harness(t, { reopen: { cwd, workId } }); await h.pick(record().title);
 	await h.pick("Goal chat", true); assert.match(h.text(), /Goal chat/); assert.deepEqual(path(), before); assert.equal(h.state.contracts.length, 0);
 	await h.say("Keep this on the goal", [said("GOAL_REPLY")]); assert.match(h.text(), /Which Pi session/); await h.pick("Keep current session");
 	await until(() => record().history.some((entry) => entry.text === "GOAL_REPLY")); await h.turn();
-	assert.equal(record().history.find((row) => row.text === "GOAL_REPLY")?.step, undefined); assert.match(h.text(), /Goal chat/);
+	const reply = record().history.find((row) => row.text === "GOAL_REPLY")!;
+	assert.equal(reply.step, undefined); assert.equal(reply.lesson, undefined); assert.match(h.text(), /Goal chat/);
 	h.key("o"); assert.match(h.text(), /A length field counts bytes/); assert.doesNotMatch(h.text(), /GOAL_REPLY/); assert.deepEqual(path(), before);
-	h.key("n"); await h.turn(); assert.match(h.text(), /Learning summary/); assert.equal(path().position, 1);
+	h.key("n"); await h.turn(); assert.match(h.text(), /Read-only/); assert.equal(path().position, 1);
 	const finished = structuredClone(path()); h.key(KEY.esc); h.key("n");
 	assert.deepEqual(path(), finished); assert.equal(record().status, "open"); assert.equal(record().outline, undefined); assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.errors, []);
 });

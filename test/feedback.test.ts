@@ -259,11 +259,13 @@ test("switching owner, clearing, and late old reads cannot publish another targe
 
 test("a save during an older asynchronous comparison discards that result and publishes only the fresh bytes", async (t) => {
 	const root = mkdtempSync(join(tmpdir(), "pair-ordered-saved-")); writeFileSync(join(root, "a.ts"), "before");
-	let release!: (bytes: Buffer) => void, reads = 0, paints = 0;
-	const changes = savedChanges(() => { paints++; }, { read: async (cwd, path) => ++reads === 1 ? await new Promise<Buffer>((resolve) => { release = resolve; }) : await projectFiles(cwd).read(path), interval: 10000 });
+	let release!: (bytes: Buffer) => void, saved!: () => void, reads = 0, paints = 0;
+	// Deliver the save event explicitly; a wall-clock delay cannot order fs.watch under CI load.
+	const watchFiles = ((_path: unknown, _options: unknown, event: (event: string, name: string) => void) => { saved = () => event("change", "a.ts"); return { on() { return this; }, close() {} }; }) as unknown as typeof watch;
+	const changes = savedChanges(() => { paints++; }, { watch: watchFiles, read: async (cwd, path) => ++reads === 1 ? await new Promise<Buffer>((resolve) => { release = resolve; }) : await projectFiles(cwd).read(path), interval: 10000 });
 	t.after(() => { changes.clear(); rmSync(root, { recursive: true, force: true }); });
 	const state = () => changes.observe(root, "same target", { "a.ts": sha256("before") }); state();
-	writeFileSync(join(root, "a.ts"), "after"); await new Promise((r) => setTimeout(r, 60)); release(Buffer.from("before"));
+	writeFileSync(join(root, "a.ts"), "after"); saved(); release(Buffer.from("before"));
 	await waitSaved(() => !state().pending); assert.deepEqual(state().changed, ["a.ts"]); assert.equal(paints, 1);
 });
 

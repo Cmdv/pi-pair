@@ -48,7 +48,7 @@ function coveredChat(view: Component, covered: () => boolean): (() => void) | un
 }
 
 /** Keep Pi's actual viewport in the layout: never render a second copy of its components. */
-export function boundChat(tui: TUI, header: Component, covered?: () => boolean, details?: ChatDetails): (() => void) | undefined {
+export function boundChat(tui: TUI, header: Component, covered?: () => boolean, details?: ChatDetails, footer?: Component): (() => void) | undefined {
 	type Entry = { component: Component };
 	type Node = Component & { entries?: Entry[]; children?: Component[] };
 	const target = tui as unknown as { mode?: string; getMountedRoots?: () => readonly Component[]; getPrimaryScrollView?: () => Component };
@@ -70,6 +70,7 @@ export function boundChat(tui: TUI, header: Component, covered?: () => boolean, 
 		const wrapped = new VStack([
 			{ component: header, shrink: 0 },
 			{ component: original, basis: 0, grow: 1, shrink: 1, minSize: 1 },
+			...(footer ? [{ component: footer, shrink: 0 }] : []),
 		]);
 		entry.component = wrapped;
 		const index = node.children?.indexOf(original) ?? -1;
@@ -161,14 +162,14 @@ export function watchLayout(tui: TUI, cursorOwner?: () => "pair" | "native" | un
  * (conversation, card, card list, Plan…) or the open dialog. A selection stays inside the part it started in.
  * No second renderer or clipboard path: Pi still owns dragging, word/line selection,
  * highlighting, copy-on-select, cancellation and its 50ms edge-scroll timer. */
-export function boundSelection(tui: TUI, source: () => TextArea[] | undefined, scroll: (source: TextArea, top: number) => void) {
+export function boundSelection(tui: TUI, source: () => TextArea[] | undefined, scroll: (source: TextArea, top: number) => void, suspended?: () => boolean) {
 	type BoxRect = { x: number; y: number; width: number; height: number };
 	type Box = { component: Component; rect: BoxRect; clip: BoxRect; children: Box[]; layer: number; scrollView?: ScrollView; scrollContentLines?: readonly string[] };
 	type Layout = { root: Box };
 	type Mouse = { x: number; y: number };
 	type Point = { row: number; col: number; scrollView?: ScrollView };
 	type Part = { area: TextArea; view: ScrollView; syncing: boolean };
-	const target = tui as unknown as { mode?: string; selectionAnchor?: Point; resetTextSelection?: () => void };
+	const target = tui as unknown as { mode?: string; selectionAnchor?: Point; resetTextSelection?: () => void; stopSelectionAutoScroll?: () => void };
 	const parts = new Map<string, Part>();
 	let layout: Layout | undefined;
 	const ours = (component: Component) => [...parts.values()].some((part) => part.view === component);
@@ -180,7 +181,11 @@ export function boundSelection(tui: TUI, source: () => TextArea[] | undefined, s
 	const reset = () => { removeBoxes(layout); layout = undefined; for (const part of [...parts.values()]) drop(part); };
 	if (target.mode !== "fullscreen") return { reset, dispose: reset };
 	const visible = (area: TextArea) => area.w > area.inset && area.h > 0;
+	// Pi clears selection after handled mouse presses; reader gestures must not clear the covered selection.
+	const stopClear = watchMethod<[], void>(tui, "clearTextSelection", (next) => { if (!suspended?.()) next(); });
 	const stopLayout = watchMethod<[string[], Layout], string[]>(tui, "applySelection", (next, lines, frame) => {
+		// A passive reader hides the highlight without discarding the underlying text selection.
+		if (suspended?.()) { target.stopSelectionAutoScroll?.(); removeBoxes(layout); removeBoxes(frame); return lines; }
 		const areas = (source() ?? []).filter(visible), keys = new Set(areas.map((area) => area.key));
 		removeBoxes(layout); removeBoxes(frame);
 		// A part that went away or changed width loses its selection; its old coordinates mean nothing now.
@@ -199,7 +204,7 @@ export function boundSelection(tui: TUI, source: () => TextArea[] | undefined, s
 			own.area = area; own.syncing = true;
 			try {
 				own.view.updateLayout(area.count, area.h, () => {
-					if (own.syncing) return;
+					if (own.syncing || suspended?.()) return;
 					const now = source()?.find((item) => item.key === own.area.key);
 					if (!now || parts.get(now.key) !== own) { drop(own); return; }
 					scroll(now, own.view.scrollTop); tui.requestRender();
@@ -222,7 +227,7 @@ export function boundSelection(tui: TUI, source: () => TextArea[] | undefined, s
 		}
 		return next(event, scrollView);
 	});
-	return { reset, dispose() { reset(); stopPoint(); stopLayout(); } };
+	return { reset, dispose() { stopClear(); reset(); stopPoint(); stopLayout(); } };
 }
 
 /** Pi 1.3/1.4 reserves three editor rows even when render returns two. Restore that minimum on teardown. */
@@ -264,8 +269,11 @@ export function chatRows(tui: TUI, draft: string, editorRows?: number, chrome = 
 	return Math.max(1, tui.terminal.rows - 2 - (editorRows ?? 2 + Math.max(1, draft.split("\n").length)));
 }
 // shortcut: private in Pi 1.3, pin Pi; ask Pi for a public hook
-export function watchPromptMouse(tui: TUI, clicked: (event: TuiMouseEvent) => void): () => void {
+export function watchPromptMouse(tui: TUI, clicked: (event: TuiMouseEvent) => void, covered?: () => boolean): () => void {
+	const shield: Component = { invalidate() {}, render: () => [], handleMouse: () => ({ handled: true, render: false }) };
 	return watchMethod<[TuiMouseEvent], unknown>(tui, "dispatchMouseToLayout", (next, event) => {
+		// This private method returns a dispatch result, including a concrete target for subsequent release/click events.
+		if (covered?.()) return { handled: true, render: false, target: { component: shield, originX: event.screenX - event.x, originY: event.screenY - event.y, width: event.width, height: event.height } };
 		if (event.type === "press" && event.button === "left") clicked(event);
 		return next(event);
 	});

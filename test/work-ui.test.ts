@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { defaultProfile } from "../src/core/work/profile.ts";
-import { call, harness, KEY, textOf } from "./fixtures/shell.ts";
+import { SPIN } from "../src/view/theme/paint.ts";
+import { call, harness, KEY, textOf, until } from "./fixtures/shell.ts";
 
 for (const driver of ["model", "user"] as const) test(`${driver} footer uses the saved Work profile and opening stays passive`, async (t) => {
 	const h = await harness(t); await h.setSettings({ driver });
-	assert.match(h.text(), /Start task/); assert.doesNotMatch(h.text(), /Write first prompt|Talk about this task here|collect on the right/); assert.equal(h.state.contracts.length, 0);
+	assert.match(h.text(), /Begin task/); assert.doesNotMatch(h.text(), /Write first prompt|Talk about this task here|collect on the right/); assert.equal(h.state.contracts.length, 0);
 	assert.ok(Object.values(h.record().contexts).every((context) => !context.participates));
 	await h.say("Discuss this task without implementation");
 	assert.match(h.state.contracts.at(-1)!, new RegExp(`Driving: ${driver === "model" ? "Model drives" : "You drive"}`));
@@ -16,6 +17,35 @@ for (const driver of ["model", "user"] as const) test(`${driver} footer uses the
 	for (const width of [38, 42, 64, 80, 130]) for (const rows of [12, 30]) {
 		h.resize(rows); assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 	}
+	assert.deepEqual(h.errors, []);
+});
+
+test("the Work task rail animates only the running task, including while browsing another task", async t => {
+	const h = await harness(t), gate = h.block("release");
+	h.state.script = [gate.step];
+	const running = h.session.prompt("Keep working on the first task");
+	const rail = (width: number) => h.draw(width).map(stripTerminalSequences).filter(line => line.includes("┆")).map(line => line.split("┆")[0]).join("\n");
+	const glyph = (width: number) => {
+		const text = rail(width), marks = text.match(new RegExp(`[${SPIN}]`, "gu")) ?? [];
+		assert.equal(marks.length, 1, text);
+		assert.match(text, new RegExp(`[${SPIN}]\\s*1`), "the running glyph belongs to task 1");
+		return marks[0];
+	};
+	try {
+		await gate.entered;
+		const saved = h.snapshot(), requests = h.state.contracts.length;
+		const initial = glyph(130);
+		await until(() => glyph(130) !== initial, "the Work task animation advances");
+		h.click("2 Second");
+		for (const width of [130, 80]) {
+			const previous = glyph(width);
+			await until(() => glyph(width) !== previous, "the running task keeps animating in the open or folded rail");
+		}
+		assert.match(rail(130), /2 Second[^\n]*\n[^\n]*Not started/);
+		assert.deepEqual(h.snapshot(), saved, "rendering and browsing do not change task progress or the request owner");
+		assert.equal(h.state.contracts.length, requests); assert.equal(h.session.isIdle, false);
+	} finally { gate.release(); await running; await h.turn(); }
+	assert.doesNotMatch(rail(130), new RegExp(`[${SPIN}]`), "settled tasks stop spinning");
 	assert.deepEqual(h.errors, []);
 });
 

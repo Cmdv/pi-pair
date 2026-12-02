@@ -44,6 +44,12 @@ test("arrows, Tab, click and paging keep Step selection and text scroll independ
 	assert.match(h.text(), /Extra body 9/); assert.match(h.text(), /↑ more/);
 	h.key(KEY.esc); h.key(KEY.enter); assert.match(h.text(), /Extra body 9/);
 	h.key("c"); h.key("r"); assert.doesNotMatch(plain(h).slice(0, 4).join("\n"), /Cards|References|Steps/);
+	h.key("l"); h.draw(); h.key(KEY.left); h.key(KEY.right);
+	const centre = () => plain(h).map(row => row.split("┆")[1] ?? "").join("\n");
+	assert.match(centre(), / First ─/); assert.match(centre(), / Lessons ━/, "native Lessons, not the short task intro, has focus");
+	h.key(KEY.right); assert.doesNotMatch(centre(), /━/, "task chat quiets both centre subsections");
+	h.key(KEY.left); assert.match(centre(), / Lessons ━/); assert.doesNotMatch(centre(), / First ━/);
+	h.key(KEY.left); assert.doesNotMatch(centre(), /━/, "the Tasks rail quiets both centre subsections");
 	assert.deepEqual(e.record(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 

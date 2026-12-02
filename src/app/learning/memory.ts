@@ -13,7 +13,7 @@ import type { Shell } from "../session.ts";
 /** One bounded read, captured by this request; never writes local history, lesson state or global observations. */
 export async function recallLearningMemory(shell: Shell, permissions: Permissions, ctx: ExtensionContext, run: Run, id: string, query: MemoryQuery, signal?: AbortSignal): Promise<string> {
 	const expected = run.memory, subject = run.scope.workId, token = run.lesson && { ...run.lesson }, session = ctx.sessionManager.getSessionId();
-	if (!expected?.enabled || !subject || !token || run.purpose !== "guide" || run.codeCheck || !run.memoryTopic) throw new Error("Recall requires memory enabled before this Work learning request began.");
+	if (!expected || !subject || !token || run.purpose !== "guide" || run.codeCheck || !run.memoryTopic) throw new Error("Recall requires a memory snapshot captured when this Work learning request began.");
 	const guard = () => {
 		signal?.throwIfAborted(); run.controller.signal.throwIfAborted();
 		if (permissions.requireRun(ctx.cwd, id, "pair_lesson") !== run || !shell.on || !shell.canTeach(ctx.cwd, run) || ctx.sessionManager.getSessionId() !== session || run.lesson?.revision !== token.revision) throw new Error("The memory query's lesson request ended or changed.");
@@ -33,7 +33,7 @@ export async function recallLearningMemory(shell: Shell, permissions: Permission
 
 export async function reviewLearningMemory(shell: Shell, permissions: Permissions, ctx: ExtensionContext, run: Run, id: string, proposal: MemoryProposal, signal?: AbortSignal): Promise<string> {
 	const expected = run.memory, subject = run.scope.workId, token = run.lesson && { ...run.lesson }, session = ctx.sessionManager.getSessionId();
-	if (!expected?.enabled || !subject || !token || run.purpose !== "guide" || !ctx.hasUI) throw new Error("Reviewed memory needs an enabled, interactive Work learning request. Enable it in Settings before starting a new request.");
+	if (!expected || !subject || !token || run.purpose !== "guide" || !ctx.hasUI) throw new Error("Reviewed memory needs an interactive Work learning request with a captured memory snapshot.");
 	const cancelled = AbortSignal.any([run.controller.signal, ...(signal ? [signal] : [])]);
 	const identity = JSON.stringify([realpathSync(ctx.cwd), subject, run.scope.contextId]);
 	const original = proposeObservation(shell.work(ctx.cwd, subject), run.scope.task, identity, proposal);
@@ -64,7 +64,7 @@ export async function reviewLearningMemory(shell: Shell, permissions: Permission
 			if (store.entryOf(ctx.cwd, subject)?.onPlan) await shell.requireSavedPlan(subject);
 			guard();
 			await new LearningMemory().approve(expected, draft, guard);
-			return "The user reviewed and saved this compact learning observation. It grants no mastery, progress or tool authority. Start a new learning request to query the updated memory; the original consent and recall snapshots are not refreshed by saving.";
+			return "The user reviewed and saved this compact learning observation. It grants no mastery, progress or tool authority. Start a new learning request to query the updated memory; the original memory and recall snapshots are not refreshed by saving.";
 		}
 		if (answer.answer === "Change assistance") {
 			const response = (await shell.ask(ctx, [{ label: "Help", closed: true, question: "How much assistance did this demonstration need? Independent means you reasoned or applied it without the solution being supplied.", options: ["Keep current assistance", "unknown", "assisted", "independent"] }], cancelled, "Review assistance"))[0];

@@ -53,6 +53,11 @@ use the same compact task name without changing its saved name, acceptance or
 where the prompt goes. **Task info** (`t`) on a Work task opens its
 full title and description without switching to the Plan. The selected task row
 and its state word are both filled; when focused, the amber cursor spans both lines.
+On a learning Task, Right or Tab from Tasks focuses its introductory text only
+when that text needs scrolling; otherwise it goes straight to Lessons. Only the
+focused subsection has a teal heavy rule: the task title for introductory text,
+or Lessons for the lesson list, never both. Down at the end of the introduction
+enters Lessons; Up from its first lesson returns to a scrollable introduction.
 Messages leave the lane’s first column free for the amber cursor. The title strip
 and tinted body start in the next column; file notes keep their status glyph there.
 `/pair:start --tasks` opens a separate task-list discussion page without sending a
@@ -68,19 +73,84 @@ stop/restart without replaying the prompt or action.
 The title line names the displayed item and its metadata, with times such as
 "today 14:16". Reading a card
 in Pi's unchanged current context may save its read marker, but task selection and
-panel navigation never acquire execution authority. Esc/`b` backs out one level
+panel navigation never acquire execution authority. Esc backs out one level
 through dialog, side/bar focus, step, task list and Home on the originating row.
 Esc on Home does nothing, and Pair navigation never interrupts a running model.
+
+## Contextual Help
+
+**+ Help** sits at the bottom right, including on Pair dialogs and Pi chat.
+Help stays blue and the red **+** marks the shortcut. Click it or press **+**
+while navigating to open a Settings-style reader for the page or dialog you are viewing.
+While typing, + stays part of your text; Alt+H and F1 remain Help aliases.
+Up/Down selects a section; Right or Enter enters its text. Left returns to sections. Tab/Shift+Tab moves between sections, text and Close.
+Up/Down, PgUp/PgDn and the wheel scroll the text. Only Read turns blue when
+the text has focus; the article title keeps its normal color and inactive section
+labels are quieter. Close is inset one cell from the frame.
+Close, Esc or + returns to the same page or dialog, keeping its draft, selection,
+focus and reading position.
+
+Help is reading only: it cannot save a setting, answer a question, send a message
+or start work. Pi's capturing dialogs keep priority over the shortcut. In native
+chat a reserved footer row stays above the prompt, rather than covering input.
+Crowded page bars keep their controls on a separate row. Narrow readers put the
+section list above the text; long text scrolls without moving Close.
+
+Help covers Home and its View filter, projects and previews, Plans, task details
+and questions, Brief/Research, New plan and New task, linked Works, task order and
+Pi chat. The rail includes only sections about the current page or dialog, not a
+site-wide manual, and has no separate "Using Help" section. Home explains the rows
+and filters actually shown, with short Plan and Work overviews; it does not teach
+a Work's driver/learning workflow. Labels, bullet lists and highlighted control
+examples break up the reading text. Creation forms, project
+Choose/Manage, and Brief/Research each explain their current surface. Plan help
+reflects empty, drafting, accepted, finished and preview states. Work-specific
+help explains the viewed task or goal, including its driver and test settings.
+The Interval, its cards and recorded changes, learning setup and the selected
+Lesson Step have their own guidance. Work's Interval cards are code-linked notes;
+Learning also has plain Read explanations, Code examples, Questions and Try
+exercises. Cards help states the viewed Work's driver, Learning choice and whether
+it uses a Plan, distinguishing walkthrough/practice and a task's Learn/Build choice.
+Saved cards and checks retain their meaning after settings change. Driving and
+Learning belong to each Work, not to a shared Plan. Help describes the checks still
+required by a saved lesson even if the learning preference has since changed.
+With Learning off it points to turning Learning on before teaching or lesson checks.
+A Work setup
+form uses its unsaved choices; a preview uses the viewed Work, not the active one.
+Settings help follows its selected section: Work profile, Tests, Permissions or
+Learning memory. It distinguishes saved settings from New Work's unsaved draft,
+shows the effective test policy without losing the saved run preference, and
+explains each setup step before Start work. Review, selection, learning questions,
+permission rules and memory choices have local guidance. Short or ambiguous
+prompts get concise general advice, not semantics guessed from their titles.
+External permission prompts keep their own input and decision controls; their
+guide is available in Settings → Permissions. Permissions are not a sandbox.
+Unavailable or foreign profiles never borrow an unrelated current Work's settings.
+Other unsupported pages show a short fallback rather than unrelated articles.
+Articles live in `src/view/help/home-plans.ts`, `src/view/help/work-learn.ts` and
+`src/view/help/dialogs.ts`, registered by `src/view/help/content.ts`, separate from
+reader navigation. `src/view/help/dialog-context.ts` captures read-only dialog facts
+without private memory observations, rule patterns or decision callbacks. Providers receive
+stable topic identifiers and detached details about the displayed Plan or
+Work/project/profile, including passive previews, not request authority. Article
+paragraphs support Markdown emphasis, lists and inline control labels; typed
+values stay literal and terminal control sequences are stripped before rendering.
+Choice dialogs can supply `helpTopic`; arbitrary titles are never used as keys.
+Saved task questions open their own section while the question controls have focus.
+Switching Help sections keeps the frame and Close in place; only text scrolls.
 
 ## Setup and current-Work Settings
 
 Name and Plan choice lead to the same seven dropdown profile rows as Settings.
-Without an accepted Plan, Without a plan is selected and With a plan shows its
-unavailable reason. Only the first linked Work is prefilled with its Plan's name;
-later linked Works need distinct names. Standalone Goal is multi-line with a dim
+Each setup step starts on its first control, not its action buttons. The Plan
+dropdown sits beside With a plan; until that choice is selected it is disabled,
+greyed out and reads `plan name`. Without an accepted Plan, Without a plan is
+selected and With a plan shows its unavailable reason. Only the first linked Work
+is prefilled with its Plan's name; later linked Works need distinct names.
+Standalone Goal is multi-line with a dim
 tip; Enter advances and Shift+Enter, Alt+Enter or Ctrl+J inserts a line.
-**Start work** follows memory consent when needed and starts immediately through
-the shared conflict-only chooser. Learning On sends the Goal or a read-only setup
+**Start work** starts immediately through the shared conflict-only chooser, with
+no separate memory-consent step. Learning On sends the Goal or a read-only setup
 request. Learning Off sends a standalone Goal, begins the first eligible linked
 task, or focuses the native prompt when there is no Goal. Failed activation keeps
 one saved Work with a passive Reopen Work action. Cancel before saving discards
@@ -92,7 +162,7 @@ acceptances, never Work completion.
 The Settings link in the top header, `/pair:settings`, or `s` opens Settings
 without switching conversations. The title names the viewed Work;
 profile and Tests use This Work. New Work always starts with a fresh profile.
-Without a Work, only permissions and memory are editable. Driving, Learning On/Off, the
+Without a Work, permissions remain editable and the memory explanation is available. Driving, Learning On/Off, the
 two approaches, help, model pauses and testing preferences remain independent.
 Approach is shown only with Learning On; inapplicable choices survive switching. Tests
 first (TDD) effectively runs tests after each change
@@ -114,6 +184,11 @@ permission overlays. A page modal fits between Pair's header and footer. Its
 outer borders and title stay stationary. A muted inset rule separates the body
 from the left-aligned action buttons directly below it. The rule and buttons stay
 together while the body scrolls; dropdown menus have neither.
+Settings measures every section from the first render, like Help; changing sections
+does not move its frame or Close. Setup and Brief/Research also reserve their known
+sections. Other shared modal viewports retain their measured height as content
+shrinks, until resize. Reserved blank space is not scrollable content, and anchored
+dropdowns remain compact without resizing their parent.
 Resize clamps the viewport, and PgUp/PgDn or the wheel reads long content without
 moving focus or snapping back. Input keeps the caret visible when editing.
 Native fallback dialogs use the same frame within the available terminal area.
@@ -134,13 +209,15 @@ Navigation and scrolling alone never apply a choice or send a request.
 
 ### Text entry
 
-Work setup, New Plan, typed answers, memory edits and permission text use the
+Work setup, New Plan, typed answers, memory-proposal edits and permission text use the
 same fields inside their dialogs, with labels in a left column (above the field
 below 60 columns). A one-line field such as a name or the Home filter is
 `[ text ]` on the control fill; Goal, descriptions, Other… and other longer text
 use a filled box. Both turn amber in focus, and an empty field's tip stays dim
-and italic even in focus. Box text wraps and the box grows to its limit; long
-entries scroll with the caret, with ↑/↓ on its border marking hidden rows. Shift+Enter inserts a newline, Enter submits or advances, and
+and italic even in focus. Box labels have no extra amber marker; text starts at
+the rule's first column without added indentation, like Pi's prompt. Box text
+wraps and the box grows to its limit; long entries scroll with the caret, with ↑/↓
+on its border marking hidden rows. Shift+Enter inserts a newline, Enter submits or advances, and
 Esc cancels. In forms, Tab/Shift+Tab moves between controls; arrows edit text
 while a field is selected and navigate controls otherwise. List filters remain
 inline search controls.
@@ -206,11 +283,16 @@ The original handback/result stays intact; restoring an unsuperseded saved repor
 shows its specific suggestions under **Follow-up** in that handback. If there
 are none, there is no Follow-up section.
 
-A failed tool pins a warning at its own destination, for example
-`! read missing.txt failed`. The red `!` is the shortcut; the message beside it
-is white on red. Even if the message is clipped, click the `!` or press `!` in
-navigation to read the full error without switching to π. In the native prompt,
-`!` is still an ordinary character. Long errors scroll with arrows, PgUp/PgDn,
+A failed tool pins a red warning row at its own destination, for example
+`!!  read missing.txt failed    View`. Red `!!` stays on the left and **View**
+stays on the right, both on a neutral background. **View** highlights its shortcut
+letter in red (`v`, or `e` when `v` is in use). Only the error message between them,
+including any truncation ellipsis, stays white on the shared danger-red background.
+Even if the message is clipped, click **View** or press its highlighted letter in
+navigation to read the full error without
+switching to π. `!` also opens it; if both letters
+are in use, the tab shows `! View`. In the native prompt these keys remain ordinary
+characters. Long errors scroll with arrows, PgUp/PgDn,
 Home/End or the mouse wheel, with the title and Close action pinned. The reader
 uses Pi's native tool-title and tool-output colours on its tool-error background,
 following the current theme. Output stays literal rather than being reflowed as
@@ -253,7 +335,7 @@ unavailable until every question has an answer and Pi is idle; it never queues
 behind another request, and a delivered Submit acknowledges only what it carried.
 
 Actions live in the fixed, wrapping page bar: step advance/check, task/Work
-completion, learning/card tools and Manage. Plan and Settings are in the header; Esc or `b` goes back. Unavailable
+completion, learning/card tools and Manage. Plan and Settings are in the header; Esc goes back. Unavailable
 actions are dim and have no mouse target or active shortcut. Previous/Next card
 remain visible and dim at collection boundaries. Plan's bar offers Edit plan,
 New task, Change order, New work and Manage Plan; Accept and View brief
@@ -341,7 +423,7 @@ right panel is the chosen card's own chat (`]` folds it, separately from the
 Interval), with any live Activity below. ↑↓ and `<`/`>` choose a card without wrapping;
 → moves into its chat and ← back. What you write there goes to that card and its
 reply stays in that card's chat, out of the Work chat, even if it waits behind a
-running request while you browse elsewhere. One Back (Esc or `b`), from the titles or
+running request while you browse elsewhere. One Back (Esc), from the titles or
 the chat, returns to exactly where the reader was opened: the same interval, row,
 scroll and folds, not the last card read. PgUp/PgDn scrolls the card; the editor can
 highlight its lines. Reading a current-context card marks it read.
@@ -426,7 +508,7 @@ rewrites those records, accepts a task, applies changes, commits code nor grants
 permission to another write.
 
 Follow-ups use Pi's native prompt. There are no generic **Continue**, **More** or
-overview **Continue task** buttons; **Start task** stays explicit. Review snapshots
+overview **Continue task** buttons; **Begin task** (`b`) stays explicit. Review snapshots
 remain available, but neither review marks nor a blocker acknowledgement gate a
 follow-up. You can ask about progress in the conversation.
 
@@ -480,7 +562,7 @@ followups.
 
 | State | Available implementation actions, subject to current eligibility |
 | --- | --- |
-| Not started | Start task and passive task/Plan navigation; short chat guidance invites a first prompt without a redundant button. |
+| Not started | Begin task (`b`) and passive task/Plan navigation; the top button and page bar share the same action, and short chat guidance also invites a first prompt. |
 | Active/queued/settling | Inspect available changes and cards, navigate and type (a prompt waits for its turn); Start, apply and send stay greyed; no completion/revocation halfway through an executing effect. |
 | Model-driving checkpoint, abort or blocker | Write a follow-up and inspect changes. An idle turn is not a handback. |
 | You-driving work started and idle | Check my changes when guidance is present, native follow-up, available review, explicit finish. |
@@ -615,9 +697,10 @@ Unused Plans retain normal drafting/approval. See [Shared additions](shared-appe
 
 ## Reviewed memory and deletion
 
-**Settings → Learning memory → Manage memory** is enabled by default, preserving
-an explicit Off preference. New learning Work asks before enabling it if it is
-off; keeping it off still allows local learning. Either-driver teaching can propose actual local
+**Settings → Learning memory** explains the feature, with no enable/disable,
+browse, search or management controls. Memory is used automatically with Learning
+On, including for stores with a legacy Off value; existing notes are retained.
+Either-driver teaching can propose actual local
 reasoning, a submitted question or eligible settled learner-code evidence. Reject
 is first; edits return to full review; explicit Save alone writes globally.
 Model/unknown code, provisional checks and sibling evidence cannot qualify.
@@ -627,7 +710,7 @@ Recall is one exact grounded concept/context per request, at most six dated,
 untrusted observations, preferring the current project's matching evidence.
 Reviewed observations include a project name and live in the shared global SQLite
 database. Recall cannot substitute for current reasoning, code checks
-or permission. Forget and consent/content changes invalidate stale recall
+or permission. Forget and preference/content changes invalidate stale recall
 and proposals; reviewed Save cannot refresh an old request. See
 [Learning memory](learning-memory.md).
 

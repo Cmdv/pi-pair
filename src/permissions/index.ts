@@ -76,7 +76,7 @@ export class Permissions {
     return (run && !nativeChat(run) ? this.shell.refusal(cwd, run) : undefined)
       ?? (extension && this.shell.active && !nativeChat(run) && !research && !["bash", "compress", "decompress", "search_context", "acp_status", "acp_cache"].includes(tool) ? "Unknown extension effects are unavailable while Pair coordinates this workspace. Stop Pair to use native extension tools." : undefined)
       ?? refusal(run, tool, this.shell.settings(cwd).driver, extension)
-      ?? (run && !this.shell.memoryCurrent(run) ? "Recalled learning memory changed or was disabled. Start a new lesson request; old context grants no authority." : undefined)
+      ?? (run && !this.shell.memoryCurrent(run) ? "Recalled learning memory changed. Start a new lesson request; old context grants no authority." : undefined)
       ?? (tool === "pair_lesson" && (!run?.lesson || !this.shell.canTeach(cwd, run)) ? "This request does not own an eligible Work learning context." : undefined);
   }
   requireRun(cwd: string, id: string, tool: string): Run {

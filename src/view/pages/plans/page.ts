@@ -64,7 +64,7 @@ function canChangeOrder(c: Ctx, plan: Plan) {
 }
 function changeOrder(c: Ctx, nav: Nav, plan: Plan) {
 	const id = subjectOf(c)!.id, order = [...plan.tasks];
-	const modal: ActionPanel = { kind: "action-panel", title: "Change task order", caption: "Select a task, then move it up or down. Only Save order changes the Plan.", selected: Math.max(0, order.findIndex(t => t.id === c.s.task)), items: [], closeLabel: "Cancel" };
+	const modal: ActionPanel & { helpTopic: "dialog:plan-order" } = { kind: "action-panel", helpTopic: "dialog:plan-order", title: "Change task order", caption: "Select a task, then move it up or down. Only Save order changes the Plan.", selected: Math.max(0, order.findIndex(t => t.id === c.s.task)), items: [], closeLabel: "Cancel" };
 	function move(from: number, delta: number) {
 		const to = from + delta, task = order[from];
 		order.splice(from, 1); order.splice(to, 0, task); modal.selected = to;
@@ -118,7 +118,7 @@ function planFooter(c: Ctx, nav: Nav, sheet: Sheet): void {
 	};
 	const owner = shell.entry(ctx.cwd);
 	const canReorder = canChangeOrder(c, plan);
-	const placeTask = () => nav.modal({ kind: "choice", title: "Place new task", text: "Choose the position for new draft tasks; existing tasks stay unchanged.", options: plan.tasks.map((task) => [`Before ${task.id} · ${task.name}`, () => addTask(task.id)] as [string, () => void]) });
+	const placeTask = () => nav.modal({ kind: "choice", helpTopic: "dialog:task-position", title: "Place new task", text: "Choose the position for new draft tasks; existing tasks stay unchanged.", options: plan.tasks.map((task) => [`Before ${task.id} · ${task.name}`, () => addTask(task.id)] as [string, () => void]) });
 	const askReorder = () => nav.type("Reorder Plan tasks", (text) => {
 		if (shell.subject !== entry.id || shell.load(ctx.cwd, entry.id).revision !== plan.revision) throw new Error("The Plan changed while preparing the reorder. Make a fresh request.");
 		shell.dispatch(ctx, `Reorder Plan tasks as explicitly requested; preserve IDs, content, approval and Work context:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan", subject: entry.id }, "plan", { subject: entry.id, planId: entry.id, step: "reorder" }, `Reorder tasks · ${text}`);

@@ -11,7 +11,7 @@ import { liveActivity } from "../src/view/conversation/activity.ts";
 import { TALK, type Home } from "../src/app/requests/routing.ts";
 import type { Ctx } from "../src/view/shell/state.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
-import { ActivityRegion } from "../src/view/components/activity.ts";
+import { ActivityRegion, warningLine } from "../src/view/components/activity.ts";
 import { painter } from "../src/view/theme/paint.ts";
 import { paletteFor } from "../src/view/theme/palette.ts";
 import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
@@ -223,10 +223,24 @@ test("conversation activity is sanitized and scoped to the visible work task in 
 	fade(0); const held = fade(5000), dimmed = fade(6000);
 	assert.ok(feedRow(held)); assert.equal(feedRow(dimmed), feedRow(held), "the feed error has no timed colour fade");
 	const pinnedError = dimmed[fading.warningRow], mode = theme.getColorMode();
-	assert.equal(stripTerminalSequences(pinnedError).trimEnd(), "! read timed.txt failed", "the icon is the whole shortcut");
-	const [iconInk, rest] = pinnedError.split("!"), messageInk = rest.slice(0, rest.indexOf("read"));
-	assert.ok(iconInk.includes(foregroundAnsi(paletteFor(theme).key, mode))); assert.doesNotMatch(iconInk, /\x1b\[48;/);
-	assert.ok(messageInk.includes(foregroundAnsi(rgbColor(255, 255, 255), mode))); assert.ok(messageInk.includes(backgroundAnsi(rgbColor(176, 36, 48), mode)));
+	assert.match(stripTerminalSequences(pinnedError), /^!!  read timed\.txt failed\s+View $/, "the warning keeps its reader action on the right");
+	const mark = p.errorMark("!! "), markerInk = pinnedError.slice(0, pinnedError.indexOf("!!")), tab = p.errorView(" View ", 1);
+	const messageInk = pinnedError.slice(mark.length, pinnedError.indexOf(tab));
+	assert.ok(markerInk.includes(foregroundAnsi(paletteFor(theme).danger, mode)));
+	assert.ok(markerInk.includes(backgroundAnsi(paletteFor(theme).button, mode)), "the red attention mark shares View's neutral background");
+	assert.ok(pinnedError.endsWith(tab), "View uses a trailing neutral tab with a red mnemonic");
+	assert.ok(!mark.includes(backgroundAnsi(paletteFor(theme).danger, mode)) && !tab.includes(backgroundAnsi(paletteFor(theme).danger, mode)), "only the message has a red background");
+	assert.ok(messageInk.includes(foregroundAnsi(rgbColor(255, 255, 255), mode))); assert.ok(messageInk.includes(backgroundAnsi(paletteFor(theme).danger, mode)));
+	for (const width of [12, 38, 130]) for (const key of ["v", "e", "!"]) {
+		const label = key === "!" ? " ! View " : " View ", reader = p.errorView(label, label.toLowerCase().indexOf(key));
+		const clipped = warningLine(p, width, `read ${"nested/".repeat(24)}modal.ts:180-279 failed`, key);
+		assert.equal(visibleWidth(clipped), width); assert.ok(stripTerminalSequences(clipped).endsWith(`…${label}`));
+		assert.ok(clipped.endsWith(reader), "truncation leaves the reader's shortcut at the right edge");
+		const beforeEllipsis = clipped.slice(mark.length, clipped.indexOf("…"));
+		assert.ok(beforeEllipsis.includes(foregroundAnsi(rgbColor(255, 255, 255), mode)));
+		assert.ok(beforeEllipsis.includes(backgroundAnsi(paletteFor(theme).danger, mode)));
+		assert.doesNotMatch(beforeEllipsis, /\x1b\[(?:0|39|49)m/, "the ellipsis keeps the message's white text and red background");
+	}
 	for (const now of [7000, 9000, 120000]) {
 		const retained = fade(now);
 		assert.equal(retained.length, held.length);
@@ -245,7 +259,7 @@ test("conversation activity is sanitized and scoped to the visible work task in 
 		for (const now of [140, 160, 200, 260, 5140, 6140, 7139, 7140, 7160, 7260]) {
 			const rows = arriving.render({ theme, p, width: 64, maxRows, active: true, items: failed, warning, now });
 			assert.equal(rows.length, before.length, `retaining the warning keeps Activity height at ${maxRows} rows, ${now} ms`);
-			if (arriving.warningRow >= 0) assert.match(stripTerminalSequences(rows[arriving.warningRow]), /^! read timed\.txt failed/, "warning hit geometry stays on its displayed row");
+			if (arriving.warningRow >= 0) assert.match(stripTerminalSequences(rows[arriving.warningRow]), /^!!  read timed\.txt failed\s+View $/, "warning hit geometry stays on its displayed row");
 		}
 	}
 	const pinned = new ActivityRegion(), status = { title: "Next", text: "Send a prompt." };
@@ -260,7 +274,7 @@ test("conversation activity is sanitized and scoped to the visible work task in 
 		const show = (now: number, active: boolean) => warned.render({ theme, p, width, maxRows, active, items: many, status, warning, now });
 		show(0, true); show(120, true); show(240, false);
 		const idle = show(360, false); assert.ok(idle.length <= maxRows); assert.ok(idle.every((row) => visibleWidth(row) === width));
-		if (maxRows) assert.match(stripTerminalSequences(idle[warned.warningRow]), /^!/, "even a single cell keeps the error shortcut");
+		if (maxRows) assert.match(stripTerminalSequences(idle[warned.warningRow]), /^(?:!!|v)/, "even a single cell keeps the error shortcut");
 		else assert.equal(warned.warningRow, -1);
 		if (width >= 38 && maxRows === 8) assert.match(stripTerminalSequences(idle[warned.layout.status]), /Send a prompt\./, "Next hit geometry accounts for pinned warning");
 		assert.deepEqual(warned.render({ theme, p, width, maxRows, active: false, items: [], now: 480 }), []);
@@ -329,15 +343,15 @@ test("real Pi retains whole-Plan failures alongside the native prompt loader bef
 		h.key("h"); assert.doesNotMatch(h.text(), /read a.txt/, "Home never borrows the activity");
 		h.key("p"); if (h.text().includes("Opening starts nothing")) h.click("Flow");
 		await until(() => h.text().includes("read a.txt"), "activity after navigation");
-		assert.match(h.text(), /! Outline hit a problem/, "ordinary navigation preserves the readable warning without claiming the running outline ended");
+		assert.match(h.text(), /!!\s+Outline hit a problem[^\n]*View/, "ordinary navigation preserves the readable warning without claiming the running outline ended");
 		const requests = h.state.contracts.length;
 		h.key("π"); h.key("p"); if (h.text().includes("Opening starts nothing")) h.click("Flow");
 		h.key(KEY.toggle); assert.equal(h.shown(), false); h.key(KEY.toggle);
-		assert.match(h.text(), /! Outline hit a problem/, "neither Pi nor Pair Off acknowledges warnings");
+		assert.match(h.text(), /!!\s+Outline hit a problem[^\n]*View/, "neither Pi nor Pair Off acknowledges warnings");
 		await until(() => h.text().includes("read a.txt"), "activity after acknowledging the warning");
 		assert.equal(h.state.contracts.length, requests, "acknowledging a warning does not stop or restart the request");
 		gate.release(); await finish.entered;
-		assert.match(h.text(), /! Outline hit a problem/, "a later failure keeps a readable warning");
+		assert.match(h.text(), /!!\s+Outline hit a problem[^\n]*View/, "a later failure keeps a readable warning");
 		h.state.editorText = "Keep this unsent draft";
 		h.key("!"); assert.match(h.text(), /Tool error[\s\S]*ERROR line 0/);
 		assert.match(h.text(), /\*\*literal error\*\*/, "Pi-style tool output keeps Markdown markers literal");
@@ -352,11 +366,11 @@ test("real Pi retains whole-Plan failures alongside the native prompt loader bef
 		h.key("\x1b[F"); assert.match(h.text(), /ERROR line 179/); assert.match(h.text(), /Close/);
 		h.mouse({ type: "wheel", x: 60, y: 12, wheelDelta: -15 }); assert.doesNotMatch(h.text(), /ERROR line 179/);
 		h.key("\x1b[H"); assert.match(h.text(), /ERROR line 0/);
-		h.key(KEY.esc); assert.match(h.text(), /! Outline hit a problem/);
+		h.key(KEY.esc); assert.match(h.text(), /!!\s+Outline hit a problem[^\n]*View/);
 		await until(() => h.draw().map(stripTerminalSequences).some((line) => line.includes("bash node")), "the paced failed row is visible beside the readable pinned warning");
 		h.click("bash node"); assert.doesNotMatch(h.text(), /Tool error/, "failed feed rows do not open the warning's modal");
-		const lines = h.draw().map(stripTerminalSequences), y = lines.findIndex((line) => line.includes("! Outline hit a problem"));
-		h.mouse({ type: "click", button: "left", x: lines[y].indexOf("! Outline"), y });
+		const lines = h.draw().map(stripTerminalSequences), y = lines.findIndex((line) => /!!\s+Outline hit a problem[^\n]*View/.test(line));
+		h.mouse({ type: "click", button: "left", x: lines[y].indexOf("!!"), y });
 		assert.match(h.text(), /Tool error[\s\S]*ERROR line 0/, "clicking the icon itself opens the same reader as !");
 		h.click("Close"); assert.doesNotMatch(h.text(), /Tool error/);
 		assert.equal(h.state.editorText, "Keep this unsent draft"); assert.equal(h.state.contracts.length, requests + 3, "reading details creates no model request");
@@ -440,18 +454,21 @@ test("Work restores the active feed on detours and retains an unacknowledged fai
 		h.key(KEY.toggle); assert.match(h.text(), /Working…/); assert.match(h.nativeDock(), /working/);
 		h.key("h"); assert.doesNotMatch(h.text(), /Working…/);
 		h.key("w"); assert.match(h.text(), /Working…/);
-		paused.release(); await block.entered; assert.match(h.text(), /! read missing\.txt failed/);
+		paused.release(); await block.entered; assert.match(h.text(), /!!  read missing\.txt failed\s+View/);
 		h.resize(16); const compact = h.draw().map(stripTerminalSequences), body = activityBodyRows(compact);
-		assert.ok(body > 0 && body < 6, compact.join("\n")); assert.match(compact.join("\n"), /! read missing\.txt failed/);
+		assert.ok(body > 0 && body < 6, compact.join("\n")); assert.match(compact.join("\n"), /!!  read missing\.txt failed\s+View/);
 		h.resize(48); assert.equal(activityBodyRows(h.draw().map(stripTerminalSequences)), 6);
-		h.key("i"); assert.equal(h.key("!"), false, "the native prompt keeps punctuation"); h.click("! read missing.txt failed"); assert.equal(inspected.mock.calls.length, 1, "click reaches the visible error"); assert.ok(inspected.mock.calls[0].result, "the captured failure is readable"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/);
+		h.key("i"); assert.equal(h.key("!"), false, "the native prompt keeps punctuation");
+		const rows = h.draw().map(stripTerminalSequences), y = rows.findIndex(line => /!!  read missing\.txt failed\s+View/.test(line));
+		h.mouse({ type: "click", button: "left", x: rows[y].indexOf("View", rows[y].indexOf("read missing.txt failed")), y });
+		assert.equal(inspected.mock.calls.length, 1, "clicking the trailing View reaches the visible error"); assert.ok(inspected.mock.calls[0].result, "the captured failure is readable"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/);
 	} finally { edited.release(); paused.release(); await h.session.abort(); await running; await h.turn(); }
 	assert.match(h.text(), /Tool error[\s\S]*missing.txt/, "settlement does not remove the open error snapshot");
 	h.key(KEY.esc); assert.doesNotMatch(h.text(), /╌╌ Activity|Changes in progress\./);
-	assert.match(h.text(), /! read missing\.txt failed/, "settlement does not acknowledge the failure");
+	assert.match(h.text(), /!!  read missing\.txt failed\s+View/, "settlement does not acknowledge the failure");
 	h.key(KEY.esc); // Leave the restored native composer before navigating again.
 	h.key("!"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/, "the failure remains inspectable");
-	h.click("Dismiss", true); assert.doesNotMatch(h.text(), /! read missing\.txt failed/, "only dismissal acknowledges it");
+	h.click("Dismiss", true); assert.doesNotMatch(h.text(), /!!  read missing\.txt failed\s+View/, "only dismissal acknowledges it");
 	assert.equal(h.snapshot().reviews?.[h.workId].length, 1);
 	assert.equal(h.snapshot().reviews?.[h.workId][0].files.length, 2, "settlement saves the live slice once");
 	assert.ok(h.snapshot().reviews?.[h.workId][0].files.every((file) => file.requests?.length === 1));

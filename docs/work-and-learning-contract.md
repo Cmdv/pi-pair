@@ -57,10 +57,10 @@ Decision IDs link this table to the acceptance matrix in section 10.
 | D06 | A grant belongs to the delivered request, operation, Work/context and optional canonical task, not the visible page. | Ephemeral grant, queue capture and tool-call ownership. | Deliver a newly authorized request and permit only its purpose-specific tools. | Recheck after waits and before effects. Never recapture current selection, rebase a stale request or promote teaching/assessment into implementation. |
 | D07 | Plan definition acceptance, Work-local completion, handback/finish, learning progress and Plan closure are different transitions. | Task approval hashes, `Work.completedTasks`, Work/context progress, path/evidence, `Plan.closed`. | Explicit Accept of a definition; Complete/Reopen task in one Work; explicit local finish; authentic learning actions; explicit Plan close/reopen. | Reports, tests and answers cannot complete tasks. Work completion never changes the Plan, another Work or its requests. Totals never close a Plan; skip/cancel leaves it unchanged. |
 | D08 | Plan closure is independent of linked Work status and implementation; deletion requires zero linked Works. | `Plan.closed`, current link set and live operation registry. | Explicitly close/reopen Plan guidance; optionally finish individually selected linked Works; delete linked Works separately before Plan deletion. | Closure invalidates stale revision-bound requests but does not block fresh eligible Work. Reopening cannot revive old grants; Plan deletion never cascades into Work. |
-| D09 | Driver and Learning are independent choices for each Work. | Current Work profile/goals; legacy defaults retained only for compatibility. | Options inspects/edits this Work; new setup always asks for its own profile. Change approaches without losing hidden choices or evidence. | Profile, goals, selection and relationship changes invalidate obsolete local grants. Learning On never enables global memory. |
+| D09 | Driver and Learning are independent choices for each Work. | Current Work profile/goals; legacy defaults retained only for compatibility. | Options inspects/edits this Work; new setup always asks for its own profile. Change approaches without losing hidden choices or evidence. | Profile, goals, selection and relationship changes invalidate obsolete local grants. Learning On uses global memory automatically; each saved note still requires review. |
 | D10 | Learning evidence records actual user activity, not model delivery or completion claims. | Work-local semantic history, path, submitted answers and settled assessments. | Probe reasoning, submit once, inspect feedback, explicitly continue; assess genuine contributions. | Model-authored code, explanation, skipped steps or stale/provisional results cannot demonstrate learner implementation or understanding. No mastery score. |
 | D11 | Source checks remain source-bound and settle before publishing a pass. | Immutable local source/guidance evidence plus an ephemeral owning assessment. | Check current saved source with valid editor state, then separately choose Next. | Stop, changed source/guidance/owner, dirty/unknown expected editor state or late settlement cannot publish a pass or revive a dismissed card. |
-| D12 | Global learning memory is separate, optional and reviewed. | User-wide settings and observation tables in the shared SQLite database; captured consent/content snapshot and project identity/name. | Relevant bounded recall preferring the current project; review and explicitly save an eligible observation. | Off/mid-request enablement grants nothing; Forget/correction/import/content changes invalidate affected requests/proposals. Local deletion does not erase global memory. |
+| D12 | Global learning memory is separate and always used during Learning, with reviewed saves. | User-wide observation tables in the shared SQLite database; captured preference/content snapshot and project identity/name. | Settings explains its benefits without a switch or saved-note manager. Relevant bounded recall prefers the current project; review and explicitly save an eligible observation. | Mid-request writes grant nothing; Forget/correction/import/content changes invalidate affected requests/proposals. Local deletion does not erase global memory. |
 | D13 | Shared additions save unaccepted drafts with frozen placement and disclosed impact. | Canonical Plan plus exact current set of linked Work IDs. | Explicit addition request; Cancel-first confirmation for any linked or closed Plan, including one Work or none on a closed Plan. | Changed payload, placement, Plan revision, owner or link set refuses the old attempt. No fallback retry, scope expansion, Work reopening or automatic start. |
 | D14 | Presentation and history cannot become execution authority. | Derived lists/routes; Work-local history and opaque Pi-session provenance. | Browse, filter, read history and deliberately open another Work/session. | A late response stays with its captured owner. Neither browsing nor restored evidence grants current read, write, task-acceptance or memory permissions. |
 
@@ -561,16 +561,17 @@ require a new check. A configured but missing/disconnected editor is a block, no
 reason to skip saved-buffer safety. With no editor expected, source checks use the
 existing saved-file boundary. Pure conceptual work needs no editor or fabricated file.
 
-Global memory remains under [its existing consent/privacy contract](learning-memory.md),
-not in the workspace envelope. Default Off; Learning On does not enable it. Broaden
-eligible teaching requests to both drivers only with genuine local learner evidence.
+Global memory follows [its reviewed-save/privacy contract](learning-memory.md),
+independently of Work-local progress in the shared database. Learning uses it
+automatically, with no separate opt-in/out; Settings is explanation-only. Eligible
+teaching requests under both drivers still require genuine local learner evidence.
 Never propose model delivery or a provisional/cancelled code result as learner success.
 Preserve explicit full review (Reject first), actual evidence kind/outcome, assistance
 initially unknown, and separate Save. Recall is once per request, exact normalized
 **concept AND context**, at most six dated observations; no broad fallback/eager
 injection. Historical success is a hypothesis for current probes, not mastery.
 Keep the existing 1,000-observation / 1 MiB bounds and no-code/transcript/permission
-boundary. Changes to consent/location/content invalidate consumed snapshots and
+boundary. Changes to preferences/location/content invalidate consumed snapshots and
 pending proposals; reviewed save cannot refresh an older request's recall authority.
 Reusable material remains distinct from personal evidence; local deletion never
 forgets the independent global record or native Pi history.

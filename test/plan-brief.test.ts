@@ -39,7 +39,11 @@ test("the brief block has no raw brief, keeps v and a separate from saved answer
 	assert.doesNotMatch(h.text(), /Implementation brief|Done when: the task is complete/);
 	h.key("?"); assert.match(h.text(), /All submitted/); h.key(KEY.esc);
 	h.key("a"); await until(() => approved(h.plan().tasks[0]), "explicit acceptance"); assert.match(h.text(), /✓ Accepted/);
-	h.key("v"); assert.match(h.text(), /Done when/); h.key(KEY.esc);
+	h.key("v"); assert.match(h.text(), /Done when/);
+	const bounds = () => { const rows = h.draw().map(stripTerminalSequences); return [rows.findIndex(row => /╭.*Task 1/.test(row)), rows.findIndex(row => /\bClose\b/.test(row))]; };
+	const frame = bounds(); assert.ok(frame[0] >= 0 && frame[1] > frame[0]);
+	h.key(KEY.right); assert.deepEqual(bounds(), frame, "Research keeps the original frame and Close");
+	h.key(KEY.left); assert.deepEqual(bounds(), frame, "Brief returns without resizing"); h.key(KEY.esc);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 

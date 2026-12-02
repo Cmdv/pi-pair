@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { presentationMethods } from "../editors/vscode/src/presentation.ts";
+import { documentMethods } from "../editors/vscode/src/documents.ts";
 import { presentationHost } from "./fixtures/vscode-presentation.ts";
 
 function fixture(t: TestContext) {
@@ -46,7 +47,7 @@ test("a bad final file/range or revoked display retains the previous source batc
 	assert.strictEqual(f.view.states.get(f.owner.id)!.shown, old);
 });
 
-test("clear and disconnect remove only their owner's highlights without touching source tabs or buffers", async (t) => {
+test("clear and disconnect release only unkept owned previews without collapsing the source group", async (t) => {
 	const f = fixture(t); await f.show(); await f.show([f.range()], f.other);
 	const count = f.docs.length;
 	assert.equal((await f.view.methods.clear({ ids: ["obsolete-note"] }, f.owner) as any).ok, false);
@@ -57,6 +58,23 @@ test("clear and disconnect remove only their owner's highlights without touching
 	f.view.disconnect(f.owner); assert.equal(f.view.states.has(f.owner.id), false);
 	assert.equal(f.editors[0].decorations.get(f.styles[0]).length, 1);
 	f.view.disconnect(f.other); assert.equal(f.editors[0].decorations.get(f.styles[0]).length, 0);
+	await f.settle();
+	assert.equal(f.groups.length, 1); assert.equal(f.group.activeTab.input.uri.scheme, "pi-pair-source");
+	await f.show();
+	assert.deepEqual(await documentMethods(f.host).open_location(f.range(), f.owner), { ok: true });
+	await f.view.methods.clear({ all: true }, f.owner);
+	assert.equal(f.group.activeTab.isPreview, false, "Enter keeps the source tab");
+	assert.equal(f.group.activeTab.input.uri.fsPath, join(f.root, "a.ts"));
+	await f.show([f.range("b.ts")]);
+	await f.view.methods.clear({ all: true }, f.owner);
+	assert.equal(f.group.activeTab.input.uri.fsPath, join(f.root, "a.ts"), "leaving a code card restores the earlier editor");
+	assert.equal(f.group.tabs.length, 1); assert.equal(f.groups.length, 1);
+	await f.show([f.range("b.ts")]);
+	const dirty = f.docs.find(doc => doc.uri.fsPath === join(f.root, "b.ts"))!;
+	f.change(dirty, 0, 0, "unsaved\n");
+	await f.view.methods.clear({ all: true }, f.owner);
+	assert.equal(f.group.activeTab.input.uri.fsPath, dirty.uri.fsPath, "unsaved buffers are never closed");
+	assert.equal(dirty.isDirty, true);
 });
 
 test("temporary highlights dismiss only in the active source context and choose the correct owner", async (t) => {
@@ -118,5 +136,9 @@ for (const action of ["clear", "disconnect", "replace", "dispose", "trust"] as c
 	const current = f.view.states.get(f.owner.id);
 	if (action === "clear") assert.equal(current!.shown.length, 0);
 	if (action === "disconnect" || action === "dispose") assert.equal(current, undefined);
-	if (action === "replace") assert.deepEqual(current!.shown.map((entry) => entry.source), [f.range("a.ts", 1)]);
+	if (action === "replace") {
+		assert.deepEqual(current!.shown.map((entry) => entry.source), [f.range("a.ts", 1)]);
+		assert.equal(f.group.activeTab.input.uri.fsPath, join(f.root, "a.ts"));
+	} else assert.equal(f.group.activeTab.input.uri.scheme, "pi-pair-source", "obsolete code previews must disappear too");
+	assert.equal(f.groups.length, 1, "cleanup must not collapse the source group");
 });

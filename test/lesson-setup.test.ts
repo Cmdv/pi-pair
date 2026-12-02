@@ -113,6 +113,7 @@ test("turning Learning off and on cannot revive a provisional assessment; saved 
 	// A companion call keeps the loop going past the assessment, which would otherwise end the request.
 	h.state.script = [[call("provisional", "pair_lesson", { action: "assess", passed: true, feedback: "Not yet settled" }), call("hold", "read", { path: "a.txt" })], gate.step];
 	try {
+		await until(() => h.text().includes("Saved change found in src/example.ts."), "named saved change enables the Try check");
 		h.click("Check my changes", true); await until(() => !!h.result("provisional"), "provisional assessment"); await gate.entered;
 		const data = { path: structuredClone(pathOf(h)), evidence: structuredClone(h.record().evidence), cards: structuredClone(h.record().cards) };
 		h.key("s"); option(h, "On", "Off");

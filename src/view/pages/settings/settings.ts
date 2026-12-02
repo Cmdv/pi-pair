@@ -1,19 +1,19 @@
 /** The section rail is navigation, not a setting: browsing it never edits the displayed Work or policy. */
 import { profileSections, dropdownSetting } from "./profile.ts";
-import { showsItem, subjectOf, viewSnapshot, type Ctx, type Nav, type State } from "../../shell/state.ts";
-import { snapshot } from "../../../app/workspace/queries.ts";
+import { type Ctx, type Nav, type State } from "../../shell/state.ts";
+import { settingsWork } from "./context.ts";
 import { modalBox } from "../../components/modal-frame.ts";
 import { moveRows } from "../../shell/navigation.ts";
 import { DIVIDER, fitTo, wrap, safeText } from "../../theme/paint.ts";
 import type { ConfigScope, PermissionOptions, PermissionRule } from "../../../permissions/config/store.ts";
 import { Sheet, chips, subhead } from "../../components/sheet.ts";
 import { laneHeading, ruledHeading } from "../../components/workspace-layout.ts";
-import { showMemory } from "./memory.ts";
+import { learningMemoryDescription } from "./memory.ts";
 
 export const ruleLabel = (rule: PermissionRule) => `${rule.surface} · ${rule.pattern} · ${typeof rule.action === "string" ? rule.action : `deny: ${rule.action.reason ?? "configured rule"}`}${rule.grant?.startsWith("task:") ? ` · task ${rule.grant.slice(rule.grant.lastIndexOf(":") + 1)}` : ""}`;
 const sections = [
 	{ name: "Work profile", heading: "Pairing", first: "who" }, { name: "Tests", heading: "Tests (when relevant)", first: "create" },
-	{ name: "Permissions", heading: "Permission prompts", first: "permission-scope" }, { name: "Learning memory", heading: "Saved observations", first: "memory:Manage memory" },
+	{ name: "Permissions", heading: "Permission prompts", first: "permission-scope" }, { name: "Learning memory", heading: "Learning memory", first: "settings:Close" },
 ];
 const sectionId = (n: number) => `section:${n}`;
 const inRail = (id?: string) => id?.startsWith("section:");
@@ -37,16 +37,11 @@ export function moveSettings(s: State, dir: "up" | "down" | "left" | "right" | "
 	if (inRail(s.sel.settings)) s.scroll.modal = 0;
 	s.reveal = true;
 }
-function viewedWork(c: Ctx) {
-	const selected = ["work", "learn", "tasks"].includes(c.s.place) && showsItem(c) ? subjectOf(c) : undefined;
-	const state = selected?.kind === "work" ? viewSnapshot(c) : snapshot(c.ctx.cwd);
-	return state?.works[selected?.kind === "work" ? selected.id : c.shell.subject ?? ""];
-}
 const scopeName = (scope: ConfigScope) => scope === "project" ? "This project" : scope === "global" ? "Everywhere" : "Until Pi closes";
 export function settingsCard(c: Ctx, nav: Nav, width: number): Sheet {
 	const { s, p } = c, m = s.modal;
 	if (m?.kind !== "settings") throw new Error("Settings is not open.");
-	const work = viewedWork(c), config = c.permissions.config(c.ctx), scopes: ConfigScope[] = ["session", ...(config.trusted ? ["project" as const] : []), "global"];
+	const work = settingsWork(c), config = c.permissions.config(c.ctx), scopes: ConfigScope[] = ["session", ...(config.trusted ? ["project" as const] : []), "global"];
 	const scope = s.permissionScope && scopes.includes(s.permissionScope) ? s.permissionScope : config.trusted ? "project" : "session";
 	if (!work && m.section === 2) { m.section = 1; s.sel.settings = sectionId(1); }
 	const scopeAt = (n: number) => n <= 2 ? work ? "This Work" : "No current Work" : n === 3 ? scopeName(scope) : "Everywhere";
@@ -62,41 +57,48 @@ export function settingsCard(c: Ctx, nav: Nav, width: number): Sheet {
 		rail.add(lines.map(line => current ? p.chipFill(fitTo(line, rw), rw, false, true) : line), sectionId(n), () => selectSection(s, n));
 		Object.assign(rail.rects.at(-1)!, { w: rw, current, key: String(n) }); if (split) rail.add([""]);
 	}
-	const editor = new Sheet();
-	if (m.section <= 2 && work) {
-		const profile = work.profile, target = { kind: "work" as const, workId: work.id, revision: work.revision };
-		const parts = profileSections(form, profile, change => nav.profile({ ...profile, ...change }, target), nav), fields = m.section === 1 ? parts.pairing : parts.tests;
-		editor.take(fields, 0, 0, form.w); editor.add(fields.lines);
-		if (m.section === 1) {
-			editor.add([subhead(c, "Goals", form.w), ""]);
-			for (const line of [work.intent ? `Goal: ${work.intent}` : "No Work goal set.", ...work.learningGoals.map(g => `${g.origin === "suggested" ? "Suggested" : "Your learning goal"}: ${g.text}`)]) editor.add(wrap(p.fg("muted", safeText(line)), form.w - 2).map(l => ` ${l}`));
-			chips(form, editor, ["Edit goals"], () => nav.editWork(), { keys: { "Edit goals": "e" } });
-		} else editor.add(wrap(p.fg("muted", "These choices apply when the Work involves code or tests."), form.w));
-	} else if (m.section === 1) editor.add(wrap(p.fg("muted", "No current Work. Choose a profile when you start a new Work."), form.w));
-	else if (m.section === 3) {
-		const policy = config.optionsFor(scope), update = (change: Partial<PermissionOptions>) => config.setOptions(scope, change);
-		dropdownSetting(form, nav, editor, "Save to", "permission-scope", scopes.map(scopeName), scopes.indexOf(scope), i => { s.permissionScope = scopes[i]; });
-		dropdownSetting(form, nav, editor, "Asks appear", "placement", ["Over the page", "In the prompt's place"], policy.askPlacement === "overlay" ? 0 : 1, i => update({ askPlacement: i ? "prompt" : "overlay" }));
-		const edits: PermissionOptions["askEdits"][] = ["always", "rules", "never"];
-		dropdownSetting(form, nav, editor, "Ask before edits", "ask-edits", ["Always", "Use my rules", "Never"], edits.indexOf(policy.askEdits), i => update({ askEdits: edits[i] }));
-		dropdownSetting(form, nav, editor, "Ask before other tools", "ask-tools", ["Use my rules", "Never"], policy.askTools === "rules" ? 0 : 1, i => update({ askTools: i ? "never" : "rules" }));
-		dropdownSetting(form, nav, editor, "Show diffs", "show-diffs", ["Before allowing", "Not needed"], policy.showDiffs ? 0 : 1, i => update({ showDiffs: i === 0 }), undefined, policy.askEdits === "never" ? "Edits never ask." : undefined);
-		editor.add([subhead(c, "Rules and files", form.w), ""]);
-		chips(form, editor, ["Tool rules", "Add rule", "Show files"], label => {
-			if (label === "Tool rules") return showRules(c, nav, scope);
-			if (label === "Add rule") return addRule(c, nav, scope);
-			nav.modal({ kind: "choice", title: "Permission files", text: `Everywhere → trusted project → Until Pi closes\n${scope === "session" ? "Temporary changes disappear when you switch or close Pi." : config.path(scope)}\nEverywhere: ${config.path("global")}\ndocs/permissions.md${config.issues.length ? `\n${config.issues.join("\n")}` : ""}`, reading: true, options: [["Close", () => {}]] });
-		}, { keys: { "Show files": "s" } });
-	} else {
-		editor.add([...wrap(p.fg("muted", "Review, correct, forget or transfer the learning observations you have chosen to save."), form.w), ""]);
-		chips(form, editor, ["Manage memory"], () => showMemory(c, nav), { id: "memory" });
-	}
+	// Measure every section before choosing one, just as Help measures every article.
+	const sectionEditor = (section: number, fullProfile = false) => {
+		const editor = new Sheet();
+		if (section <= 2 && work) {
+			const profile = fullProfile ? { ...work.profile, learning: { ...work.profile.learning, enabled: true } } : work.profile;
+			const target = { kind: "work" as const, workId: work.id, revision: work.revision };
+			const parts = profileSections(form, profile, change => nav.profile({ ...profile, ...change }, target), nav), fields = section === 1 ? parts.pairing : parts.tests;
+			editor.take(fields, 0, 0, form.w); editor.add(fields.lines);
+			if (section === 1) {
+				editor.add([subhead(c, "Goals", form.w), ""]);
+				for (const line of [work.intent ? `Goal: ${work.intent}` : "No Work goal set.", ...work.learningGoals.map(g => `${g.origin === "suggested" ? "Suggested" : "Your learning goal"}: ${g.text}`)]) editor.add(wrap(p.fg("muted", safeText(line)), form.w - 2).map(l => ` ${l}`));
+				chips(form, editor, ["Edit goals"], () => nav.editWork(), { keys: { "Edit goals": "e" } });
+			} else editor.add(wrap(p.fg("muted", "These choices apply when the Work involves code or tests."), form.w));
+		} else if (section === 1) editor.add(wrap(p.fg("muted", "No current Work. Choose a profile when you start a new Work."), form.w));
+		else if (section === 3) {
+			const policy = config.optionsFor(scope), update = (change: Partial<PermissionOptions>) => config.setOptions(scope, change);
+			dropdownSetting(form, nav, editor, "Save to", "permission-scope", scopes.map(scopeName), scopes.indexOf(scope), i => { s.permissionScope = scopes[i]; });
+			dropdownSetting(form, nav, editor, "Asks appear", "placement", ["Over the page", "In the prompt's place"], policy.askPlacement === "overlay" ? 0 : 1, i => update({ askPlacement: i ? "prompt" : "overlay" }));
+			const edits: PermissionOptions["askEdits"][] = ["always", "rules", "never"];
+			dropdownSetting(form, nav, editor, "Ask before edits", "ask-edits", ["Always", "Use my rules", "Never"], edits.indexOf(policy.askEdits), i => update({ askEdits: edits[i] }));
+			dropdownSetting(form, nav, editor, "Ask before other tools", "ask-tools", ["Use my rules", "Never"], policy.askTools === "rules" ? 0 : 1, i => update({ askTools: i ? "never" : "rules" }));
+			dropdownSetting(form, nav, editor, "Show diffs", "show-diffs", ["Before allowing", "Not needed"], policy.showDiffs ? 0 : 1, i => update({ showDiffs: i === 0 }), undefined, policy.askEdits === "never" ? "Edits never ask." : undefined);
+			editor.add([subhead(c, "Rules and files", form.w), ""]);
+			chips(form, editor, ["Tool rules", "Add rule", "Show files"], label => {
+				if (label === "Tool rules") return showRules(c, nav, scope);
+				if (label === "Add rule") return addRule(c, nav, scope);
+				nav.modal({ kind: "choice", helpTopic: "dialog:permission-files", title: "Permission files", text: `Everywhere → trusted project → Until Pi closes\n${scope === "session" ? "Temporary changes disappear when you switch or close Pi." : config.path(scope)}\nEverywhere: ${config.path("global")}\ndocs/permissions.md${config.issues.length ? `\n${config.issues.join("\n")}` : ""}`, reading: true, options: [["Close", () => {}]] });
+			}, { keys: { "Show files": "s" } });
+		} else {
+			for (const paragraph of learningMemoryDescription) editor.add([...wrap(p.fg("muted", paragraph), form.w), ""]);
+		}
+		return editor;
+	};
+	const editors = sections.map((_, i) => sectionEditor(i + 1)), editor = editors[m.section - 1];
+	const editorRows = Math.max(sectionEditor(1, true).lines.length, ...editors.map(part => part.lines.length));
 	if (split) {
 		body.sticky = [` ${railHead} ${edge} ${heading}`, " ".repeat(rw + 2) + edge];
-		// Leave the first columns to the pinned rail. Only the editor text scrolls under its heading.
-		while (editor.lines.length < rail.lines.length) editor.add([""]);
+		// Reserve space, not fake content: shorter sections have no blank scroll tail.
+		body.minBodyRows = Math.max(editorRows, rail.lines.length);
 	} else {
 		body.sticky = [` ${railHead}`]; body.take(rail, 1, 0, rw); body.add([...rail.lines.map(l => ` ${l}`), "", ` ${heading}`, ""]);
+		body.minBodyRows = body.lines.length + editorRows;
 	}
 	body.take(editor, offset, body.lines.length, form.w); body.add(editor.lines.map(line => " ".repeat(offset) + line));
 	body.fixed = new Sheet();
@@ -104,7 +106,7 @@ export function settingsCard(c: Ctx, nav: Nav, width: number): Sheet {
 	const card = modalBox(p, body, width, { title: work ? `Settings · ${safeText(work.title)}` : "Settings", right: ` ${p.fg("dim", "esc closes")} ` });
 	if (split) {
 		card.rail = rail; card.railW = offset;
-		rail.lines = editor.lines.map((_, i) => ` ${fitTo(rail.lines[i] ?? "", rw)} ${edge} `);
+		rail.lines = Array.from({ length: body.minBodyRows }, (_, i) => ` ${fitTo(rail.lines[i] ?? "", rw)} ${edge} `);
 		rail.rects.forEach(r => r.x++);
 	}
 	// One ordered list drives keyboard focus, mouse hits, and the floating dropdown's anchor.
@@ -119,7 +121,7 @@ export function settingsCard(c: Ctx, nav: Nav, width: number): Sheet {
 function showRules(c: Ctx, nav: Nav, scope: ConfigScope) {
 	const items = c.permissions.listRules(c.ctx, scope);
 	nav.modal({ kind: "rules", title: `Permissions · ${scopeName(scope)} · ${items.length} saved rules`, items, filter: { query: "", typing: false }, top: 0, rows: 0,
-		done: (rule) => nav.modal({ kind: "choice", title: "Permission rule", text: `${scopeName(scope)}\n${ruleLabel(rule)}`,
+		done: (rule) => nav.modal({ kind: "choice", helpTopic: "dialog:permission-rule", title: "Permission rule", text: `${scopeName(scope)}\n${ruleLabel(rule)}`,
 			options: [["Remove rule", () => { c.permissions.removeRule(c.ctx, rule); showRules(c, nav, scope); }], ["Back", () => showRules(c, nav, scope)]] }) });
 }
 async function addRule(c: Ctx, nav: Nav, scope: ConfigScope) {
@@ -127,6 +129,6 @@ async function addRule(c: Ctx, nav: Nav, scope: ConfigScope) {
 	if (!surface?.trim()) return;
 	const pattern = await c.permissions.readInput(c.ctx, "Permission rule · pattern (* is a wildcard)");
 	if (!pattern?.trim()) return;
-	nav.modal({ kind: "choice", title: "Save permission rule", text: `${scopeName(scope)}\n${surface} · ${pattern}\nAn explicit policy makes unspecified surfaces ask.`,
+	nav.modal({ kind: "choice", helpTopic: "dialog:permission-save", title: "Save permission rule", text: `${scopeName(scope)}\n${surface} · ${pattern}\nAn explicit policy makes unspecified surfaces ask.`,
 		options: (["allow", "ask", "deny"] as const).map((action) => [action, () => { c.permissions.config(c.ctx).saveRule(scope, surface.trim(), pattern, action); showRules(c, nav, scope); }]) });
 }

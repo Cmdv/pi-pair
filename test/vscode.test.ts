@@ -94,7 +94,7 @@ test("VS Code launch requires trust/local files, probes Pi and scopes a direct e
 	assert.deepEqual(terminal.options.location, { viewColumn: 3 }, "opens right of the source, not beside active terminal group 4");
 	assert.equal(f.shown.length, 1);
 	assert.deepEqual(f.commands, ["workbench.action.newGroupRight", "vscode.getEditorLayout", "vscode.setEditorLayout"]);
-	assert.deepEqual(f.layouts, [{ orientation: 0, groups: [{ size: 100 }, { size: 700 }, { size: 300 }] }], "the fresh terminal column takes 30% of its split");
+	assert.deepEqual(f.layouts, [{ orientation: 0, groups: [{ size: 100 }, { size: 650 }, { size: 350 }] }], "the fresh terminal column takes 35% of its split");
 	assert.ok(terminal.options.shellPath);
 	if (process.platform !== "win32") {
 		assert.equal(terminal.options.shellPath, executable);

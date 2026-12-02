@@ -89,7 +89,7 @@ test("native Chat retains Pair navigation but forwards Pi tool, page and prompt 
 	const h = await harness(t, { seed: false }); h.resize(26);
 	await h.say("**Native user**", [{ type: "text", text: Array.from({ length: 60 }, (_, i) => `Native line ${i}`).join("\n\n") }]);
 	h.key("π"); assert.match(h.text(), /Native line 59/);
-	const viewport = h.screen.getPrimaryScrollView(); assert.equal(viewport.viewportHeight, 23, "only Pair's three header rows are reserved; no unused footer");
+	const viewport = h.screen.getPrimaryScrollView(); assert.equal(viewport.viewportHeight, 22, "Pair reserves its four-row header, including Help, and no unused footer");
 	const bottom = h.text(); assert.equal(h.key(KEY.up), true); assert.notEqual(h.text(), bottom);
 	for (const key of ["\x1b[5~", "\x1b[6~", "\x0f", "\x06", "\x1b[102;6u"]) assert.equal(h.key(key), false, "native shortcuts pass through");
 	assert.equal(h.mouse({ type: "wheel", x: 30, y: 10, wheelDelta: -3 }), undefined, "native body owns its mouse");

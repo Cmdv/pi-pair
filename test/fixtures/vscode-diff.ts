@@ -17,6 +17,7 @@ export function diffHost() {
 	const tabs: any[] = [], documents: any[] = [], opened: any[] = [], warnings: string[] = [];
 	const uri = (value: string) => ({ scheme: value.split(":")[0], toString: () => value });
 	const state = { trusted: true, async opening() {}, closed: 0 };
+	const group = { viewColumn: 3, tabs, activeTab: undefined as any }, groups = [group];
 	const host = {
 		EventEmitter, TabInputTextDiff, TabInputText,
 		Uri: { parse: uri }, ViewColumn: { One: 1 },
@@ -27,8 +28,13 @@ export function diffHost() {
 		window: {
 			visibleTextEditors: [{ document: { uri: { scheme: "file" } }, viewColumn: 3 }],
 			tabGroups: {
-				all: [{ tabs }], onDidChangeTabs: tabChanges.event,
-				async close(selected: any[]) { for (const tab of selected) { const i = tabs.indexOf(tab); if (i !== -1) tabs.splice(i, 1); } state.closed += selected.length; tabChanges.fire(); return true; },
+				all: groups, onDidChangeTabs: tabChanges.event,
+				async close(selected: any[]) {
+					for (const tab of [...selected]) { const i = tabs.indexOf(tab); if (i !== -1) tabs.splice(i, 1); }
+					if (!tabs.includes(group.activeTab)) group.activeTab = tabs.at(-1);
+					if (!tabs.length) groups.splice(0);
+					state.closed += selected.length; tabChanges.fire(); return true;
+				},
 			},
 			async showWarningMessage(message: string) { warnings.push(message); },
 		},
@@ -38,7 +44,11 @@ export function diffHost() {
 				const read = (uri: any) => providers.get(uri.scheme).provideTextDocumentContent(uri);
 				opened.push({ left, right, before: read(left), after: read(right), title, options });
 				await state.opening();
-				tabs.push({ input: new TabInputTextDiff(left, right) }); tabChanges.fire();
+				if (!groups.includes(group)) groups.push(group);
+				const preview = tabs.findIndex(tab => tab.isPreview && !tab.isDirty);
+				if (options.preview && preview >= 0) tabs.splice(preview, 1);
+				const tab = { input: new TabInputTextDiff(left, right), isPreview: options.preview === true, isDirty: false };
+				tabs.push(tab); group.activeTab = tab; tabChanges.fire();
 			},
 		},
 	} as unknown as typeof VSCode;

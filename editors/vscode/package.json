@@ -38,14 +38,14 @@
     "build": "node build.mjs",
     "check": "tsc --noEmit",
     "check:editor": "npm run build && node test/run.mjs",
-    "package": "vsce package --no-dependencies",
+    "package": "vsce package --no-dependencies --baseContentUrl https://github.com/Cmdv/pi-pair/blob/HEAD/editors/vscode --baseImagesUrl https://github.com/Cmdv/pi-pair/raw/HEAD/editors/vscode",
     "check:vsix": "npm run package && node test/run.mjs --vsix",
     "vscode:prepublish": "npm run build"
   },
   "devDependencies": {
     "@types/node": "22.19.19",
     "@types/vscode": "1.140.0",
-    "@vscode/vsce": "4.0.0",
+    "@vscode/vsce": "4.1.1",
     "typescript": "6.0.3"
   }
 }

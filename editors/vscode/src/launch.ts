@@ -136,7 +136,7 @@ export async function startPairTerminal(vscode: typeof VSCode, launches: Map<VSC
 		const source = vscode.window.activeTextEditor ?? vscode.window.visibleTextEditors[0];
 		if (source) await vscode.window.showTextDocument(source.document, { viewColumn: source.viewColumn, selection: source.selection });
 		await vscode.commands.executeCommand("workbench.action.newGroupRight");
-		try { // The Pi terminal column takes ~30% of the fresh split; sizing is cosmetic and never blocks the launch.
+		try { // The Pi terminal column takes ~35% of the fresh split; sizing is cosmetic and never blocks the launch.
 			const column = vscode.window.tabGroups.activeTabGroup.viewColumn;
 			const layout = await vscode.commands.executeCommand<EditorLayout>("vscode.getEditorLayout");
 			await vscode.commands.executeCommand("vscode.setEditorLayout", sizeTerminalSplit(layout, column - 1, column));
@@ -167,12 +167,17 @@ export async function startPairTerminal(vscode: typeof VSCode, launches: Map<VSC
 		}) : undefined;
 		signal?.addEventListener("abort", () => onExit?.dispose(), { once: true });
 		launches.set(terminal, { dispose });
-		terminal.show();
+		terminal.show(false);
 		timer = setTimeout(() => {
 			void Promise.resolve(vscode.window.showWarningMessage(`Pi ${version} was verified, but the Pair backend has not connected. Check that the current Pair backend is installed/enabled in Pi. Retry opens a fresh terminal and leaves the existing session alone.`, "Retry"))
 				.then((action) => {
 					if (action === "Retry" && !disposed && !connected) return startPairTerminal(vscode, launches, signal, sharedPresentation, destination, storage);
 				}).catch((error) => { if (!disposed) void vscode.window.showErrorMessage(`Pi Pair: ${(error as Error).message}`); });
 		}, 15000);
+		// The editor tab can appear before its terminal input exists. Focus again once
+		// the process is ready, but never revive a closed or cancelled launch.
+		await terminal.processId;
+		checkLaunch();
+		if (!disposed && launches.has(terminal)) terminal.show(false);
 	} catch (error) { dispose(); throw error; }
 }

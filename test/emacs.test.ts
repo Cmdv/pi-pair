@@ -18,9 +18,15 @@ function hasEmacs() {
 	return process.platform !== "win32" && !!match && (+match[1] > 29 || +match[1] === 29 && +match[2] >= 1);
 }
 
-test("Emacs review ownership, first-launch setup, navigation-only leader and terminal switching", (t) => {
+test("Emacs straight-style loading, review ownership, first-launch setup, navigation-only leader and terminal switching", (t) => {
 	if (!hasEmacs()) { t.skip("requires Emacs 29.1+ on macOS/Linux"); return; }
-	const result = spawnSync(emacs, ["-Q", "--batch", "-L", addon,
+	// Older straight.el recipes link only the top-level Lisp files, not vendor/.
+	const build = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-emacs-build-")));
+	t.after(() => rmSync(build, { recursive: true, force: true }));
+	for (const file of ["pi-pair-terminal.el", "pi-pair-bridge.el", "pi-pair-code.el", "pi-review.el"]) {
+		symlinkSync(join(addon, file), join(build, file));
+	}
+	const result = spawnSync(emacs, ["-Q", "--batch", "-L", build,
 		"-l", fileURLToPath(new URL("./emacs-review.el", import.meta.url)),
 		"-l", fileURLToPath(new URL("./emacs-review-bridge.el", import.meta.url)),
 		"-l", fileURLToPath(new URL("./emacs-bridge-filter.el", import.meta.url)),

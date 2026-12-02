@@ -105,6 +105,10 @@ test("a goal-led Build Work goes straight to its conversation, with no Tasks lis
 	for (const [width, height, side] of [[130, 40, 36], [96, 30, 27], [95, 30, 27], [50, 20, 0]] as const) {
 		h.resize(height); const rows = draw(h, width), view = rows.join("\n"); bounded(rows, width, height);
 		assert.match(rows[2], /^ Work\s*$/); assert.match(view, /Solo build  Build Work · no plan/); assert.match(view, /Write your first prompt to begin\./);
+		const heading = rows.find(row => row.includes("Work chat"))!;
+		assert.match(heading, /^ Work chat [─━]+ /, "the goal-led chat heading has a one-cell inset");
+		assert.equal(heading.indexOf("Work chat"), rows[4].indexOf("Solo build"), "the chat heading aligns with the Work title");
+		assert.match(heading.split("┆")[0].trimEnd(), / Not started$/, "the inset keeps the status visible within the lane");
 		assert.doesNotMatch(view, /Tasks|begin this task|Choose task/, view);
 		if (side) assert.deepEqual(lanes(rows, width), { divider: width - side - 1 }, view); else assert.match(view, /^Interval \]\s*$/m);
 		h.key("["); h.key(KEY.left); assert.equal(draw(h, width).join("\n"), view, `[ and ← find no list at ${width} columns`);
@@ -161,7 +165,7 @@ test("both build drivers show the empty Interval beside the chat without reservi
 			assert.equal(cards - files, Math.ceil((end - files) / 2), "the two bands share the available rows even when both lists are empty");
 			assert.doesNotMatch(view, /Review changes|View changes|See changes/, "the panel replaces the old review actions");
 			assert.match(view, /┆ First [─━]+ Not started/);
-			assert.equal(rows[rows.findIndex((line) => line.includes("Start task") && !line.includes("┆")) - 1]?.trim(), "", "the Work page bar starts after a blank row");
+			assert.equal(rows[rows.findIndex((line) => line.includes("Begin task") && !line.includes("┆")) - 1]?.trim(), "", "the Work page bar starts after a blank row");
 			assert.doesNotMatch(view, /╌╌ Activity|First: not started/);
 		}
 		assert.deepEqual(h.snapshot(), before);

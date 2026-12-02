@@ -117,13 +117,13 @@ test("Home Manage changes a captured Work without adopting it; Shift+W opens New
 	h.key(KEY.enter); await h.turn(); assert.equal(h.snapshot().works[e.study].status, "finished");
 	assert.equal(h.session.sessionFile, file); assert.equal(h.record().id, owner);
 	h.key("m"); assert.match(h.text(), /Reopen/); h.key(KEY.enter); await h.turn(); assert.equal(h.snapshot().works[e.study].status, "open");
-	e.search("Shimmer"); h.key("W"); assert.match(h.text(), /╭─ New work/); assert.match(h.text(), /Plan\s+\[ Shimmer plugin/); h.key(KEY.esc);
+	e.search("Shimmer"); h.key("W"); assert.match(h.text(), /╭─ New work/); assert.match(h.text(), /● With a plan\s+\[ Shimmer plugin/); h.key(KEY.esc);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
 test("Home offers New plan (Shift+P), New work (Shift+W) and Settings (s) without creating anything", async (t) => {
 	const h = await harness(t); h.key("h");
-	assert.match(h.text(), /⇧P New plan\s+⇧W New work\s*\n/); assert.doesNotMatch(h.text(), /Leave Pair/);
+	assert.match(h.text(), /⇧P New plan\s+⇧W New work\s+\+ Help\s*\n/); assert.doesNotMatch(h.text(), /Leave Pair/);
 	const before = h.snapshot();
 	for (const [key, title] of [["P", /╭─ New plan/], ["W", /╭─ New work/], ["\x1b[112;2u", /╭─ New plan/], ["\x1b[119;2u", /╭─ New work/], ["s", /╭─ Settings/]] as const) {
 		h.key(key); assert.match(h.text(), title); h.key(KEY.esc);
@@ -248,7 +248,7 @@ test("task-list discussion opens by command without starting delivery or grantin
 	const h = await harness(t), before = h.snapshot(), context = h.record().selectedContextId, file = h.session.sessionFile;
 	await h.command("/pair:start --tasks");
 	assert.match(h.text(), /Task-list changes/); assert.match(h.nativeDock(), /Send to Task list/);
-	assert.doesNotMatch(h.text(), /Start task|Step chat/); assert.deepEqual(h.snapshot(), before);
+	assert.doesNotMatch(h.text(), /Begin task|Step chat/); assert.deepEqual(h.snapshot(), before);
 	assert.equal(h.session.sessionFile, file); assert.equal(h.state.contracts.length, 0);
 	await h.say("Discuss the overall task order without implementing it", [call("discussion-write", "write", { path: "not-authorized.txt", content: "No source authority" })]);
 	assert.equal(h.result("discussion-write").isError, true); assert.throws(() => h.read("not-authorized.txt"), /ENOENT/);

@@ -35,10 +35,14 @@ export function highlightedLesson(c: Pick<Ctx, "s">, overview: Overview) {
 }
 export function overviewBody(c: Ctx, sheet: Sheet, overview: Overview, brief: string | undefined, enter: (row: LessonSummary) => void) {
 	const { p, w, s } = c, hi = highlightedLesson(c, overview);
-	if (brief) sheet.add([...markdown(brief, w - 2).map((line) => ` ${line}`), ""]);
+	if (brief) {
+		sheet.add(markdown(brief, w - 2).map(line => ` ${line}`), "learning-brief");
+		Object.assign(sheet.rects.at(-1)!, { reading: true, overflowOnly: true });
+		sheet.add([""]);
+	}
 	if (!overview.saved) { sheet.add(wrap(p.fg("muted", "Start learning on the page bar, or write about what you want to learn."), w - 2).map((line) => ` ${line}`)); return; }
 	const meter = `${overview.position}/${overview.rows.length} done · ${stepCount(overview.totalSteps)}`, inline = W(meter) + W("Lessons") + 4 <= w;
-	sheet.add([centreHeading(c, "Lessons", w, centreFocused(c), inline ? p.fg("muted", meter) : ""), ...(!inline ? [` ${p.fg("muted", meter)}`] : []), ""]);
+	sheet.add([centreHeading(c, "Lessons", w, centreFocused(c) && overview.rows.some(row => s.sel.learn === overviewRow(overview, row.id)), inline ? p.fg("muted", meter) : ""), ...(!inline ? [` ${p.fg("muted", meter)}`] : []), ""]);
 	for (const [i, row] of overview.rows.entries()) {
 		const id = overviewRow(overview, row.id), selected = row === hi, focused = s.sel.learn === id && !s.chatFocus && !s.listFocus && !s.modal;
 		const state = !row.taught ? "Later" : row.state, tone = state === "Done" ? "taskGreen" : state === "Current" ? "pageAccent" : "dim";
@@ -57,9 +61,11 @@ export function overviewBody(c: Ctx, sheet: Sheet, overview: Overview, brief: st
 }
 /** Resolve a native entry by stable identity; a goal skips the Task overview. */
 export function nativeLessonOf(c: Pick<Ctx, "s" | "shell" | "ctx">) {
-	const work = c.shell.work(c.ctx.cwd), path = work.lessonPath, task = c.shell.selectedTask(c.ctx.cwd)?.id;
-	const goal = !task && !work.origin!.record.planId && !work.origin!.record.outline?.length;
-	const place = c.s.lesson?.task === task ? c.s.lesson : undefined;
+	return savedNativeLesson(c.shell.work(c.ctx.cwd), c.shell.selectedTask(c.ctx.cwd)?.id, c.s);
+}
+export function savedNativeLesson(work: WorkView, task: string | undefined, s: Ctx["s"]) {
+	const path = work.lessonPath, goal = !task && !work.origin!.record.planId && !work.origin!.record.outline?.length;
+	const place = s.lesson?.task === task ? s.lesson : undefined;
 	const id = place?.native ? place.lesson : undefined;
 	const index = path ? id ? path.lessons.findIndex((lesson) => lesson.id === id) : goal && !place?.overviewOnly ? Math.min(path.position, path.lessons.length - 1) : -1 : -1;
 	const lesson = path && index >= 0 && index <= path.position ? path.lessons[index] : undefined;

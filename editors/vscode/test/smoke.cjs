@@ -43,9 +43,9 @@ exports.run = async () => {
 	const { documentRange } = require(join(extension.extensionPath, "dist/editors/vscode/src/documents.js"));
 	const { presentationMethods } = require(join(extension.extensionPath, "dist/editors/vscode/src/presentation.js"));
 	assert.equal(extension.packageJSON.contributes.commands.find((command) => command.command === "piPair.start").title, "Pi Pair: Start");
-	assert.deepEqual((await vscode.commands.getCommands()).filter((command) => command.startsWith("piPair.")).sort(), ["piPair.dismissShow", "piPair.start"]);
+	assert.deepEqual((await vscode.commands.getCommands()).filter((command) => command.startsWith("piPair.")).sort(), ["piPair.dismissShow", "piPair.focus", "piPair.start"]);
 	assert.deepEqual(extension.packageJSON.activationEvents, ["onStartupFinished"]);
-	assert.deepEqual(extension.packageJSON.contributes.commands.map((command) => command.command).sort(), ["piPair.dismissShow", "piPair.start"]);
+	assert.deepEqual(extension.packageJSON.contributes.commands.map((command) => command.command).sort(), ["piPair.dismissShow", "piPair.focus", "piPair.start"]);
 	assert.equal(vscode.workspace.isTrusted, true);
 	const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
 	const sourcePath = join(root, "example.ts"), specPath = join(root, ".pi/pi-pair/specs/flow.md"), statePath = join(root, ".pi/pi-pair/specs/flow.state.json");
@@ -66,7 +66,7 @@ exports.run = async () => {
 		assert.equal(options.strictEnv, true);
 		assert.equal(options.env.TERM_PROGRAM, "vscode");
 		assert.equal(options.env.COLORTERM, "truecolor");
-		assert.match(options.name, /Pi 0\.87\.1/);
+		assert.match(options.name, /Pi 1\.3\.0/);
 		assert.ok(options.shellPath);
 		const terminal = vscode.window.createTerminal(options);
 		terminals.push(terminal);
@@ -121,6 +121,9 @@ exports.run = async () => {
 		for (let i = 0; i < 2; i++) {
 			assert.deepEqual(await clients[i].send("diff", reviews[i]), { ok: true });
 			await assertTerminalFocus(`diff ${i + 1} preserves terminal keyboard focus`);
+			const tab = diffTabs().at(-1);
+			assert.ok(tab);
+			assert.equal(tab.isPreview, false, "reviews do not reuse a source preview tab");
 		}
 		assert.equal(diffTabs().length, 2);
 		assert.equal(source.isDirty, true); assert.equal(source.getText(), "unsaved\r\nsaved\r\n");
@@ -153,11 +156,37 @@ exports.run = async () => {
 		assert.equal(diffTabs().length, 1, "disconnect closes only its owner's diff");
 		assert.deepEqual(await clients[1].send("diff_close", { id: reviews[1].id }), { ok: true });
 		assert.equal(diffTabs().length, 0);
+		// Reproduce Esc out of review when the left group contains only a clean source preview.
+		terminals[1].show();
+		await assertTerminalFocus("terminal focus before review split cleanup", true);
+		// Previously dirty documents stay pinned after saving; use a fresh file to exercise a real preview.
+		const priorPath = join(root, "prior.ts"); writeFileSync(priorPath, "prior source\r\n");
+		const prior = await vscode.workspace.openTextDocument(vscode.Uri.file(priorPath));
+		await vscode.window.showTextDocument(prior, { viewColumn: sourceEditor.viewColumn, preview: true, preserveFocus: true });
+		const sourceGroup = () => vscode.window.tabGroups.all.find(group => group.viewColumn === sourceEditor.viewColumn);
+		const priorSource = () => sourceGroup()?.tabs.find(tab => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === prior.uri.toString());
+		assert.equal(priorSource()?.isPreview, true);
+		await vscode.window.tabGroups.close(sourceGroup().tabs.filter(tab => tab !== priorSource()), true);
+		const groupsBeforeReview = vscode.window.tabGroups.all.length;
+		for (let i = 0; i < 3; i++) {
+			const review = { ...reviews[1], id: randomUUID() };
+			assert.deepEqual(await clients[1].send("diff", review), { ok: true });
+			assert.ok(priorSource(), "opening a diff keeps the prior source preview");
+			assert.deepEqual(await clients[1].send("diff_close", { id: review.id }), { ok: true });
+			// The tab-close acknowledgement can arrive before VS Code's visible-editor event.
+			for (let wait = 0; wait < 100 && !vscode.window.visibleTextEditors.some(editor => editor.document === prior); wait++) await new Promise(resolve => setTimeout(resolve, 20));
+			assert.equal(diffTabs().length, 0);
+			assert.equal(vscode.window.tabGroups.all.length, groupsBeforeReview, "closing a diff cannot make Pair full screen");
+			assert.equal(sourceGroup().tabs.length, 1);
+			assert.equal(priorSource()?.isPreview, true, "the original file remains unpinned");
+			assert.ok(vscode.window.visibleTextEditors.some(editor => editor.document === prior));
+			await assertTerminalFocus(`review close ${i + 1} preserves terminal input`);
+		}
 		terminals[1].show();
 		for (let wait = 0; wait < 100 && !await renderer(`document.activeElement?.matches('.xterm-helper-textarea')`); wait++) await new Promise((resolve) => setTimeout(resolve, 20));
 		await assertTerminalFocus("terminal focus before source highlights", true);
 		for (const method of ["annotate", "present", "note_upsert", "note_status", "note_remove", "notes_show", "reply_enable"]) {
-			assert.deepEqual(await clients[1].send(method, {}), { ok: false, error: "Unsupported bridge method." });
+			assert.deepEqual(await clients[1].send(method, {}), { ok: false, error: "Unsupported bridge method. Update Pair and your editor integration, then restart Pi from your editor's Pair command." });
 		}
 		const location = { path: "example.ts", start_line: 2, end_line: 2 };
 		assert.deepEqual(await clients[1].send("show", { ranges: [location, { path: ".pi/pi-pair/specs/flow.md", start_line: 1, end_line: 1 }] }), { ok: true });
@@ -185,7 +214,7 @@ exports.run = async () => {
 		assert.equal(owner.shown.length, 2);
 		assert.deepEqual(await clients[1].send("clear", { all: true }), { ok: true });
 		assert.equal(owner.shown.length, 0);
-		require("node:fs").writeFileSync(process.env.PI_PAIR_SMOKE_RESULT, JSON.stringify({ vscode: vscode.version, platform: process.platform, installedVSIX: !!process.env.PI_PAIR_SMOKE_EXTENSIONS, terminals: 2, besideSource: true, handshake: true, isolatedCleanup: true, dirtyHiddenBuffers: true, nonDestructiveOpen: true, terminalFocusPreserved: true, explicitSourceFocus: true, rangeValidation: true, readOnlyNativeDiffs: true, exactSnapshots: true, diffOwnerCleanup: true, nativeSourceHighlights: true, noNativeComments: true, noLegacyFrontendMethods: true, atomicHighlights: true, movingAndStaleAnchors: true }));
+		require("node:fs").writeFileSync(process.env.PI_PAIR_SMOKE_RESULT, JSON.stringify({ vscode: vscode.version, platform: process.platform, installedVSIX: !!process.env.PI_PAIR_SMOKE_EXTENSIONS, terminals: 2, besideSource: true, handshake: true, isolatedCleanup: true, dirtyHiddenBuffers: true, nonDestructiveOpen: true, terminalFocusPreserved: true, explicitSourceFocus: true, rangeValidation: true, readOnlyNativeDiffs: true, exactSnapshots: true, diffOwnerCleanup: true, diffClosePreservesSourceSplit: true, nativeSourceHighlights: true, noNativeComments: true, noLegacyFrontendMethods: true, atomicHighlights: true, movingAndStaleAnchors: true }));
 	} finally {
 		if (previousPath === undefined) delete process.env[pathKey]; else process.env[pathKey] = previousPath;
 		for (const launch of launches.values()) launch.dispose();

@@ -121,7 +121,8 @@ rows, the existing small-terminal fallback applies.
 
 There is no overview or idle Next block. Actions live on the wrapping page bar;
 short guidance belongs in the chat. The bar holds only the page's own actions;
-Plan (`p`) and Settings (`s`) live in the header; Esc or `b` goes back. The title
+Plan (`p`) and Settings (`s`) live in the header; Esc goes back. **Begin task**
+(`b`) explicitly starts an eligible task; `b` is not a Back alias. The title
 line and the task list show the Work's progress. `/pair:start --tasks` opens the separate **Task-list changes**
 discussion page with chat and the native prompt. Opening it sends nothing; its
 requests discuss progress rather than authorize source implementation. Existing
@@ -130,7 +131,9 @@ explicit Plan addition and definition-edit guards still apply.
 Failed Plan outlines, task drafts and learning setup offer **Try again** (`t`).
 It sends a fresh continuation from the saved goal, drafts and answers/chat; it
 never replays a failed tool call or retries on browsing. The notice says what is
-kept. In Activity, click the red `!` or press `!` to read the model-facing error.
+kept. In Activity's red warning row, click **View** or press its red shortcut
+letter (`v`, or `e` when `v` is in use) to read the model-facing error. `!` still
+works in navigation and is shown if both letters are in use.
 After a Plan request ends, use **Details** (`d`) instead. Setup
 continuations stay read-only. A Plan task's latest failure is saved beside the Plan,
 so it is still there after a restart. Prompts from a Plan task's page read **Send to
@@ -153,7 +156,7 @@ Each panel retains its own selection and scroll. Wheel scrolling targets the pan
 under the pointer and clamps rather than wrapping. Conversation selection copies
 only that conversation, not adjacent controls, private output or source.
 
-Esc and `b` back out one level: dialog, side panel/bar focus, step, task list, then
+Esc backs out one level: dialog, side panel/bar focus, step, task list, then
 Home on the originating row. Esc on Home does nothing. This navigation never
 interrupts a model. Esc in Pi's focused native prompt retains Pi's own behavior.
 Key-release events do not repeat navigation.

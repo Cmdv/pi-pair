@@ -11,6 +11,7 @@ import { presentationMethods } from "../editors/vscode/src/presentation.ts";
 import { connectBridge, listenBridge, type BridgeMethod, type Owner } from "../protocol/bridge.ts";
 import { presentationHost } from "./fixtures/vscode-presentation.ts";
 
+const diffTabs = (f: ReturnType<typeof presentationHost>) => f.tabs.filter(tab => tab.input instanceof f.host.TabInputTextDiff);
 const ranges = (path = "a.ts") => ({ ranges: [{ path, start_line: 1, end_line: 1 }] });
 const review = () => ({ phase: "review", id: randomUUID(), request: 2, task: "1", partial: false,
 	files: [{ path: "a.ts", before: "before\r\n", after: "model version\r\n", requests: [2], changedSince: false }] });
@@ -60,8 +61,8 @@ test("composed VS Code bridge preserves dirty source, explicit focus, highlights
 	assert.equal(f.opened[0].before, value.files[0].before); assert.equal(f.opened[0].after, value.files[0].after);
 	assert.equal(f.opened[0].options.preserveFocus, true); assert.match(f.opened[0].title, /unsaved/);
 	assert.ok(f.opened[0].left.scheme.startsWith("pi-pair-diff-"));
-	assert.deepEqual(await client.send("diff_close", { id: randomUUID() }), { ok: true }); assert.equal(f.tabs.length, 1);
-	assert.deepEqual(await client.send("diff_close", { id: value.id }), { ok: true }); assert.equal(f.tabs.length, 0);
+	assert.deepEqual(await client.send("diff_close", { id: randomUUID() }), { ok: true }); assert.equal(diffTabs(f).length, 1);
+	assert.deepEqual(await client.send("diff_close", { id: value.id }), { ok: true }); assert.equal(diffTabs(f).length, 0);
 	assert.deepEqual(await client.send("clear", { all: true }), { ok: true });
 	assert.equal(f.editors[0].decorations.get(f.styles[0]).length, 0);
 	for (const [method, args] of [["open_location", { path: "../escape", start_line: 1, end_line: 1 }],
@@ -91,16 +92,16 @@ for (const action of ["cancel", "replace", "disconnect"] as const) test(`compose
 		await aborted; await rejected;
 		if (action === "cancel") {
 			assert.equal(f.source.states.size, 1, "cancelling an update keeps the previous valid owner presentation");
-			assert.equal(f.tabs.length, 1);
+			assert.equal(diffTabs(f).length, 1);
 		} else {
-			assert.equal(f.source.states.size, 0); assert.equal(f.tabs.length, 0);
+			assert.equal(f.source.states.size, 0); assert.equal(diffTabs(f).length, 0);
 		}
 		f.state.showing = async () => {}; if (replacement) await replacement.send("show", ranges());
 		release.resolve(); await finished;
 		assert.ok([...f.source.states.values()].every((owner) => owner.shown.every((entry) => entry.source.path === "a.ts")));
 		if (action === "disconnect") assert.equal(f.source.states.size, 0);
 		if (action === "cancel") { await client.send("clear", { all: true }); await client.send("diff_close", { id: value.id }); }
-		assert.equal(f.tabs.length, 0);
+		assert.equal(diffTabs(f).length, 0);
 		assert.equal(readFileSync(join(f.root, "a.ts"), "utf8"), "saved\r\n");
 	} finally { release.resolve(); }
 });

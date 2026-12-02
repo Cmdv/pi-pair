@@ -124,7 +124,8 @@ async function seedCode(h: Harness) {
 		await storage.saveLocal(scope(storage, h.workId), delta);
 	});
 	mkdirSync(dirname(join(h.cwd, "src/example.ts")), { recursive: true }); h.write("src/example.ts", "const revision = 2;"); h.click("1  First"); h.draw();
-	h.key("o"); h.key("c"); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw();
+	h.key("o"); h.key(">");
+	await until(() => h.text().includes("Saved change found in src/example.ts."), "named saved change enables the Try check");
 }
 const pathOf = (h: Harness) => h.record().contexts[h.record().selectedContextId].path!;
 
@@ -136,9 +137,10 @@ for (const accepted of [false, true]) test(`code learning remains local and expl
 	h.state.script = [[call("assess", "pair_lesson", { action: "assess", passed: true, feedback: "The saved comparison is correct." })]];
 	h.click("Check my changes", true); await until(() => !!h.result("assess"), "actual assessment tool result"); await h.turn();
 	assert.equal(h.result("assess")?.isError, false, h.text()); assert.equal(pathOf(h).steps[1].code!.attempts.at(-1)!.state, "passed");
-	// A revalidated pass finishes the step by itself; finishing the path still only offers to finish the Plan.
-	await until(() => pathOf(h).position === 2, "step finished after the pass"); await h.turn();
+	// A revalidated pass settles the check; only explicit Next finishes the path, never delivery.
+	assert.equal(pathOf(h).position, 1); h.click("Next lesson", true);
+	await until(() => pathOf(h).position === 2, "explicit Next after the pass"); await h.turn();
 	assert.equal(!!h.record().completedTasks?.includes("1"), accepted); assert.equal(!!h.plan().closed, accepted); assert.equal(h.record().status, "open");
-	if (!accepted) { assert.match(h.text(), /Finish the Plan\?/); h.key(KEY.esc); }
+	assert.doesNotMatch(h.text(), /Finish the Plan\?/);
 	assert.equal(!!h.record().completedTasks?.includes("1"), accepted); assert.equal(!!h.plan().closed, accepted); assert.equal(h.record().status, "open"); assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.errors, []);
 });

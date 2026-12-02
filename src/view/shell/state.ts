@@ -8,8 +8,11 @@ import type { Home, Place, Route } from "../../app/requests/routing.ts";
 import type { Paint } from "../theme/paint.ts";
 import { actualShell } from "./presentation.ts";
 import type { Scrollbar } from "./scrollbar.ts";
+import type { HelpReader } from "../help/reader.ts";
+import type { HelpTopic } from "../help/content.ts";
 
 export type Rect = { id: string; x: number; y: number; w: number; h: number; region: "page" | "modal" | "place"; lane?: "side"; act?: () => unknown; expand?: () => unknown; key?: string; label?: string; mouseOnly?: boolean; chat?: boolean; message?: boolean; reading?: boolean; scroll?: string; dropdown?: boolean;
+	/** Static introductory text is a keyboard stop only when it exceeds the visible reading height. */ overflowOnly?: boolean;
 	/** A reserved blank column where the frame can paint a focus cursor without covering content. */ focusGutter?: boolean;
 	/** The open row of a panel's list (the open task or card): moving into that panel lands here. */ current?: boolean;
 	/** Choices in one logical row, even when they wrap onto several lines. */ row?: string;
@@ -54,7 +57,7 @@ export type Modal = (Ask
 	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
 	| { kind: "rules"; title: string; items: import("../../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../../permissions/config/store.ts").PermissionRule) => unknown }
 	| { kind: "projects"; title: string; items: import("../../core/storage/global/catalog.ts").GlobalProject[]; current?: string; tab: "choose" | "manage"; filter: Filter; top: number; rows: number; done: (id: string) => unknown; manage: (project: import("../../core/storage/global/catalog.ts").GlobalProject) => unknown }
-	| { kind: "form"; purpose?: "task"; context?: string; name: Editor; goal: Editor; field: 0 | 1 | 2 | 3; error: string; pending?: boolean; done: (name: string, goal: string) => unknown }) & { returnSettings?: SettingsModal; returnSetup?: { draft: import("../pages/work/setup.ts").WorkSetup; selected: number; top: number }; rowSel?: Record<string, string>; controlsRect?: Rect[] };
+	| { kind: "form"; purpose?: "task"; context?: string; name: Editor; goal: Editor; field: 0 | 1 | 2 | 3; error: string; pending?: boolean; done: (name: string, goal: string) => unknown }) & { /** Stable help identity for dialogs whose kind alone does not identify their purpose. */ helpTopic?: HelpTopic; returnSettings?: SettingsModal; returnSetup?: { draft: import("../pages/work/setup.ts").WorkSetup; selected: number; top: number }; rowSel?: Record<string, string>; controlsRect?: Rect[] };
 export type State = {
 	/** Browsed identities never replace Shell.subject or its captured requests. */
 	routes?: { plan?: Extract<Route, { kind: "plan" }>; work?: Extract<Route, { kind: "work" }> };
@@ -105,6 +108,8 @@ export type State = {
 	/** Highlight in a task's Lessons overview, independent of the action bar and the current path position. */
 	stepRow?: string;
 	/** An answer being saved, separate from card navigation; never a reusable authority grant. */ lessonSubmission?: { question: string; choice: string };
+	/** A passive overlay, independent of the live page and any nested modal controller. */
+	help?: HelpReader;
 	modal?: Modal; modalSel: number;
 	/** Presentation-only position, retained independently for the chosen Plan and Work. */
 	bookmarks?: Record<string, { place: Place; task?: string; stepRow?: string; workTask?: true; browseTask?: State["browseTask"]; lesson?: State["lesson"]; workCards?: State["workCards"]; previewProject?: State["previewProject"]; sel: State["sel"]; scroll: State["scroll"]; chatFocus?: State["chatFocus"]; listFocus?: boolean; cardScroll?: State["cardScroll"]; chatMessage?: State["chatMessage"]; panelSel?: State["panelSel"]; zones?: State["zones"]; panels?: Pick<State, "planChat" | "workPanel" | "readerChat" | "learnChat" | "foldTasks" | "foldCards" | "inPanel" | "changesSelected" | "changesDescription"> }>;
@@ -119,7 +124,7 @@ export type State = {
 export type Ctx = { visibleFrame?: boolean; openDropdown?: string; dropdownPreview?: number; controlFocus?: string; displayedDetail?(card: string): void; redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
 export type Nav = {
 	go(place: Place, resume?: boolean, preserveScroll?: boolean): void; visit(place: Place): void; back(): void; returnReply(target?: Home): void; retryOutline?(): void; retryPlanTask(id: string, revision: number): void; newInput(): Editor; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
-	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void;
+	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void; help?(): void;
 	pick(item: Entry, from?: Place): void; openItem(item: Entry): void;
 	manage(item: Entry, tools?: import("../components/action-panel.ts").PanelItem[]): void; startWork(plan?: Entry): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
 	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; planQuestions?(): Ask | undefined; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;
@@ -150,7 +155,7 @@ export const ownsView = (c: Pick<Ctx, "s" | "ctx" | "shell">) => { const item = 
 export const planOf = (c: Ctx) => { const item = subjectOf(c); if (!item?.planId) throw new Error("Choose an existing Plan."); return loadPlan(c.ctx.cwd, item.planId); };
 export const readOnlyPlan = (c: Ctx) => { const item = subjectOf(c); return !ownsView(c) || item?.kind !== "plan" || !item.open; };
 export const fits = (place: Place, item: Entry) => place === "plan" ? item.kind === "plan" : place === "work" ? item.kind === "work" : place === "learn" ? item.kind === "work" : false;
-export const showsItem = (c: Ctx, place = c.s.place) => { const item = subjectOf(c); return !!item && fits(PARENT[place] ?? place, item); };
+export const showsItem = (c: Pick<Ctx, "s" | "ctx" | "shell">, place = c.s.place) => { const item = subjectOf(c); return !!item && fits(PARENT[place] ?? place, item); };
 /** A tab is available only when it has a chosen item or the specified linked-item fallback. */
 export function tabAvailable(c: Pick<Ctx, "s" | "ctx" | "shell">, place: Place): boolean {
 	const state = snapshot(c.ctx.cwd), routes = c.s.routes;

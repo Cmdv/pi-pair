@@ -12,31 +12,68 @@ requires its own opt-in. This add-on does not use or require `pi.el`.
 Requires Emacs 29.1+ with dynamic module support, Ghostel 0.59.0+, and Pi with
 the pi-pair extension installed. Pair arranges a missing native module on first
 launch using Ghostel's setup. Keep your existing Ghostel/Evil configuration.
+[vdiff](https://github.com/justbur/emacs-vdiff) and its Hydra/lv dependencies are
+bundled with pi-pair: no separate installation or runtime download is needed.
 
-Install the backend using the [root instructions](../../README.md#install).
-All four Lisp libraries are also included in the backend npm artifact; a
-checkout is not required when using that installed package. Put this in Doom's
-`config.el` (adjust the path to your checkout or installed backend):
+Install the backend using the [root instructions](../../README.md#install):
 
-```elisp
-(add-to-list 'load-path "/absolute/path/to/pi-pair/editors/emacs")
-(require 'pi-pair-terminal)
-;; Needed if GUI Emacs does not inherit the shell's Pi executable path:
-(setq pi-pair-command (expand-file-name "~/.pi/agent/bin/pi"))
+```sh
+pi install git:github.com/Cmdv/pi-pair
 ```
 
-Alternatively, with straight.el and `use-package`, install the libraries from
-this repository (pin a matching tag or commit for a reproducible installation):
+Install the Emacs companion directly from GitHub with your package manager;
+there is no manual checkout, npm publication or MELPA registration required.
+Choose **one** setup below, and keep your existing Ghostel installation.
+
+### Doom Emacs
+
+Add to `$DOOMDIR/packages.el`:
+
+```elisp
+(package! pi-pair-terminal
+  :recipe (:host github :repo "Cmdv/pi-pair"
+           :files ("editors/emacs/*.el" "editors/emacs/vendor")))
+```
+
+Add to `$DOOMDIR/config.el`:
+
+```elisp
+(use-package! pi-pair-terminal
+  :commands (pi-pair pi-pair-switch pi-pair-toggle))
+;; If GUI Emacs cannot find Pi on PATH:
+;; (setq pi-pair-command "/absolute/path/to/pi")
+```
+
+Run `doom sync` in a shell, then restart Emacs. Installing from GitHub uses
+Doom's [standard external-package recipes](https://github.com/doomemacs/doomemacs/blob/master/docs/getting_started.org#installing-packages-from-external-sources).
+
+### Emacs with straight.el
+
+With straight.el and its `use-package` integration already configured, add to
+your init:
 
 ```elisp
 (use-package pi-pair-terminal
   :straight (pi-pair-terminal :type git :host github :repo "Cmdv/pi-pair"
-                              :files ("editors/emacs/*.el"))
-  :commands (pi-pair))
+                              :files ("editors/emacs/*.el" "editors/emacs/vendor"))
+  :commands (pi-pair pi-pair-switch pi-pair-toggle))
+;; If GUI Emacs cannot find Pi on PATH:
+;; (setq pi-pair-command "/absolute/path/to/pi")
 ```
 
-This recipe installs the Emacs companion, not the Pi backend. It requires the
-repository to contain the matching version and is not a MELPA publication.
+Both recipes install all four Lisp libraries and the adjacent bundled `vendor/`
+directory, not the Pi backend. They use the default branch unless you pin a
+revision. For a reproducible release, use the same commit as the backend's
+release tag: Doom supports `:pin "FULL-COMMIT-SHA"` on `package!`; plain
+straight.el records commits in its [version lockfile](https://github.com/radian-software/straight.el#version-lockfiles),
+not a `:tag` recipe key. Replace the placeholder with the actual release commit.
+
+Update the companion through Doom/straight.el and the backend through Pi.
+For a default-branch backend, run `pi update git:github.com/Cmdv/pi-pair`;
+for a pinned backend, explicitly install the new tag with
+`pi install git:github.com/Cmdv/pi-pair@vX.Y.Z` (substitute the new release tag).
+Restart Emacs and launch a fresh Pair terminal after updating both. Updating
+only Pi or running `/reload` does not update the Lisp libraries.
 
 Load the configuration, then **`M-x pi-pair`** from your project. With a prefix
 argument, choose a directory. The launcher passes **`--pair`** so Pair opens
@@ -55,7 +92,12 @@ Pair backend and these Emacs libraries before using this action.
 Remove the old `pi-pair-setup` / `pi-pair-mode` configuration. If that old pi.el
 adapter is already loaded, restart Emacs; `/reload` reloads Pi, not Lisp.
 Install all four libraries together: `pi-pair-terminal.el`, `pi-pair-bridge.el`,
-`pi-pair-code.el`, `pi-review.el`.
+`pi-pair-code.el`, `pi-review.el`, together with the adjacent `vendor/` directory.
+Straight.el builds that symlink only the Lisp files also find the dependencies
+beside the real source file in the checkout; no separate vdiff package is needed.
+Including `vendor` in the recipe above keeps copied/distributed builds self-contained.
+Bundled versions, upstream commits and licenses are recorded in
+[vendor/README.md](vendor/README.md).
 
 ### First-launch native module
 
@@ -84,6 +126,21 @@ if you replace a native module already loaded into Emacs; Pair never restarts
 Emacs or reinstalls the Ghostel package for you.
 
 ## Keys and the Emacs leader
+
+**⌥⌘P** (`s-M-p`) toggles between Pair and its source editor by default after
+`pi-pair-terminal` loads, using `pi-pair-toggle`. It uses the same shortcut as
+VS Code on macOS; no extra Doom binding is needed. From an editor, it focuses the
+only existing Pair terminal, or asks you to choose if several are open. From Pair,
+it returns straight to that terminal's source buffer, including while composing
+or answering a dialog, leaving Pi running and drafts untouched. Visible windows
+keep their current sizes and positions, including a manually resized Pair split.
+A hidden terminal opens using your configured placement; `M-x pi-pair-switch`
+still reapplies those settings explicitly. The toggle never starts Pi. Start your
+first terminal with `M-x pi-pair`.
+This assumes Command maps to Super and Option to Meta. To change or remove the
+shortcut, use your usual `map!`, `global-set-key` or `global-unset-key` after
+loading the library. Remove any earlier personal binding to `pi-pair-switch` to
+use the default toggle.
 
 Pair opens in navigation. **`i`** enters the prompt;
 **Esc / Shift+Esc** returns to navigation, keeping the unsent draft.
@@ -160,12 +217,18 @@ side window without restarting its process.
   follows Pi's hidden cursor, which Pair keeps parked on the prompt's row while
   you move around Pair, so loading animations no longer make it jump.
 - Proposed edits show the **complete before/after files side by side**, read-only,
-  with aligned lines, syntax colouring, changed-line highlights and linked scrolling.
-  Syntax colouring is populated for visible rows, then extended on scroll or resize,
-  rather than colouring both complete files before opening. The full snapshots stay
-  available in read-only previews; private syntax buffers close with those previews.
-  The standalone reviewer is adapted from `pi.el`, with no frontend dependency.
-  Use `n`/`p` in a preview pane for multi-file reviews; Escape closes both panes.
+  using **vdiff's two-file comparison with automatically refined hunks**, native
+  syntax colouring, changed-line/word highlights and linked scrolling. Scroll
+  locking is enabled locally in both panes, including mouse/trackpad scrolling
+  while focus stays in Pi; no global vdiff setting is needed. Full-file snapshots
+  stay intact (alignment is display-only); unchanged code is not folded.
+  Previews use vdiff's theme faces, including `vdiff-refine-changed` and
+  `vdiff-refine-added`, instead of Pair's former custom diff renderer/tints.
+  Empty files and missing final newlines are labelled in the headers (vdiff itself
+  normalizes trailing newlines when comparing).
+  Use `TAB`/`Shift+TAB` or `] c`/`[ c` for hunks, `n`/`p` for files in multi-file
+  reviews, and Escape to close both panes. Vdiff merge/apply keybindings are not
+  exposed in these read-only snapshots; your normal vdiff configuration is unchanged.
   Decide in Pi; answering or cancelling closes that matching preview. Emacs never
   approves or applies it. Proposals say **PROPOSED**, recorded changes **REVIEW**.
   In model-driven Work, Right from the conversation enters Changes. Enter toggles
@@ -189,8 +252,9 @@ only; remote/TRAMP launches are not supported. Secure randomness currently uses
 ## Checks
 
 `node --test test/emacs.test.ts` runs real Emacs against the Node bridge client,
-without a model or pi.el. It checks authentication/root scope, dirty aliases,
-snapshots, cancellation/close identities, session replacement and launch cleanup.
+without a model or pi.el. It checks dependency loading through straight-style
+Lisp-only symlinks, authentication/root scope, dirty aliases, snapshots,
+cancellation/close identities, session replacement and launch cleanup.
 The Ghostel setup/launch seams are stubbed in batch. Eight first-launch checks
 cover an existing module, setup success, skip/policy preservation, failed or
 cancelled setup followed by retry, unavailable APIs/prerequisites, library loading

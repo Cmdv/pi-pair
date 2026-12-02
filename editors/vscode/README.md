@@ -13,36 +13,43 @@ editor reply composer.
   SSH, WSL, dev containers, browser and virtual workspaces are unsupported.
 - A trusted workspace with a local folder.
 - An external [Pi installation](https://pi.dev/docs/latest/quickstart) and the
-  Pair backend installed/enabled separately. This checkout targets Pi **1.5.0**;
+  Pair backend installed/enabled separately. This checkout targets Pi **1.7.0**;
   the companion bundles no agent, credentials, permission package or installer.
 - On macOS, `terminal.integrated.macOptionIsMeta` enables Pi's Alt shortcuts.
   **Pi Pair: Start** offers to enable it; nothing changes without your consent.
   The launcher also offers native diff display settings separately, without
   delaying launch or changing them silently.
 
-## Build and install
+## Install from the Marketplace
 
-From the repository root:
+You do not need a local Pair checkout or build tools to use a published release.
+See [GitHub Releases](https://github.com/Cmdv/pi-pair/releases) for versions and
+compatibility notes. Maintainers publish through the
+[tag release workflow](../../docs/releasing.md#vs-code-account-checklist).
 
-```sh
-pi install /absolute/path/to/pi-pair
-npm ci
-npm --prefix editors/vscode ci
-npm --prefix editors/vscode run package
-```
-
-Restart Pi after backend installation or updates. In VS Code, choose
-**Extensions: Install from VSIX…** and select
-`editors/vscode/pi-pair-vscode-0.1.0.vsix`, then reload if prompted. Alternatively:
+Install the backend directly from GitHub:
 
 ```sh
-code --install-extension editors/vscode/pi-pair-vscode-0.1.0.vsix
+pi install git:github.com/Cmdv/pi-pair
 ```
 
-This is a locally installable preview, not a Marketplace release. Rebuild and
-reinstall after changes: an existing VSIX does not update itself. Packaging runs
-a clean build of the actual entry-point dependency graph, excluding retired
-frontend modules and media. Nothing is published automatically.
+Then install **Pi Pair** by **cmdv** from VS Code's Extensions view, or use:
+
+```sh
+code --install-extension cmdv.pi-pair-vscode
+```
+
+Pi manages the backend checkout and runtime dependencies. The VS Code extension
+is a separate installation and does not install the backend for you. Restart Pi
+after backend installation or updates, and reload VS Code if prompted.
+
+Keep the backend and companion on matching release versions. The unversioned
+GitHub source follows the repository's default branch. For a published release,
+use `pi install git:github.com/Cmdv/pi-pair@vX.Y.Z`, replacing `vX.Y.Z` with that
+release's tag. Updating a pinned source does not select a newer tag: install the
+new tag explicitly. For an unpinned backend, use
+`pi update git:github.com/Cmdv/pi-pair`. Update the companion through VS Code's
+Extensions view, then deliberately start a fresh Pair terminal.
 
 ## Start, focus and stop
 
@@ -69,8 +76,11 @@ If launch fails, the editor shows the destination and offers a retry. This actio
 requires matching, updated Pair backend and companion versions.
 
 Passive source opening, highlights and diff previews preserve terminal focus.
-Explicit navigation from Pi's Cards uses `open_location` to focus the current
-source at the requested range. The source remains a native editor, not copied
+Explicit navigation with Enter from Pi's Cards uses `open_location` to focus and
+keep the file at the requested range. Automatic code-card previews are temporary:
+leaving the card restores the previous editor, or an empty read-only source pane
+if there was none. The split stays open; pinned tabs and unsaved buffers are never
+closed. The source remains a native editor, not copied
 code in a webview.
 
 Use `/pair:stop` to stop Pair and its bridge; `/pair:start` starts it again. Closing
@@ -119,17 +129,21 @@ command. VS Code source focus uses `open_location`.
   Closing or disconnecting one owner's review does not close another's.
   Pair's file navigator replaces one selected review preview instead of opening
   every file. Moving through files preserves terminal focus; Enter in Pair
-  explicitly focuses the diff. Closing review also closes that owned preview.
-  Pinning a comparison beyond the review's lifetime is not supported.
+  explicitly focuses the diff. Comparisons use separate native tabs so they do
+  not replace an existing source preview. Closing review closes only its owned
+  comparisons, leaving the original source tab and split intact. Pinning a
+  comparison beyond the review's lifetime is not supported.
 - `show` atomically replaces that owner's temporary highlights after validating
   the complete batch. Invalid later ranges retain the previous batch. Source
   insertions move anchors; edited or unavailable code loses verified highlighting.
   Reopening rechecks the project boundary, range and captured context.
-- `clear` requires `{ "all": true }` and clears only its owner's highlights.
+- `clear` requires `{ "all": true }` and clears only its owner's highlights and
+  unkept automatic source previews.
   Use **Pi Pair: Dismiss Temporary Highlights**, the editor context menu or source
   **Escape** when no selection, completion, find, hover, snippet or rename UI owns
-  Escape. If several sessions have highlights there, choose the owner. Neither
-  clearing nor disconnecting closes, pins, saves or edits source tabs.
+  Escape. If several sessions have highlights there, choose the owner. Clearing
+  or disconnecting releases only that session's clean automatic previews. Kept,
+  pre-existing and dirty source tabs are left alone; no source is saved or edited.
 - Cancelled, superseded and disconnected requests cannot install late highlights
   or restore disposed presentations. Trust, ownership and source guards remain
   independent of UI removal. Opening or closing a view is never approval.

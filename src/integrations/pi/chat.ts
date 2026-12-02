@@ -34,7 +34,7 @@ export function presentChat(document: Component, details: ChatDetails): () => vo
 			}
 		}
 	};
-	const wrap = (node: Component, render: (original: Component["render"], width: number) => string[]) => {
+	const wrap = (node: Component, render: (original: Component["render"], width: number) => readonly string[]) => {
 		if (changed.has(node)) return;
 		const original = node.render, wrapped: Component["render"] = (width) => render(original, width);
 		node.render = wrapped; changed.set(node, { original, wrapped });
