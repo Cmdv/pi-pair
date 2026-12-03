@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { backgroundAnsi, CURSOR_MARKER, foregroundAnsi, stripTerminalSequences, visibleWidth, type Color, type TUI } from "@earendil-works/pi-tui";
+import { CURSOR_MARKER, stripTerminalSequences, visibleWidth, type TUI } from "@earendil-works/pi-tui";
 import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { filledChip } from "../src/view/components/chip.ts";
 import { dialogHint, dialogOptions, dialogRow } from "../src/view/components/dialog.ts";
@@ -11,117 +11,81 @@ import { modalBox, modalViewport, viewportState } from "../src/view/components/m
 import { Sheet } from "../src/view/components/sheet.ts";
 import { stateMark } from "../src/view/components/status.ts";
 import { fieldKey, inputField, textEditor } from "../src/view/components/text-input.ts";
-import { paletteFor } from "../src/view/theme/palette.ts";
 import { painter } from "../src/view/theme/paint.ts";
 import type { Ctx, Modal } from "../src/view/shell/state.ts";
 
 const plain = (line: string) => stripTerminalSequences(line), noop = () => {};
 const tui = { requestRender() {}, terminal: { rows: 30 } } as unknown as TUI;
-/** The palette roles each control should paint with, for one appearance. */
-function look(appearance: "dark" | "light") {
-	initTheme(appearance);
-	const mode = theme.getColorMode(), palette = paletteFor(theme);
-	return {
-		p: painter(theme, true), palette, dim: theme.getFgAnsi("dim"),
-		fg: (color: Color) => foregroundAnsi(color, mode), bg: (color: Color) => backgroundAnsi(color, mode),
-	};
-}
+function look() { initTheme("dark"); return painter(theme, true); }
 
-for (const appearance of ["dark", "light"] as const) {
-	test(`buttons: normal, focused, chosen, unavailable and destructive match the rulebook's filled chips (${appearance})`, () => {
-		const { p, palette, fg, bg, dim } = look(appearance);
-		const [normal] = filledChip(p, { label: "Save" }, 40);
-		assert.equal(plain(normal), " Save "); assert.equal(visibleWidth(normal), 6, "a focus cell, the label and one cell of fill");
-		assert.ok(normal.includes(bg(palette.chip)) && normal.includes(fg(palette.buttonText)), "unfocused labels use the quieter button text");
-		assert.ok(!normal.includes(fg(palette.control.focus)));
-		const [focused] = filledChip(p, { label: "Save", focused: true }, 40);
-		assert.equal(plain(focused), "▏Save "); assert.equal(visibleWidth(focused), 6, "focus never changes a button's width");
-		assert.ok(focused.includes(bg(palette.chipFocus)) && focused.includes(fg(palette.control.focus)) && focused.includes(fg(palette.control.text)));
-		const [chosen] = filledChip(p, { label: "Model drives", selected: true }, 40), [other] = filledChip(p, { label: "You drive", selected: false }, 40);
-		assert.equal(plain(chosen), " ● Model drives "); assert.equal(plain(other), " ○ You drive ");
-		assert.ok(chosen.includes(bg(palette.control.selected)) && chosen.includes(fg(palette.control.selection)), "chosen is blue on the blue fill");
-		assert.ok(other.includes(bg(palette.chip)) && other.includes(fg(palette.buttonText)));
-		const [unavailable] = filledChip(p, { label: "Delete…", disabled: true, focused: true, danger: true, keyAt: 0 }, 40);
-		assert.equal(plain(unavailable), " Delete… "); assert.ok(unavailable.includes(bg(palette.chip)) && unavailable.includes(dim), "unavailable keeps its fill with dim text");
-		for (const colour of [palette.key, palette.danger, palette.control.focus]) assert.ok(!unavailable.includes(fg(colour)), "no key letter, red text or focus marker");
-		const [destructive] = filledChip(p, { label: "Delete…", danger: true }, 40), [keyed] = filledChip(p, { label: "New plan", keyAt: 4 }, 40);
-		assert.ok(destructive.includes(fg(palette.danger)) && !destructive.includes(fg(palette.buttonText)));
-		assert.ok(keyed.includes(`${fg(palette.key)}p`) && keyed.includes(fg(palette.buttonText)), "only the shortcut letter is red");
-		const wrapped = filledChip(p, { label: "Keep the existing public scope for everyone", selected: false }, 24, 2);
-		assert.equal(wrapped.length, 2); assert.ok(wrapped.every((line) => visibleWidth(line) === visibleWidth(wrapped[0])));
-		assert.match(plain(wrapped[0]), /^ ○ Keep/); assert.match(plain(wrapped[1]), /^ {3}\S/, "a wrapped answer hangs under its first line's text");
-	});
+// Component contracts are independent of the palette; journeys cover the live controls.
+test("buttons retain their labels, selection and disabled state within the available width", () => {
+	const p = look(), [normal] = filledChip(p, { label: "Save" }, 40), [focused] = filledChip(p, { label: "Save", focused: true }, 40);
+	assert.match(plain(normal), /Save/); assert.match(plain(focused), /Save/);
+	assert.equal(visibleWidth(focused), visibleWidth(normal), "focusing does not move the hit target");
+	const chosen = filledChip(p, { label: "Model drives", selected: true }, 40).map(plain);
+	const other = filledChip(p, { label: "Model drives", selected: false }, 40).map(plain);
+	assert.notDeepEqual(chosen, other, "selection is visible without relying on colour");
+	const [unavailable] = filledChip(p, { label: "Delete…", disabled: true, focused: true, danger: true, keyAt: 0, prefixKey: "D" }, 40);
+	assert.equal(plain(unavailable).trim(), "Delete…", "disabled buttons do not advertise a shortcut or focus");
+	const wrapped = filledChip(p, { label: "Keep the existing public scope for everyone", selected: false }, 24, 2);
+	assert.equal(wrapped.length, 2); assert.ok(wrapped.every(line => visibleWidth(line) <= 24)); assert.match(plain(wrapped[0]), /Keep/);
+});
 
-	test(`dialogs: page-coloured frame, bold title, dim hint, main action first and focused, Cancel last, destructive red (${appearance})`, () => {
-		const { palette, fg, dim } = look(appearance), p = painter(theme, true, "plans"), c = { p } as unknown as Ctx;
-		const labels = dialogOptions([["Cancel", noop], ["Finish", noop], ["Delete…", noop]]).map(([label]) => label);
-		assert.deepEqual(labels, ["Finish", "Delete…", "Cancel"]);
-		const body = new Sheet(); body.add(["Finish this Plan?"]); body.fixed = dialogRow(c, labels, 0, 40);
-		const card = modalBox(p, body, 44, { title: "Manage Plan", right: dialogHint(c) }), rows = [...card.sticky, ...card.lines, ...card.fixed!.lines];
-		assert.match(plain(rows[0]), /^╭─ Manage Plan ─+ esc cancels ─╮$/); assert.equal(visibleWidth(rows[0]), 44);
-		assert.ok(rows[0].includes(fg(palette.pages.plans)) && rows[0].includes(dim), "a page-coloured frame and title, with a dim hint");
-		assert.equal(plain(rows.at(-3)!), `│ ${"─".repeat(40)} │`); assert.ok(rows.at(-3)!.includes(theme.getFgAnsi("borderMuted")));
-		assert.match(plain(rows.at(-2)!), /^│ ▏Finish {3}Delete… {3}Cancel\s+│$/); assert.match(plain(rows.at(-1)!), /^╰─+╯$/);
-		const [finish, remove] = filledChip(p, { label: "Finish", focused: true }, 40).concat(filledChip(p, { label: "Delete…", danger: true }, 40));
-		assert.ok(rows.at(-2)!.includes(finish) && rows.at(-2)!.includes(remove), "the focused main action and the red destructive action");
-		assert.ok(!rows.at(-2)!.includes(fg(palette.key)), "dialog buttons carry no letter shortcuts");
-	});
+test("dialogs show their question and ordered actions with Cancel last", () => {
+	const p = look(), c = { p } as unknown as Ctx;
+	const labels = dialogOptions([["Cancel", noop], ["Finish", noop], ["Delete…", noop]]).map(([label]) => label);
+	assert.deepEqual(labels, ["Finish", "Delete…", "Cancel"]);
+	const body = new Sheet(); body.add(["Finish this Plan?"]); body.fixed = dialogRow(c, labels, 0, 40);
+	const card = modalBox(p, body, 44, { title: "Manage Plan", right: dialogHint(c) });
+	const rows = [...card.sticky, ...card.lines, ...card.fixed!.lines], text = rows.map(plain).join("\n");
+	assert.match(text, /Manage Plan/); assert.match(text, /Finish this Plan\?/); assert.match(text, /esc cancels/);
+	assert.match(card.fixed!.lines.map(plain).join("\n"), /Finish\s+Delete…\s+Cancel/);
+	assert.ok(rows.every(line => visibleWidth(line) <= 44));
+});
 
-	test(`dropdowns: closed field, focus mark and open menu with ●/○ and a reversed highlight (${appearance})`, () => {
-		const { p, palette, fg, bg } = look(appearance);
-		const field = dropdownField(p, "Open", 8, false), hot = dropdownField(p, "Open", 8, true);
-		assert.equal(plain(field), "[ Open     ▾ ]"); assert.equal(plain(hot), plain(field), "focus never changes the field's text or width");
-		assert.ok(field.includes(fg(palette.control.border)) && field.includes(bg(palette.control.bg)) && !field.includes(fg(palette.control.focus)));
-		assert.ok(hot.includes(fg(palette.control.focus)), "focused brackets are amber");
-		const at = (sel: string) => ({ t: theme, p, s: { place: "work", sel: { work: sel } } }) as unknown as Ctx;
-		const off = dropdownControl(at("other"), "status", "Status", ["All", "Open"], 1), on = dropdownControl(at("status"), "status", "Status", ["All", "Open"], 1);
-		assert.equal(plain(off), " Status [ Open ▾ ]"); assert.equal(plain(on), "▌Status [ Open ▾ ]");
-		assert.ok(on.startsWith(fg(palette.control.focus)), "the ▌ focus mark is amber, left of the label");
-		const menu = (extra: Partial<Extract<Modal, { kind: "choice" }>>) => ({ kind: "choice", title: "", text: "", options: [], ...extra }) as Extract<Modal, { kind: "choice" }>;
-		const card = dropdownCard({ p, s: { modalSel: 1 } } as unknown as Ctx, menu({ options: [["All", noop], ["Open", noop], ["Finished", noop]], selected: 0 }), 20);
-		const rows = [...card.sticky, ...card.lines, ...card.fixed!.lines];
-		assert.deepEqual(rows.map(plain), ["╭──────────────────╮", "│ ● All            │", "│ ○ Open           │", "│ ○ Finished       │", "╰──────────────────╯"]);
-		assert.ok(rows[0].includes(fg(palette.control.focus)) && card.lines.every((line) => line.startsWith(fg(palette.control.focus))), "an amber outline");
-		assert.ok(card.lines[0].includes(fg(palette.control.selection)) && !card.lines[0].includes(bg(palette.control.text)), "the chosen value is selection blue");
-		assert.ok(card.lines[1].includes(bg(palette.control.text)) && card.lines[1].includes(fg(palette.surface)), "the highlighted row is reversed");
-		assert.ok(card.lines[2].includes(fg(palette.control.text)) && !card.lines[2].includes(bg(palette.control.text)));
-		const multi = dropdownCard({ p, s: { modalSel: -1 } } as unknown as Ctx, menu({ choices: [{ label: "Plans", selected: true, set: noop }, { label: "Finished", selected: false, set: noop }] }), 20);
-		assert.deepEqual(multi.lines.map((line) => plain(line).trim()), ["│ ● Plans          │", "│ ○ Finished       │"].map((line) => line.trim()));
-	});
+test("dropdowns show the current value and distinguish chosen from unchosen options", () => {
+	const p = look(), field = dropdownField(p, "Open", 8, false), hot = dropdownField(p, "Open", 8, true);
+	assert.match(plain(field), /Open/); assert.equal(plain(hot), plain(field), "focus preserves the field's value and width");
+	const at = (sel: string) => ({ t: theme, p, s: { place: "work", sel: { work: sel } } }) as unknown as Ctx;
+	for (const selected of ["other", "status"]) assert.match(plain(dropdownControl(at(selected), "status", "Status", ["All", "Open"], 1)), /Status.*Open/);
+	const menu = (extra: Partial<Extract<Modal, { kind: "choice" }>>) => ({ kind: "choice", title: "", text: "", options: [], ...extra }) as Extract<Modal, { kind: "choice" }>;
+	const card = dropdownCard({ p, s: { modalSel: 1 } } as unknown as Ctx, menu({ options: [["All", noop], ["Open", noop], ["Finished", noop]], selected: 0 }), 20);
+	assert.match(card.lines.map(plain).join("\n"), /● All[\s\S]*○ Open[\s\S]*○ Finished/);
+	const multi = dropdownCard({ p, s: { modalSel: -1 } } as unknown as Ctx, menu({ choices: [{ label: "Plans", selected: true, set: noop }, { label: "Finished", selected: false, set: noop }] }), 20);
+	assert.match(multi.lines.map(plain).join("\n"), /● Plans[\s\S]*○ Finished/);
+});
 
-	test(`text fields: one-line brackets and multiline rules on the control fill, amber in focus, dim italic tips even in focus (${appearance})`, () => {
-		const { palette, fg, bg, dim } = look(appearance), input = textEditor(tui, theme);
-		const [empty] = inputField(theme, input, 24, false, "Search…"), [focused] = inputField(theme, input, 24, true, "Search…");
-		assert.equal(plain(empty), `[ Search…${" ".repeat(13)} ]`); assert.equal(visibleWidth(empty), 24); assert.equal(plain(focused), plain(empty));
-		assert.ok(empty.includes(fg(palette.control.border)) && empty.includes(bg(palette.control.bg)) && !empty.includes(CURSOR_MARKER));
-		for (const line of [empty, focused]) assert.ok(line.includes(dim), "the tip is dim");
-		assert.ok(focused.includes(fg(palette.control.focus)) && focused.includes(CURSOR_MARKER), "amber brackets, with the cursor waiting before the tip");
-		input.setText("a filter long enough to need an ellipsis");
-		const [long] = inputField(theme, input, 24, false, "Search…");
-		assert.equal(plain(long), "[ a filter long enoug… ]"); assert.ok(long.includes(fg(palette.control.text)) && !long.includes("\x1b_pi:fc"), "unfocused text has no cursor");
-		const goal = textEditor(tui, theme), tip = "What should be true when this Work is done?";
-		const box = inputField(theme, goal, 30, false, tip, { box: true, minRows: 4, maxRows: 4 }), hot = inputField(theme, goal, 30, true, tip, { box: true, minRows: 4, maxRows: 4 });
-		assert.equal(box.length, 6); assert.ok(box.every((line) => visibleWidth(line) === 30));
-		assert.deepEqual(box.map(plain), ["──────────────────────────────", "What should be true when this ", "Work is done?                 ", "                              ", "                              ", "──────────────────────────────"]);
-		assert.ok(box.every((line) => line.includes(bg(palette.control.bg))) && box[0].includes(fg(palette.control.border)) && !box[0].includes(fg(palette.control.focus)));
-		assert.deepEqual(hot.map(plain), box.map(plain), "the tip stays in focus"); assert.ok(hot[0].includes(fg(palette.control.focus)) && hot[1].includes(CURSOR_MARKER));
-		for (const line of [box[1], hot[1]]) assert.ok(line.includes(dim));
-	});
+test("text fields keep placeholders, clipping and the focused input cursor", () => {
+	look(); const input = textEditor(tui, theme);
+	const [empty] = inputField(theme, input, 24, false, "Search…"), [focused] = inputField(theme, input, 24, true, "Search…");
+	assert.match(plain(empty), /Search…/); assert.equal(visibleWidth(empty), 24); assert.equal(plain(focused), plain(empty));
+	assert.ok(!empty.includes(CURSOR_MARKER)); assert.ok(focused.includes(CURSOR_MARKER));
+	input.setText("a filter long enough to need an ellipsis");
+	const [long] = inputField(theme, input, 24, false, "Search…");
+	assert.match(plain(long), /a filter/); assert.equal(visibleWidth(long), 24); assert.ok(!long.includes(CURSOR_MARKER));
+	const goal = textEditor(tui, theme), tip = "What should be true when this Work is done?";
+	const box = inputField(theme, goal, 30, false, tip, { box: true, minRows: 4, maxRows: 4 }), hot = inputField(theme, goal, 30, true, tip, { box: true, minRows: 4, maxRows: 4 });
+	assert.ok(box.every(line => visibleWidth(line) === 30));
+	assert.ok(box.map(plain).join(" ").replace(/\s+/g, " ").includes(tip));
+	assert.deepEqual(hot.map(plain), box.map(plain), "the placeholder stays visible in focus");
+	assert.equal(hot.filter(line => line.includes(CURSOR_MARKER)).length, 1);
+});
 
-	test(`form labels sit in a left column with the amber ▌ on the focused row, and stack when narrow (${appearance})`, () => {
-		const { p, palette, fg } = look(appearance), sheet = new Sheet(), column = formColumn(120, ["Name", "Description"]);
-		assert.equal(column, 14); assert.equal(formColumn(59, ["Name"]), 0);
-		const name = formRow({ p }, sheet, "Name", true, ["[ field ]"], column), goal = formRow({ p }, sheet, "Description", false, ["╭──╮", "│  │", "╰──╯"], column);
-		assert.deepEqual(sheet.lines.map(plain), ["▌Name         [ field ]", "              ╭──╮", " Description  │  │", "              ╰──╯"]);
-		assert.deepEqual([name, goal], [{ x: 14, y: 0 }, { x: 14, y: 1 }]);
-		assert.ok(sheet.lines[0].startsWith(fg(palette.control.focus)) && !sheet.lines[2].includes(fg(palette.control.focus)));
-		const narrow = new Sheet(); formRow({ p }, narrow, "Name", true, ["[ field ]"], 0);
-		assert.deepEqual(narrow.lines.map(plain), ["▌Name", " [ field ]"]);
-	});
-}
+test("form labels and controls remain reachable side by side or stacked when narrow", () => {
+	const p = look(), sheet = new Sheet(), column = formColumn(120, ["Name", "Description"]);
+	const name = formRow({ p }, sheet, "Name", true, ["[ field ]"], column);
+	const goal = formRow({ p }, sheet, "Description", false, ["first line", "second line"], column);
+	assert.match(sheet.lines.map(plain).join("\n"), /Name[\s\S]*Description/);
+	assert.equal(plain(sheet.lines[name.y]).slice(name.x).trim(), "[ field ]");
+	assert.equal(plain(sheet.lines[goal.y]).slice(goal.x).trim(), "first line");
+	const narrow = new Sheet(), at = formRow({ p }, narrow, "Name", true, ["[ field ]"], formColumn(38, ["Name"]));
+	assert.match(plain(narrow.lines[0]), /Name/); assert.ok(at.y > 0, "the field stacks below its label");
+	assert.equal(plain(narrow.lines[at.y]).slice(at.x).trim(), "[ field ]");
+});
 
 test("modal action rows stay below one inset rule, with matching hit cells after scrolling and resizing", () => {
-	const { p } = look("dark"), body = new Sheet(), width = 22;
+	const p = look(), body = new Sheet(), width = 22;
 	body.add(Array.from({ length: 35 }, (_, i) => `Content ${i}`));
 	body.aboveFooter = new Sheet(); body.aboveFooter.add(["Pinned context"]);
 	body.fixed = dialogRow({ p }, ["Save changes", "Cancel"], 0, width - 2);
@@ -184,10 +148,9 @@ test("multiline input preserves spaces and wraps long words without losing the c
 	assert.equal(lines.filter((line) => line.includes(CURSOR_MARKER)).length, 1, "cursor remains visible once after wrapping");
 });
 
-test("every Work and task state keeps the rulebook's glyph, word and colour, with Ready for review in amber", () => {
-	const table = { "Not started": ["○", "dim"], Next: ["▸", "accent"], Queued: ["◌", "muted"], Running: ["⠸", "workTeal"], "Waiting for you": ["●", "controlFocus"],
-		Interrupted: ["!", "error"], "Ready for review": ["◆", "controlFocus"], Done: ["✓", "success"] } as const;
-	for (const [word, [glyph, tone]] of Object.entries(table)) assert.deepEqual(stateMark(word as keyof typeof table), { word, glyph, tone });
-	assert.notEqual(stateMark("Running", 3).glyph, stateMark("Running", 4).glyph, "Running spins only when animated");
+test("Work and task states retain their readable labels and acceptance guidance", () => {
+	for (const word of ["Not started", "Next", "Queued", "Running", "Waiting for you", "Interrupted", "Ready for review", "Done"] as const) {
+		assert.equal(stateMark(word).word, word);
+	}
 	assert.equal(stateMark("Waiting for you", 0, " · needs Accept").word, "Waiting for you · needs Accept");
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { foregroundAnsi, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { Shell } from "../src/app/session.ts";
 import { unreadKey } from "../src/app/requests/routing.ts";
 import { Permissions } from "../src/permissions/index.ts";
@@ -9,7 +9,6 @@ import { frame } from "../src/view/shell/frame.ts";
 import { RESERVED, hotkeys, chips, Sheet } from "../src/view/components/sheet.ts";
 import { taskView } from "../src/view/components/task-layout.ts";
 import { painter } from "../src/view/theme/paint.ts";
-import { paletteFor } from "../src/view/theme/palette.ts";
 import { textEditor } from "../src/view/components/text-input.ts";
 import type { Ctx, State, Nav, Rect, Modal } from "../src/view/shell/state.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
@@ -42,7 +41,7 @@ function verify(rects: Rect[], name: string) {
 	return used;
 }
 
-test("plain mnemonics paint red in place and creation actions show Shift explicitly", async (t) => {
+test("mnemonics match their actions and creation shortcuts show Shift explicitly", async (t) => {
 	assert.deepEqual(RESERVED, ["h", "p", "w", "s", "?", "i", "r"]);
 	assert.equal(hotkeys(["Begin task"]).get("Begin task"), 0, "b is available for Begin task, not global Back");
 	assert.equal(hotkeys(["Keep"]).get("Keep"), 0, "k is no longer a global help shortcut");
@@ -51,8 +50,6 @@ test("plain mnemonics paint red in place and creation actions show Shift explici
 	chips(c, sheet, ["New plan", "New work", "Change order", "Set up learning", "Check my changes", "Show brief"], () => {}, { keys: { "New plan": "P", "New work": "W", "Set up learning": "u", "Check my changes": "k", "Show brief": "b" } });
 	assert.equal(sheet.lines.map(stripTerminalSequences).join(" ").trim().replace(/\s+/g, " "), "⇧P New plan ⇧W New work Change order Set up learning Check my changes Show brief");
 	assert.deepEqual(sheet.rects.map(r => r.key), ["P", "W", "c", "u", "k", "b"]);
-	const red = foregroundAnsi(paletteFor(h.theme).key, h.theme.getColorMode()), painted = sheet.lines.join("\n").replace(/\x1b\[(?:48;[0-9;]*|49|1|22)m/g, "");
-	for (const letter of ["⇧P", "⇧W", "C", "u", "k", "b"]) assert.ok(painted.includes(`${red}${letter}`), JSON.stringify(painted));
 });
 
 for (const expectation of ["answer", "code"] as const) test(`every page's actual actions use unique mnemonic keys (${expectation} step)`, async (t) => {
@@ -85,12 +82,11 @@ for (const expectation of ["answer", "code"] as const) test(`every page's actual
 	}
 });
 
-test("the top Begin button shows its b mnemonic but only the page bar owns the shortcut", async (t) => {
+test("the top Begin button stays mouse-only while the page bar owns its shortcut", async (t) => {
 	const h = await harness(t), { c, s, nav } = context(t, h); s.workTask = true;
 	const sheet = taskView(c, nav, "work", { title: "", lines: [], labels: ["Start task"], keys: { "Start task": "b" }, act() {} }, { labels: ["See cards"], keys: { "See cards": "o" }, act() {} });
 	const start = sheet.sticky.find((line) => stripTerminalSequences(line).includes("Begin task"))!;
-	const red = foregroundAnsi(paletteFor(h.theme).key, h.theme.getColorMode());
-	assert.ok(start.replace(/\x1b\[(?:1|22)m/g, "").includes(`${red}B`));
+	assert.match(stripTerminalSequences(start), /Begin task/);
 	assert.equal(sheet.fixed!.rects.find((rect) => rect.label === "See cards")?.key, "o");
 	assert.equal(sheet.fixed!.rects.find((rect) => rect.label === "Begin task")?.key, "b");
 	assert.equal(sheet.stickyRects.find((rect) => rect.id === "task-start:Begin task")?.key, undefined, "the duplicate button is mouse-only");

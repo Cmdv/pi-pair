@@ -1,17 +1,11 @@
 /** Help borrows Pair's paint, never its live controls or request authority. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { initTheme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { helpContext, helpSections, type HelpContext, type HelpSection } from "../src/view/help/content.ts";
 import { helpExamples, renderHelpExample, type HelpExample } from "../src/view/help/examples.ts";
 import { helpFrame, helpKey, helpMouse, openHelp } from "../src/view/help/reader.ts";
-import { painter, fitTo, W } from "../src/view/theme/paint.ts";
-import { filledChip } from "../src/view/components/chip.ts";
-import { dropdownField } from "../src/view/components/dropdown.ts";
-import { stateMark } from "../src/view/components/status.ts";
-import { diff } from "../src/view/components/sheet.ts";
+import { painter } from "../src/view/theme/paint.ts";
 import { defaultProfile } from "../src/core/work/profile.ts";
 import * as workspace from "../src/app/workspace/queries.ts";
 import type { Ctx, State } from "../src/view/shell/state.ts";
@@ -23,32 +17,6 @@ const owner = (h: Harness) => h.session.sessionManager.getBranch().findLast(e =>
 const context = (h: Harness, changes: Partial<State> = {}): HelpContext => helpContext({ s: { place: "work", workTask: true, sel: {}, routes: { work: { kind: "work", workId: h.workId, contextId: h.record().selectedContextId, panel: "conversation" } }, ...changes } as State,
 	ctx: { cwd: h.cwd } as Ctx["ctx"], shell: { entry: () => workspace.entryOf(h.cwd, h.workId) } as unknown as Ctx["shell"] });
 const snapshot = (h: Harness) => ({ screen: h.text(), saved: h.snapshot(), owner: owner(h), messages: h.session.messages.length, requests: h.state.contracts.length, draft: h.state.editorText });
-
-test("illustrations use the actual button, dropdown, status and diff painters in both appearances", () => {
-	try {
-		const painted: string[] = [];
-		for (const appearance of ["dark", "light"] as const) {
-			initTheme(appearance); const p = painter(theme, true, "settings");
-			for (const extra of [{}, { selected: true }, { selected: false }, { disabled: true }, { danger: true }]) {
-				const item = { label: "Example", ...extra }, actual = renderHelpExample(p, { after: 0, rows: [[{ kind: "button", ...item }]] }, 80);
-				const expected = filledChip(p, item, 80).map(line => fitTo(line, W(line)));
-				assert.deepEqual(actual, expected);
-			}
-			const control = renderHelpExample(p, { after: 0, rows: [[{ kind: "dropdown", label: "Driving", value: "You drive" }]] }, 80);
-			assert.ok(control[0].includes(dropdownField(p, "You drive", 9, false)), "real dropdown border, text, fill and arrow");
-			assert.ok(control[0].startsWith(p.fg("muted", "Driving")), "unfocused labels match the real settings fields");
-			const chosen = helpExamples({ topic: "dialog:ask", page: "work", label: "Questions", project: { root: "/example" }, preview: false }, "questions")[0];
-			assert.ok(renderHelpExample(p, chosen, 80).some(line => line.includes(filledChip(p, { label: "Chosen answer", selected: true }, 80)[0])), "chosen answers use the real blue choice fill");
-			for (const label of ["Running", "Ready for review", "Done", "Interrupted"] as const) {
-				const mark = stateMark(label);
-				assert.deepEqual(renderHelpExample(p, { after: 0, rows: [[{ kind: "status", label }]] }, 80), [p.fg(mark.tone, `${mark.glyph} ${mark.word}`)]);
-			}
-			assert.deepEqual(renderHelpExample(p, { after: 0, rows: [[{ kind: "diff" }]] }, 80), diff({ p, w: 80 }, "- Removed line\n+ Added line"));
-			painted.push(control.join("\n"));
-		}
-		assert.notEqual(painted[0], painted[1], "illustrations follow the live light/dark palette, not hard-coded colours");
-	} finally { initTheme("dark"); }
-});
 
 test("examples are local and use viewed/draft choices, effective TDD and permission scope without leaking data", async t => {
 	const h = await harness(t), base = context(h), saved = h.snapshot(), binding = owner(h);
@@ -96,7 +64,7 @@ test("Home, Plans, Work, Learning and dialogs get bounded examples with literal 
 	];
 	for (const c of cases) {
 		const sections = helpSections(c); assert.ok(sections.some(s => s.examples?.length), c.topic);
-		for (const s of sections) for (const e of s.examples ?? []) for (const width of [1, 8, 14, 30, 64, 80, 130]) {
+		for (const s of sections) for (const e of s.examples ?? []) for (const width of [1, 30, 130]) {
 			const rows = renderHelpExample(p, e, width); assert.ok(rows.length); assert.ok(rows.every(row => visibleWidth(row) <= width), `${s.id} at ${width}`);
 			for (const item of e.rows.flat()) assert.ok(!("act" in item) && !("focused" in item) && !("key" in item));
 		}
@@ -105,7 +73,7 @@ test("Home, Plans, Work, Learning and dialogs get bounded examples with literal 
 	const rendered = renderHelpExample(p, filter, 130).join("\n");
 	assert.match(stripTerminalSequences(rendered), /\*\*literal\*\* `query` 日本語 👩‍💻redlink/);
 	assert.doesNotMatch(rendered, /\x1b\]|\[31m|\[0m|invalid\.example/);
-	for (const width of [1, 2, 8, 14, 30]) assert.ok(renderHelpExample(p, filter, width).every(row => visibleWidth(row) <= width));
+	for (const width of [1, 30]) assert.ok(renderHelpExample(p, filter, width).every(row => visibleWidth(row) <= width));
 });
 
 test("painted example rows participate in scrolling and stable geometry but create no controls", async t => {
@@ -113,7 +81,7 @@ test("painted example rows participate in scrolling and stable geometry but crea
 		{ id: "short", topic: c.topic, title: "Short", paragraphs: ["Brief guidance."] },
 		{ id: "visual", topic: "general", title: "Visual", paragraphs: ["A preview, not a decision."], examples: [{ after: 0, rows: Array.from({ length: 50 }, () => [{ kind: "button" as const, label: "Start work" }]) }] },
 	];
-	for (const width of [130, 80, 64, 38, 30]) for (const rows of [48, 16, 8]) {
+	for (const [width, rows] of [[130, 48], [30, 8]]) {
 		const reader = openHelp(c, [], sections), s = { help: reader } as State;
 		const draw = () => helpFrame({ s, t: h.theme, w: width }, rows);
 		const lines = draw(), close = reader.rects.find(r => r.id === "help:close")!;

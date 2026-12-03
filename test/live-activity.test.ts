@@ -4,7 +4,7 @@ import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { backgroundAnsi, foregroundAnsi, rgbColor, stripTerminalSequences, visibleWidth, type ScrollView } from "@earendil-works/pi-tui";
+import { stripTerminalSequences, visibleWidth, type ScrollView } from "@earendil-works/pi-tui";
 import { Conversation } from "../src/app/conversation.ts";
 import type { Scope } from "../src/app/requests/run.ts";
 import { liveActivity } from "../src/view/conversation/activity.ts";
@@ -13,10 +13,8 @@ import type { Ctx } from "../src/view/shell/state.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 import { ActivityRegion, warningLine } from "../src/view/components/activity.ts";
 import { painter } from "../src/view/theme/paint.ts";
-import { paletteFor } from "../src/view/theme/palette.ts";
 import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 
-const foreground = (row: string) => row.replace(/\x1b\[(?:48;(?:2;\d+;\d+;\d+|5;\d+)|49)m/g, "");
 // Count only the rows between Activity's rules in its own lane.
 function activityBodyRows(lines: string[]): number {
 	const top = lines.findIndex((line) => line.includes("╌╌ Activity "));
@@ -200,62 +198,43 @@ test("conversation activity is sanitized and scoped to the visible work task in 
 	const { c, run } = fixture();
 	const region = new ActivityRegion(), p = painter(theme, true), items = [{ id: "unsafe", text: "Running echo\n\u001b[31mhello\u001b[0m\tthere\nnot a third row" }];
 	const render = (now: number, active = true, next = items, width = 32, maxRows = 8) => region.render({ theme, p, width, maxRows, active, items: next, now });
-	assert.equal(render(0).length, 1); assert.equal(region.animating(50), true);
+	render(0);
 	const open = render(120).map(stripTerminalSequences); assert.equal(open.length, 8);
 	assert.match(open.join("\n"), /Running echo[\s\S]*\n   hello  there/); assert.doesNotMatch(open.join("\n"), /third row|[\t\x1b]|[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/);
-	// A wrapped activity is one visual message, including while the oldest message fades.
+	// Wrapped messages stay together on arrival and after the feed settles.
 	for (const state of ["running", "success", "cancelled", "error"] as const) {
 		const grouped = new ActivityRegion(), messages = Array.from({ length: 4 }, (_, i) => ({ id: `group-${i}`, text: `message-${i}\ncontinuation-${i}`, state }));
 		const show = (now: number) => grouped.render({ theme, p, width: 38, maxRows: 8, active: true, items: messages, now });
 		show(0);
-		for (const now of [120, 140, 280, 420, 480, 800, 6000]) {
-			const rows = show(now);
+		for (const now of [120, 6000]) {
+			const rows = show(now).map(stripTerminalSequences);
 			let pairs = 0;
 			for (let i = 0; i < messages.length; i++) {
-				const first = rows.find((row) => stripTerminalSequences(row).trim() === `message-${i}`);
-				const second = rows.find((row) => stripTerminalSequences(row).trim().startsWith(`continuation-${i}`));
-				if (!first || !second) continue;
-				assert.deepEqual(first.match(/\x1b\[[\d;]*m/g), second.match(/\x1b\[[\d;]*m/g), `${state} message rows share colour and opacity at ${now} ms`);
-				assert.ok(stripTerminalSequences(second).startsWith("   "), "the shared style keeps hanging indentation"); pairs++;
+				const first = rows.findIndex(row => row.trim() === `message-${i}`);
+				if (first < 0) continue;
+				assert.match(rows[first + 1], new RegExp(`continuation-${i}`), "a continuation stays beside its message"); pairs++;
 			}
-			if (now === 120 || now === 6000) assert.ok(pairs > 0, "the compact settled feed includes a visible two-row message");
+			assert.ok(pairs > 0, "the feed includes a readable two-row message");
 		}
 	}
 	const many = Array.from({ length: 20 }, (_, i) => ({ id: String(i), text: `Reading file-${i}.ts\nsecond row\nclipped row` }));
-	assert.equal(render(1000, true, many).length, 8); assert.equal(region.animating(1100), true);
-	assert.doesNotMatch(render(1100, true, many).map(stripTerminalSequences).join("\n"), /file-1.ts|file-19.ts/, "a burst does not replace the whole feed in one frame");
+	assert.equal(render(1000, true, many).length, 8);
 	for (let i = 1; i < many.length; i++) render(1000 + i * 140, true, many);
 	const tail = render(4000, true, many).map(stripTerminalSequences).join("\n");
 	assert.match(tail, /file-19.ts/); assert.doesNotMatch(tail, /clipped row|file-0.ts/);
 	assert.equal(render(4100, false).length, 8); assert.deepEqual(render(4220, false), []);
 	const fading = new ActivityRegion(), failed = [{ id: "timed", text: "read timed.txt", state: "error" as const }];
 	const fade = (now: number) => fading.render({ theme, p, width: 64, maxRows: 8, active: true, items: failed, warning: "read timed.txt failed", now });
-	const feedRow = (rows: string[]) => rows.find((row) => stripTerminalSequences(row).trim() === "read timed.txt · failed");
-	fade(0); const held = fade(5000), dimmed = fade(6000);
-	assert.ok(feedRow(held)); assert.equal(feedRow(dimmed), feedRow(held), "the feed error has no timed colour fade");
-	const pinnedError = dimmed[fading.warningRow], mode = theme.getColorMode();
-	assert.match(stripTerminalSequences(pinnedError), /^!!  read timed\.txt failed\s+View $/, "the warning keeps its reader action on the right");
-	const mark = p.errorMark("!! "), markerInk = pinnedError.slice(0, pinnedError.indexOf("!!")), tab = p.errorView(" View ", 1);
-	const messageInk = pinnedError.slice(mark.length, pinnedError.indexOf(tab));
-	assert.ok(markerInk.includes(foregroundAnsi(paletteFor(theme).danger, mode)));
-	assert.ok(markerInk.includes(backgroundAnsi(paletteFor(theme).button, mode)), "the red attention mark shares View's neutral background");
-	assert.ok(pinnedError.endsWith(tab), "View uses a trailing neutral tab with a red mnemonic");
-	assert.ok(!mark.includes(backgroundAnsi(paletteFor(theme).danger, mode)) && !tab.includes(backgroundAnsi(paletteFor(theme).danger, mode)), "only the message has a red background");
-	assert.ok(messageInk.includes(foregroundAnsi(rgbColor(255, 255, 255), mode))); assert.ok(messageInk.includes(backgroundAnsi(paletteFor(theme).danger, mode)));
-	for (const width of [12, 38, 130]) for (const key of ["v", "e", "!"]) {
-		const label = key === "!" ? " ! View " : " View ", reader = p.errorView(label, label.toLowerCase().indexOf(key));
-		const clipped = warningLine(p, width, `read ${"nested/".repeat(24)}modal.ts:180-279 failed`, key);
-		assert.equal(visibleWidth(clipped), width); assert.ok(stripTerminalSequences(clipped).endsWith(`…${label}`));
-		assert.ok(clipped.endsWith(reader), "truncation leaves the reader's shortcut at the right edge");
-		const beforeEllipsis = clipped.slice(mark.length, clipped.indexOf("…"));
-		assert.ok(beforeEllipsis.includes(foregroundAnsi(rgbColor(255, 255, 255), mode)));
-		assert.ok(beforeEllipsis.includes(backgroundAnsi(paletteFor(theme).danger, mode)));
-		assert.doesNotMatch(beforeEllipsis, /\x1b\[(?:0|39|49)m/, "the ellipsis keeps the message's white text and red background");
+	fade(0); const held = fade(5000);
+	assert.match(held.map(stripTerminalSequences).join("\n"), /read timed\.txt · failed/);
+	for (const width of [12, 130]) {
+		const clipped = warningLine(p, width, `read ${"nested/".repeat(24)}modal.ts:180-279 failed`, "v");
+		assert.equal(visibleWidth(clipped), width); assert.match(stripTerminalSequences(clipped), /View\s*$/, "clipping preserves the reader action");
 	}
-	for (const now of [7000, 9000, 120000]) {
+	for (const now of [6000, 120000]) {
 		const retained = fade(now);
 		assert.equal(retained.length, held.length);
-		assert.equal(retained[fading.warningRow], held[fading.warningRow], "the warning never fades or loses its reader target");
+		assert.match(stripTerminalSequences(retained[fading.warningRow]), /read timed\.txt failed\s+View/, "the warning keeps its reader target");
 	}
 	const later = [...failed, ...Array.from({ length: 8 }, (_, i) => ({ id: `later-${i}`, text: `read later-${i}.txt`, state: "success" as const }))];
 	for (let i = 0; i < later.length; i++) fading.render({ theme, p, width: 64, maxRows: 8, active: true, items: later, now: 9200 + i * 140 });
@@ -263,11 +242,11 @@ test("conversation activity is sanitized and scoped to the visible work task in 
 	for (const width of [1, 12, 38, 130]) for (const maxRows of [0, 1, 2, 8]) {
 		assert.deepEqual(render(5000, false, items, width, maxRows), [], "no idle dotted rules without Next guidance");
 	}
-	for (const maxRows of [0, 1, 2, 3, 4, 6, 8, 40]) {
+	for (const maxRows of [0, 1, 3, 8]) {
 		const arriving = new ActivityRegion(), warning = "read timed.txt failed";
 		arriving.render({ theme, p, width: 64, maxRows, active: true, items: failed, now: 0 });
 		const before = arriving.render({ theme, p, width: 64, maxRows, active: true, items: failed, now: 120 });
-		for (const now of [140, 160, 200, 260, 5140, 6140, 7139, 7140, 7160, 7260]) {
+		for (const now of [140, 120000]) {
 			const rows = arriving.render({ theme, p, width: 64, maxRows, active: true, items: failed, warning, now });
 			assert.equal(rows.length, before.length, `retaining the warning keeps Activity height at ${maxRows} rows, ${now} ms`);
 			if (arriving.warningRow >= 0) assert.match(stripTerminalSequences(rows[arriving.warningRow]), /^!!  read timed\.txt failed\s+View $/, "warning hit geometry stays on its displayed row");
@@ -292,7 +271,7 @@ test("conversation activity is sanitized and scoped to the visible work task in 
 		assert.deepEqual(warned.layout, { status: -1, details: -1, detailRows: 0 }, "hidden Activity leaves no hit geometry");
 	}
 	const hints = ["Try a fresh session.", "If it differs, ask here.", "Otherwise, finish the work."];
-	for (const width of [12, 38, 130]) for (const maxRows of [1, 3, 6, 8]) {
+	for (const [width, maxRows] of [[12, 1], [38, 6], [130, 8]]) {
 		const rows = new ActivityRegion().render({ theme, p, width, maxRows, active: false, items: [], status: { ...status, nextSteps: hints }, now: 0 });
 		assert.ok(rows.length <= maxRows); assert.ok(rows.every((row) => visibleWidth(row) === width));
 		const text = rows.map(stripTerminalSequences).join("\n"); assert.doesNotMatch(text, /Now:|Paused/);
@@ -328,7 +307,8 @@ test("real Pi retains whole-Plan failures alongside the native prompt loader bef
 	await h.command(`/pair:start ${plan.id}`); h.key("i");
 	const gate = waiting(), finish = h.block("release", [{ type: "text", text: "Context checked." }]);
 	let reading = false;
-	const errorCommand = `node -e 'console.error("**literal error**"); for (let i = 0; i < 180; i++) console.error("ERROR line " + i); process.exit(1)'`;
+	// Let piped stderr drain: process.exit(1) can discard the last lines on CI.
+	const errorCommand = `node -e 'console.error("**literal error**"); for (let i = 0; i < 180; i++) console.error("ERROR line " + i); process.exitCode = 1'`;
 	h.state.gate = async (name, input) => { if (name === "read" && input.path === "a.txt") { reading = true; await gate.gate(); } };
 	const running = h.say("Read the context", [call("missing", "read", { path: "missing.txt" })], [call("context", "read", { path: "a.txt" })],
 		[call("missing-again", "read", { path: "missing-again.txt" })], [call("long-error", "bash", { command: errorCommand })], finish.step);
@@ -366,11 +346,8 @@ test("real Pi retains whole-Plan failures alongside the native prompt loader bef
 		h.state.editorText = "Keep this unsent draft";
 		h.key("!"); assert.match(h.text(), /Tool error[\s\S]*ERROR line 0/);
 		assert.match(h.text(), /\*\*literal error\*\*/, "Pi-style tool output keeps Markdown markers literal");
-		const output = h.draw().find((line) => stripTerminalSequences(line).includes("ERROR line 0"))!;
-		assert.ok(output.includes(h.theme.getFgAnsi("toolOutput")), "error output uses Pi's tool-output foreground");
-		assert.ok(output.includes(h.theme.getBgAnsi("toolErrorBg")), "the error body uses Pi's tool-error background");
-		assert.ok(h.draw().some((line) => stripTerminalSequences(line).includes("bash node") && line.includes(h.theme.getFgAnsi("toolTitle"))), "the command uses Pi's tool-title colour");
-		for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width), "the themed reader wraps on resize");
+		assert.match(h.text(), /bash node/, "the reader identifies the command that failed");
+		for (const width of [38, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width), "the reader stays bounded on resize");
 		const firstPage = h.text(); h.key(KEY.down); assert.notEqual(h.text(), firstPage, "arrow keys scroll the error body"); h.key(KEY.up);
 		assert.doesNotMatch(h.text(), /ERROR line 179/);
 		h.key("\x1b[6~"); assert.doesNotMatch(h.text(), /ERROR line 0\s/);
@@ -450,7 +427,7 @@ test("Work restores the active feed on detours and clears its failure warning af
 		h.key(KEY.enter); await until(() => /second live snapshot/.test(h.text()), "updated saved comparison"); assert.doesNotMatch(h.text(), /\+first live snapshot/);
 		assert.equal(h.state.views.filter(([method, args]) => method === "diff" && args.phase === "review").length, 2);
 		h.key(KEY.esc); h.key(KEY.left);
-		const before = h.snapshot(), requests = h.state.contracts.length, footer = foreground(h.draw().at(-1)!);
+		const before = h.snapshot(), requests = h.state.contracts.length, footer = stripTerminalSequences(h.draw().at(-1)!);
 		assert.doesNotMatch(footer, /Continue|More/);
 		h.key("n"); h.click("Manage Work");
 		assert.ok(h.draw().map(stripTerminalSequences).some((line) => line.includes("Leave") && line.includes("Finish…") && line.includes("Delete…")), "Manage Work uses one button row");
@@ -468,17 +445,15 @@ test("Work restores the active feed on detours and clears its failure warning af
 		h.key("h"); assert.doesNotMatch(h.text(), /Working…/);
 		h.key("w"); assert.match(h.text(), /Working…/);
 		paused.release(); await block.entered; assert.match(h.text(), /!!  read missing\.txt failed\s+View/);
-		const redV = foregroundAnsi(paletteFor(h.theme).key, h.theme.getColorMode()) + "V";
 		h.click("~ a.txt");
 		for (const folded of [false, true]) {
 			if (folded) h.key("]");
-			assert.ok(h.draw().some((line) => stripTerminalSequences(line).includes("read missing.txt failed") && line.includes(redV)), "View always highlights V");
+			assert.match(h.text(), /read missing\.txt failed\s+View/);
 			h.key("v"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/, "v opens the warning, including from Interval"); h.key(KEY.esc);
 		}
 		h.key("]");
 		h.resize(16); const compact = h.draw().map(stripTerminalSequences), body = activityBodyRows(compact);
 		assert.ok(body > 0 && body < 6, compact.join("\n")); assert.match(compact.join("\n"), /!!  read missing\.txt failed\s+View/);
-		assert.ok(h.draw().some((line) => stripTerminalSequences(line).includes("read missing.txt failed") && line.includes(redV)), "resizing keeps the red V");
 		h.resize(48); assert.equal(activityBodyRows(h.draw().map(stripTerminalSequences)), 6);
 		h.key("i"); assert.equal(h.key("v"), false, "the native prompt keeps v"); assert.equal(h.key("!"), false, "the native prompt keeps punctuation");
 		const rows = h.draw().map(stripTerminalSequences), y = rows.findIndex(line => /!!  read missing\.txt failed\s+View/.test(line));

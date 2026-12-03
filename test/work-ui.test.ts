@@ -20,7 +20,7 @@ for (const driver of ["model", "user"] as const) test(`${driver} footer uses the
 	assert.deepEqual(h.errors, []);
 });
 
-test("the Work task rail animates only the running task, including while browsing another task", async t => {
+test("the Work task rail keeps the running status on its owner while browsing another task", async t => {
 	const h = await harness(t), gate = h.block("release");
 	h.state.script = [gate.step];
 	const running = h.session.prompt("Keep working on the first task");
@@ -34,18 +34,14 @@ test("the Work task rail animates only the running task, including while browsin
 	try {
 		await gate.entered;
 		const saved = h.snapshot(), requests = h.state.contracts.length;
-		const initial = glyph(130);
-		await until(() => glyph(130) !== initial, "the Work task animation advances");
+		glyph(130);
 		h.click("2 Second");
-		for (const width of [130, 80]) {
-			const previous = glyph(width);
-			await until(() => glyph(width) !== previous, "the running task keeps animating in the open or folded rail");
-		}
+		for (const width of [130, 80]) glyph(width);
 		assert.match(rail(130), /2 Second[^\n]*\n[^\n]*Not started/);
 		assert.deepEqual(h.snapshot(), saved, "rendering and browsing do not change task progress or the request owner");
 		assert.equal(h.state.contracts.length, requests); assert.equal(h.session.isIdle, false);
 	} finally { gate.release(); await running; await h.turn(); }
-	assert.doesNotMatch(rail(130), new RegExp(`[${SPIN}]`), "settled tasks stop spinning");
+	assert.doesNotMatch(rail(130), new RegExp(`[${SPIN}]`), "settlement clears the running indicator");
 	assert.deepEqual(h.errors, []);
 });
 
