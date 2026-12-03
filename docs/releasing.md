@@ -16,10 +16,12 @@ npm dependencies does not require npm publishing access.
 ## Repository protections
 
 Active GitHub rulesets protect `main`: changes must come through a PR, and
-force pushes and deletion are blocked, including for Cmdv. Only Cmdv can merge.
-The `checks` job from GitHub Actions is required, with an explicit PR-only CI
-bypass for Cmdv; it does not permit direct pushes to `main`. No second-person
-approval is required, so Cmdv can merge their own PRs.
+force pushes and deletion are blocked, including for Cmdv. PRs with passing
+GitHub Actions `checks` can merge normally, without selecting a bypass checkbox.
+Cmdv retains an explicit PR-only CI bypass if needed; it does not permit direct
+pushes to `main`. No second-person approval is required, so Cmdv can merge their
+own PRs. Merge access follows repository write/admin permissions, currently held
+only by Cmdv; there is no additional owner-only branch-update restriction.
 
 All tags are restricted to Cmdv for creation, updates and deletion. That retains
 the one-time pre-publication tag replacement below; published tags must still
