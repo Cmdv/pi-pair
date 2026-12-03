@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +7,7 @@ import { test } from "node:test";
 import { connect } from "node:net";
 import { once } from "node:events";
 import { connectBridge, listenBridge, MAX_FRAME_BYTES } from "../protocol/bridge.ts";
-import { clear, handshake } from "../src/adapter.ts";
+import { clear, handshake } from "../src/integrations/editor/adapter.ts";
 
 test("bridge authenticates a launch, binds its canonical root and replaces only its own session", async (t) => {
 	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-bridge-")));
@@ -30,7 +31,7 @@ test("bridge authenticates a launch, binds its canonical root and replaces only 
 	const first = await connect(a), other = await connect(b);
 	t.after(() => { first.dispose(); other.dispose(); });
 	assert.deepEqual(negotiated, [], "authentication alone is not a working Pair handshake");
-	assert.deepEqual(await handshake(first.send, "0.1.0"), { capabilities: new Set(["clear"]), showWhenOff: false });
+	assert.deepEqual(await handshake(first.send, "0.1.0"), { editor: "fixture", capabilities: new Set(["clear"]) });
 	await handshake(other.send, "0.1.0");
 	await handshake(first.send, "0.1.0");
 	assert.equal(negotiated.length, 2, "report successful negotiation once per owner");
@@ -49,6 +50,34 @@ test("bridge authenticates a launch, binds its canonical root and replaces only 
 	assert.deepEqual(closed, [calls[0]]);
 });
 
+test("bridge accepts only v1 authentication and handshake without letting unsupported peers replace its owner", async (t) => {
+	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-bridge-version-")));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	let calls = 0;
+	const bridge = await listenBridge({ root, editor: "fixture", methods: {
+		clear: async () => { calls++; return { ok: true }; },
+	} });
+	t.after(() => bridge.dispose());
+	const client = await connectBridge({ endpoint: bridge.endpoint, token: bridge.token, root });
+	t.after(() => client.dispose());
+	for (const version of [0, 2, 99]) {
+		assert.deepEqual(await client.send("handshake", { version, coreVersion: "test" }), { ok: false, error: "Invalid or incompatible handshake. Update Pair and your editor integration, then restart Pi from your editor's Pair command." });
+	}
+	assert.deepEqual(await client.send("clear", { all: true }), { ok: false, error: "Handshake required. Update Pair and your editor integration, then restart Pi from your editor's Pair command." });
+	assert.deepEqual(await client.send("handshake", { version: 1, coreVersion: "test" }), { version: 1, editor: "fixture", capabilities: ["clear"] });
+	for (const version of [0, 2, 99]) {
+		const socket = connect(Number(bridge.endpoint.split(":")[1]), "127.0.0.1");
+		await once(socket, "connect");
+		const closed = once(socket, "close");
+		const body = Buffer.from(JSON.stringify({ type: "hello", version, token: bridge.token, session: randomUUID(), root }));
+		const header = Buffer.alloc(4); header.writeUInt32BE(body.length);
+		socket.write(Buffer.concat([header, body]));
+		await closed;
+	}
+	await clear(client.send, { all: true });
+	assert.equal(calls, 1, "unsupported versions never dispatch effects or replace the valid owner");
+});
+
  test("bridge bounds invalid input and exposes no command or write authority", async (t) => {
 	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-bridge-invalid-")));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -59,10 +88,10 @@ test("bridge authenticates a launch, binds its canonical root and replaces only 
 	t.after(() => bridge.dispose());
 	const client = await connectBridge({ endpoint: bridge.endpoint, token: bridge.token, root });
 	t.after(() => client.dispose());
-	assert.deepEqual(await client.send("clear", { all: true }), { ok: false, error: "Handshake required." });
+	assert.deepEqual(await client.send("clear", { all: true }), { ok: false, error: "Handshake required. Update Pair and your editor integration, then restart Pi from your editor's Pair command." });
 	await handshake(client.send, "test");
-	for (const method of ["__proto__", "executeCommand", "write", "ask"]) {
-		assert.deepEqual(await client.send(method, {}), { ok: false, error: "Unsupported bridge method." });
+	for (const method of ["__proto__", "executeCommand", "write"]) {
+		assert.deepEqual(await client.send(method, {}), { ok: false, error: "Unsupported bridge method. Update Pair and your editor integration, then restart Pi from your editor's Pair command." });
 	}
 	assert.equal(calls, 0);
 	for (const bytes of [Buffer.from("not JSON"), Buffer.from("null"), Buffer.from('{"type":"request"}')]) {
@@ -82,18 +111,19 @@ test("bridge authenticates a launch, binds its canonical root and replaces only 
 	await clear(client.send, { all: true }); // Invalid unauthenticated peers never evict this owner.
 	assert.equal(calls, 1);
 	for (const endpoint of ["example.com:1234", "0.0.0.0:1234", "127.0.0.1:0", "127.0.0.1:65536"]) {
-		await assert.rejects(connectBridge({ endpoint, token: bridge.token, root }), /endpoint/i);
+		await assert.rejects(connectBridge({ endpoint, token: bridge.token, root }), /address/i);
 	}
 });
 
-test("bridge cancels timed-out/aborted work, ignores late replies and fails pending work on disconnect", async (t) => {
+test("bridge cancels timed-out/aborted work, ignores late replies and fails pending work on disconnect", { timeout: 5000 }, async (t) => {
 	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-bridge-cancel-")));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const signals: AbortSignal[] = [];
-	const releases: (() => void)[] = [];
+	const releases: (() => void)[] = [], entered: (() => void)[] = [];
+	const started = Array.from({ length: 3 }, () => new Promise<void>((resolve) => { entered.push(resolve); }));
 	const bridge = await listenBridge({ root, editor: "fixture", methods: {
 		clear: async (_args, owner) => {
-			signals.push(owner.signal);
+			signals.push(owner.signal); entered[signals.length - 1]();
 			await new Promise<void>((resolve) => { releases.push(resolve); });
 			return { ok: true };
 		},
@@ -103,23 +133,28 @@ test("bridge cancels timed-out/aborted work, ignores late replies and fails pend
 	const client = await connectBridge({ endpoint: bridge.endpoint, token: bridge.token, root, onDisconnect: () => { disconnected++; } });
 	t.after(() => client.dispose());
 	await handshake(client.send, "test");
-	await assert.rejects(client.send("clear", { all: true }, undefined, 20), /timed out/i);
-	await new Promise((resolve) => setTimeout(resolve, 10));
+	// Trigger the timeout only once the server is handling this request, then await the cancellation frame.
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const timedOut = assert.rejects(client.send("clear", { all: true }, undefined, 20), /timed out/i);
+	await started[0];
+	const timeoutCancelled = once(signals[0], "abort");
+	t.mock.timers.tick(20);
+	await timedOut; await timeoutCancelled;
 	assert.equal(signals[0].aborted, true);
 	releases[0]();
 	const abort = new AbortController();
 	const pending = client.send("clear", { all: true }, abort.signal, 0);
 	const rejected = assert.rejects(pending, /cancel|abort/i);
-	await new Promise((resolve) => setTimeout(resolve, 10));
+	await started[1];
+	const explicitlyCancelled = once(signals[1], "abort");
 	abort.abort();
-	await rejected;
-	await new Promise((resolve) => setTimeout(resolve, 10));
+	await rejected; await explicitlyCancelled;
 	assert.equal(signals[1].aborted, true);
 	releases[1]();
 	await handshake(client.send, "test"); // Late clear replies cannot settle a different ID.
 	const held = client.send("clear", { all: true });
 	const failed = assert.rejects(held, /closed|disconnect/i);
-	await new Promise((resolve) => setTimeout(resolve, 10));
+	await started[2];
 	bridge.dispose();
 	await failed;
 	assert.equal(signals[2].aborted, true);

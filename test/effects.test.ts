@@ -3,14 +3,16 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { changedSpan, changedSpans, changes, reviewChanges, checkWrite, targetParent, landing, openSlice, recordWrite } from "../src/effects.ts";
+import { changedSpan, changedSpans, changes, reviewChanges, checkWrite, openSlice, recordWrite } from "../src/app/source-effects.ts";
+
+import { landing } from "../src/permissions/path/target.ts";
 
 function project(t: { after: (fn: () => void) => void }) {
 	const root = mkdtempSync(join(tmpdir(), "pair-effects-"));
 	const outside = mkdtempSync(join(tmpdir(), "pair-outside-"));
 	t.after(() => { rmSync(root, { recursive: true, force: true }); rmSync(outside, { recursive: true, force: true }); });
 	mkdirSync(join(root, "src"));
-	mkdirSync(join(root, ".pi/pi-pair/specs"), { recursive: true });
+	mkdirSync(join(root, ".pi/pi-pair/plans/flow"), { recursive: true });
 	writeFileSync(join(root, "src/client.ts"), "let retries = 0;\n");
 	writeFileSync(join(root, "src/other.ts"), "other\n");
 	writeFileSync(join(outside, "secret.txt"), "secret\n");
@@ -22,25 +24,28 @@ function project(t: { after: (fn: () => void) => void }) {
 	return { root, real: realpathSync.native(root), outside };
 }
 
-test("a write resolves symlinks but refuses links leaving the project, its root and Pair's own files", (t) => {
-	const { root, real } = project(t);
+test("file locations resolve without an old project/Pair-file permission policy", (t) => {
+	const { root, real, outside } = project(t);
 	symlinkSync("loop", join(root, "src/loop"));
 	assert.equal(landing(root, "src/client.ts"), join(real, "src/client.ts"));
 	assert.equal(landing(root, join(root, "src/client.ts")), join(real, "src/client.ts")); // An absolute path inside is the same file.
 	assert.equal(landing(root, "src/../src/new/deep.ts"), join(real, "src/new/deep.ts")); // New files and parents resolve too.
 	assert.equal(landing(root, "src/alias.ts"), join(real, "src/other.ts")); // An alias is the file it points at.
-	for (const path of ["src/escape/secret.txt", "src/escape/new.ts", "src/leak.ts", "src/dangling.ts", "src/dangling.ts/child", "src/loop/x.ts",
-		".pi/pi-pair/specs/flow.md", ".pi/pi-pair", "docs/specs/flow.md", ".", ""]) {
-		assert.equal(landing(root, path), undefined, path);
-		assert.equal(landing(root, join(root, path)), undefined, path);
+	const external = realpathSync.native(outside);
+	for (const [path, target] of [["src/escape/secret.txt", join(external, "secret.txt")], ["src/escape/new.ts", join(external, "new.ts")],
+		["src/leak.ts", join(external, "secret.txt")], ["src/dangling.ts", join(external, "missing.txt")],
+		[".pi/pi-pair/plans/flow/plan.json", join(real, ".pi/pi-pair/plans/flow/plan.json")],
+		["docs/plans/flow/plan.json", join(real, ".pi/pi-pair/plans/flow/plan.json")], [".", real]]) {
+		assert.equal(landing(root, path), target, path);
+		assert.equal(landing(root, join(root, path)), target, path);
 	}
-	assert.equal(landing(join(root, "src/loop"), "x.ts"), undefined);
+	assert.equal(landing(root, "src/loop/x.ts"), undefined);
 });
 
 test("a slice writes only its tracked files at their expected versions", (t) => {
 	const { root, real } = project(t);
 	assert.throws(() => openSlice(root, ["src"]), /src is not a file/);
-	assert.throws(() => openSlice(root, ["src/escape/x.ts"]), /cannot be written by Pair:.*a link that leaves the project/);
+	assert.equal(openSlice(root, ["src/escape/x.ts"]).targets.size, 1);
 	const slice = openSlice(root, ["src/client.ts", "src/new.ts"]);
 	const client = join(real, "src/client.ts");
 	const fresh = join(real, "src/new.ts");
@@ -51,8 +56,6 @@ test("a slice writes only its tracked files at their expected versions", (t) => 
 	writeFileSync(fresh, "export {};\n");
 	recordWrite(slice, fresh, "export {};\n");
 	assert.equal(checkWrite(slice, join(root, "src/new.ts")), fresh);
-	assert.ok(targetParent(slice, join(root, "src")));
-	assert.equal(targetParent(slice, join(root, "lib")), false);
 	// The model's own edit moves the expected version on; the developer's does not.
 	writeFileSync(client, "let retries = 3;\n");
 	assert.throws(() => checkWrite(slice, client), /client\.ts changed while the model was working/);
@@ -110,7 +113,7 @@ test("external changes cannot be rebased by rereading, but a fresh slice uses th
 	}
 });
 
-test("paths typed outside the project resolve, but Pair files and links leaving from inside stay protected", (t) => {
+test("external and Pair-owned locations are not authorization decisions in the effects tracker", (t) => {
 	const { root, real, outside } = project(t);
 	const realOutside = realpathSync.native(outside);
 	mkdirSync(join(outside, "lib"));
@@ -119,17 +122,16 @@ test("paths typed outside the project resolve, but Pair files and links leaving 
 	assert.equal(landing(root, join(outside, "lib/mod.ts")), join(realOutside, "lib/mod.ts"));
 	assert.equal(landing(root, join(outside, "alias.ts")), join(realOutside, "lib/mod.ts"));
 	assert.equal(landing(root, "../elsewhere.ts"), join(real, "../elsewhere.ts"));
-	assert.equal(landing(root, root), undefined);
-	assert.equal(landing(root, "src/escape/secret.txt"), undefined);
-	assert.equal(landing(root, ".pi/pi-pair/specs/x.md"), undefined);
+	assert.equal(landing(root, root), real);
+	assert.equal(landing(root, "src/escape/secret.txt"), join(realOutside, "secret.txt"));
+	assert.equal(landing(root, ".pi/pi-pair/plans/x/plan.json"), join(real, ".pi/pi-pair/plans/x/plan.json"));
 	const slice = openSlice(root, [join(outside, "lib/mod.ts")]);
 	assert.equal(checkWrite(slice, join(outside, "lib/mod.ts")), join(realOutside, "lib/mod.ts"));
-	assert.ok(targetParent(slice, join(outside, "lib")));
 	assert.throws(() => checkWrite(slice, join(outside, "secret.txt")), /was not checked for this edit/);
-	mkdirSync(join(outside, ".pi/pi-pair/specs"), { recursive: true });
-	writeFileSync(join(outside, ".pi/pi-pair/specs/theirs.md"), "# Theirs\n");
-	assert.equal(landing(root, join(outside, ".pi/pi-pair/specs/theirs.md")), undefined);
-	assert.equal(landing(root, join(outside, ".pi/pi-pair/new.md")), undefined);
+	mkdirSync(join(outside, ".pi/pi-pair/plans/theirs"), { recursive: true });
+	writeFileSync(join(outside, ".pi/pi-pair/plans/theirs/plan.md"), "# Theirs\n");
+	assert.equal(landing(root, join(outside, ".pi/pi-pair/plans/theirs/plan.md")), join(realOutside, ".pi/pi-pair/plans/theirs/plan.md"));
+	assert.equal(landing(root, join(outside, ".pi/pi-pair/new.md")), join(realOutside, ".pi/pi-pair/new.md"));
 	// More files join a slice with their own baseline; one already in it keeps the one it had.
 	writeFileSync(join(outside, "lib/mod.ts"), "export const changed = 1;\n");
 	openSlice(root, [join(outside, "lib/mod.ts"), join(outside, "lib/more.ts")], slice);
@@ -139,10 +141,10 @@ test("paths typed outside the project resolve, but Pair files and links leaving 
 test("task review merges only contiguous model versions, preserving intervening developer edits and request ownership", (t) => {
 	const { root, real } = project(t);
 	const path = join(real, "src/client.ts");
-	const write = (text: string, request: number, name = "src/client.ts") => {
+	const write = (text: string, request: number, name = "src/client.ts", reviewed = true) => {
 		const slice = openSlice(root, [name]);
 		writeFileSync(path, text);
-		recordWrite(slice, path, text);
+		recordWrite(slice, path, text, reviewed);
 		return { request, slice };
 	};
 	const first = write("let retries = 1;\n", 1);
@@ -153,11 +155,17 @@ test("task review merges only contiguous model versions, preserving intervening 
 	assert.deepEqual(files[0].requests, [1, 2]);
 	assert.equal(files[0].before, "let retries = 0;\n");
 	assert.equal(files[0].after, "let retries = 2;\n");
-	assert.equal(files[0].changedSince, false);
+	assert.equal(files[0].changedSince, false); assert.equal(files[0].reviewed, true);
+	const noop = openSlice(root, ["src/client.ts"]); recordWrite(noop, path, "let retries = 2;\n");
+	assert.equal(reviewChanges([first, second, { request: 20, slice: noop }])[0].reviewed, true, "no-op calls do not erase review");
+	const mixed = openSlice(root, ["src/client.ts"]); recordWrite(mixed, path, "let retries = 2;\n"); recordWrite(mixed, path, "approved\n", true);
+	assert.equal(reviewChanges([{ request: 21, slice: mixed }])[0].reviewed, true, "a no-op before the first effective write needs no review");
+	recordWrite(mixed, path, "unreviewed\n"); recordWrite(mixed, path, "approved again\n", true);
+	assert.equal(reviewChanges([{ request: 21, slice: mixed }])[0].reviewed, false, "every effective write must be covered");
 	writeFileSync(path, "let retries = 3; // developer\n");
-	const third = write("let retries = 4; // developer\n", 3);
+	const third = write("let retries = 4; // developer\n", 3, "src/client.ts", false);
 	files = reviewChanges([first, second, third]);
-	assert.equal(files.length, 2);
+	assert.equal(files.length, 2); assert.deepEqual(files.map((file) => file.reviewed), [true, false]);
 	assert.deepEqual(files.map((file) => [file.before, file.after, file.requests, file.changedSince]), [
 		["let retries = 0;\n", "let retries = 2;\n", [1, 2], true],
 		["let retries = 3; // developer\n", "let retries = 4; // developer\n", [3], false],

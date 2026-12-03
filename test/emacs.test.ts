@@ -1,138 +1,120 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { Value } from "typebox/value";
-import {
-	annotationSchema, askReplySchema, askRequestSchema, bufferStateReplySchema, bufferStateSchema, clearSchema, handshakeReplySchema, handshakeRequestSchema,
-	presentSchema, replySchema, showSchema,
-} from "../src/protocol.ts";
+import { connectBridge } from "../protocol/bridge.ts";
 
-// pi-rpc.el tells the frontend apart from other checkouts that have a pi.el.
-const isFrontend = (dir: string) => existsSync(join(dir, "pi.el")) && existsSync(join(dir, "pi-rpc.el"));
-const frontend = resolve(process.env.PI_PAIR_EMACS_DIR ?? "../pi.el");
 const emacs = process.env.EMACS ?? "emacs";
 const addon = fileURLToPath(new URL("../editors/emacs/", import.meta.url));
+const fixture = fileURLToPath(new URL("./emacs-bridge.el", import.meta.url));
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test("Emacs installation matrix, schema conformance and real core RPC, without a model", (t) => {
-	for (const library of ["pi-pair.el", "pi-pair-show.el"]) {
-		assert.ok(existsSync(join(addon, library)), `missing packaged add-on: ${library}`);
+function hasEmacs() {
+	const match = spawnSync(emacs, ["--version"], { encoding: "utf8" }).stdout?.match(/Emacs (\d+)\.(\d+)/);
+	return process.platform !== "win32" && !!match && (+match[1] > 29 || +match[1] === 29 && +match[2] >= 1);
+}
+
+test("Emacs straight-style loading, review ownership, first-launch setup, navigation-only leader and terminal switching", (t) => {
+	if (!hasEmacs()) { t.skip("requires Emacs 29.1+ on macOS/Linux"); return; }
+	// Older straight.el recipes link only the top-level Lisp files, not vendor/.
+	const build = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-emacs-build-")));
+	t.after(() => rmSync(build, { recursive: true, force: true }));
+	for (const file of ["pi-pair-terminal.el", "pi-pair-bridge.el", "pi-pair-code.el", "pi-review.el"]) {
+		symlinkSync(join(addon, file), join(build, file));
 	}
-	if (!isFrontend(frontend) || spawnSync(emacs, ["--version"]).error) {
-		t.skip("requires Emacs and the sibling frontend (or PI_PAIR_EMACS_DIR)");
-		return;
-	}
-	const cwd = mkdtempSync(join(tmpdir(), "pi-pair-emacs-"));
-	t.after(() => rmSync(cwd, { recursive: true, force: true }));
-	const note = { id: "one", path: "code.txt", start_line: 3, end_line: 3, note: "plain text", kind: "note" } as const;
-	const cases: { method: string; args: unknown; valid: boolean; count: number; buffers?: unknown }[] = [
-		{ method: "handshake", args: { version: 1, coreVersion: "test" }, valid: true, count: 0 },
-		{ method: "annotate", args: note, valid: true, count: 1 }, // line exists only in the unsaved buffer
-		{ method: "present", args: { annotations: [{ ...note, id: "shown" }, { ...note, id: "shown-2", start_line: 1, end_line: 1 }] }, valid: true, count: 3 },
-	];
-	for (const change of [
-		...(["", "/etc/passwd", "../x", "src/../x", "./x", "src/.", "a//b", "a/", "C:/x", "a\\b", "x\n", "x\u0000"].map(path => ({ path }))),
-		{ start_line: 0 }, { end_line: 2.5 }, { end_line: Number.MAX_SAFE_INTEGER + 1 },
-		{ note: " " }, { note: "\u00a0\ufeff" }, { kind: "other" }, { extra: true },
-	]) cases.push({ method: "annotate", args: { ...note, ...change }, valid: false, count: 3 });
-	const range = { path: "code.txt", start_line: 1, end_line: 3 };
-	cases.push({ method: "show", args: { ranges: [range] }, valid: true, count: 3 }); // shown, not recorded
-	for (const ranges of [[], [{ ...range, note: "x" }], [{ path: "code.txt", start_line: 1 }], [{ ...range, path: "../x" }]]) {
-		cases.push({ method: "show", args: { ranges }, valid: false, count: 3 });
-	}
-	// code.txt is open with unsaved text; asking about missing.txt must not open it.
-	cases.push({ method: "buffer_state", args: { paths: ["code.txt", "missing.txt"] }, valid: true, count: 3, buffers: [
-		{ path: "code.txt", open: true, modified: true }, { path: "missing.txt", open: false, modified: false },
-	] });
-	for (const paths of [[], ["code.txt", "code.txt"], ["../x"]]) {
-		cases.push({ method: "buffer_state", args: { paths }, valid: false, count: 3 });
-	}
-	// An absolute path is a target outside the project: accepted, and its open/modified state reported, never visited.
-	cases.push({ method: "buffer_state", args: { paths: [join(cwd, "code.txt")] }, valid: true, count: 3,
-		buffers: [{ path: join(cwd, "code.txt"), open: true, modified: true }] });
-	// The replay submits the first option through the real dialog for valid asks.
-	const question = { label: "Scope", question: "Which files?", options: ["src", "all"] };
-	for (const closed of [true, false]) cases.push({ method: "ask", args: {
-		title: "Pair › Pairing › Profile", questions: [{ ...question, closed }, question, question],
-	}, valid: true, count: 3 });
-	for (const title of ["Pair question", undefined]) cases.push({ method: "ask", args: {
-		...(title ? { title } : {}), questions: [question, question, question],
-	}, valid: true, count: 3 });
-	for (const title of ["", null, 1]) cases.push({ method: "ask", args: { title, questions: [question] }, valid: false, count: 3 });
-	for (const closed of [null, 1, "true"]) cases.push({ method: "ask", args: { questions: [{ ...question, closed }] }, valid: false, count: 3 });
-	for (const questions of [[], Array(6).fill(question), [{ ...question, label: "A label far too long" }], [{ ...question, options: Array(6).fill("src") }], [{ ...question, extra: true }]]) {
-		cases.push({ method: "ask", args: { questions }, valid: false, count: 3 });
-	}
-	for (const args of [{}, { all: false }, { all: null }, { ids: [] }, { ids: ["one", "one"] }, { ids: ["one", 42] }, { ids: ["one"], all: true }]) {
-		cases.push({ method: "clear", args, valid: false, count: 3 });
-	}
-	cases.push({ method: "clear", args: { ids: ["unknown"] }, valid: true, count: 3 });
-	cases.push({ method: "clear", args: { all: true }, valid: true, count: 0 });
-	const requests = cases.map(({ method, args, valid }, i) => {
-		const schema = { handshake: handshakeRequestSchema, annotate: annotationSchema, present: presentSchema, show: showSchema,
-			buffer_state: bufferStateSchema, ask: askRequestSchema }[method] ?? clearSchema;
-		assert.equal(Value.Check(schema, args), valid, `fixture ${i}`);
-		return { method: "input", id: `case-${i}`, title: `pi-pair:v1:${method}`, placeholder: JSON.stringify(args) };
+	const result = spawnSync(emacs, ["-Q", "--batch", "-L", build,
+		"-l", fileURLToPath(new URL("./emacs-review.el", import.meta.url)),
+		"-l", fileURLToPath(new URL("./emacs-review-bridge.el", import.meta.url)),
+		"-l", fileURLToPath(new URL("./emacs-bridge-filter.el", import.meta.url)),
+		"-l", fileURLToPath(new URL("./emacs-focus.el", import.meta.url)),
+		"-l", fileURLToPath(new URL("./emacs-setup.el", import.meta.url)),
+		"-l", fileURLToPath(new URL("./emacs-window.el", import.meta.url)),
+		"-f", "ert-run-tests-batch-and-exit"], { encoding: "utf8", timeout: 15000 });
+	assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test("standalone Emacs bridge: launch argv, authentication, dirty aliases, source focus and read-only snapshots", { timeout: 20000 }, async (t) => {
+	for (const file of ["pi-pair-terminal.el", "pi-pair-bridge.el", "pi-pair-code.el", "pi-review.el"]) assert.ok(existsSync(join(addon, file)), file);
+	if (!hasEmacs()) { t.skip("requires Emacs 29.1+ on macOS/Linux"); return; }
+	const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-emacs-")));
+	const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-outside-")));
+	writeFileSync(join(cwd, "clean.txt"), "old\n");
+	writeFileSync(join(cwd, "code.txt"), "one\ntwo\n"); symlinkSync("code.txt", join(cwd, "alias.txt"));
+	const child = spawn(emacs, ["-Q", "--batch", "-L", addon, "-l", fixture], { env: { ...process.env, PAIR_TEST_ROOT: cwd }, stdio: ["ignore", "pipe", "pipe"] });
+	const exit = new Promise<number | null>((resolve) => child.once("close", resolve));
+	let output = "";
+	child.stdout.on("data", (chunk) => { output += chunk; }); child.stderr.on("data", (chunk) => { output += chunk; });
+	t.after(async () => {
+		writeFileSync(join(cwd, "done"), "");
+		await Promise.race([exit, sleep(1000)]);
+		if (child.exitCode === null) child.kill("SIGKILL"); await exit;
+		rmSync(cwd, { recursive: true, force: true }); rmSync(outside, { recursive: true, force: true });
 	});
-	writeFileSync(join(cwd, "code.txt"), "one\ntwo\n");
-	writeFileSync(join(cwd, "requests.json"), JSON.stringify(requests));
-	const replay = (installation: string) => {
-		const output = `replies-${installation}.json`;
-		const run = spawnSync(emacs, ["-Q", "--batch", "-L", frontend,
-			...(installation === "native" ? [] : ["-L", addon]), "-l",
-			fileURLToPath(new URL("./emacs-replay.el", import.meta.url)), "requests.json", output,
-			fileURLToPath(new URL("cli.js", import.meta.resolve("@earendil-works/pi-coding-agent"))),
-			fileURLToPath(new URL("./fixtures/offline-extension.ts", import.meta.url)),
-			frontend, addon, installation], {
-			cwd, encoding: "utf8", timeout: 30000,
-			env: { PATH: process.env.PATH, HOME: cwd, PI_CODING_AGENT_DIR: join(cwd, "agent"), PI_TELEMETRY: "0" },
-		});
-		assert.equal(run.status, 0, `${installation}: ${run.error ?? ""}\n${run.stderr}`);
-		const result = JSON.parse(readFileSync(join(cwd, output), "utf8"));
-		assert.equal(result.addonLoaded, installation !== "native");
-		assert.equal(result.advertised, installation === "enabled" || installation === "backend");
-		assert.equal(result.pairCommand, installation === "backend");
-		assert.equal(result.origins["pi.el"], join(frontend, "pi.el"));
-		if (installation !== "native") {
-			assert.equal(result.origins["pi-pair.el"], join(addon, "pi-pair.el"));
-			assert.equal(result.origins["pi-pair-show.el"], join(addon, "pi-pair-show.el"));
-		}
-		assert.equal(result.modified, true);
-		assert.equal(result.text, "one\ntwo\nunsaved\n");
-		return result;
+	const json = (file: string) => { try { return JSON.parse(readFileSync(join(cwd, file), "utf8")); } catch { return undefined; } };
+	const until = async (check: () => unknown) => {
+		for (let i = 0; i < 500; i++) { if (check()) return; if (child.exitCode !== null) assert.fail(output); await sleep(10); }
+		assert.fail(`Emacs did not settle: ${output}\n${JSON.stringify(json("state.json"))}`);
 	};
-	for (const installation of ["native", "inactive", "enabled"]) {
-		const result = replay(installation);
-		assert.equal(result.events.some((event: any) => event.title?.startsWith("pi-pair:v1:")), false);
-		assert.equal(result.events.some((event: any) => event.type === "agent_start" || event.type === "extension_error"), false);
+	await until(() => json("ready.json"));
+	const config = { ...json("ready.json"), root: cwd };
+	let disconnected = false;
+	const first = await connectBridge({ ...config, onDisconnect: () => { disconnected = true; } }); t.after(() => first.dispose());
+	assert.equal((await first.send("handshake", { version: 2, coreVersion: "unsupported" }) as any).ok, false);
+	assert.deepEqual(await first.send("pair_focus", { navigation: true }), { ok: false, error: "Handshake required" });
+	const hello = await first.send("handshake", { version: 1, coreVersion: "test" }) as any;
+	assert.equal(hello.version, 1);
+	assert.deepEqual(hello.capabilities, ["buffer_state", "open", "open_location", "show", "clear", "diff", "diff_close", "pair_focus", "project_prepare", "project_cancel"]);
+	assert.equal(hello.editor, "emacs");
+	assert.deepEqual(await first.send("pair_focus", { navigation: true }), { ok: true });
+	await until(() => json("state.json")?.navigation === true);
+	for (const args of [{}, { navigation: "yes" }, { navigation: null }, { navigation: true, extra: 1 }]) {
+		assert.equal((await first.send("pair_focus", args) as any).ok, false);
 	}
-	const result = replay("backend");
-	assert.equal(result.replies.length, requests.length);
-	for (const [i, reply] of result.replies.entries()) {
-		assert.equal(reply.id, requests[i].id);
-		assert.equal(reply.count, cases[i].count, `display mutation in case ${i}`);
-		const value = JSON.parse(reply.value);
-		if (i === 0) assert.ok(Value.Check(handshakeReplySchema, value));
-		else if (cases[i].buffers) {
-			assert.ok(Value.Check(bufferStateReplySchema, value), `case ${i}: ${reply.value}`);
-			assert.deepEqual(value.buffers, cases[i].buffers);
-		} else if (cases[i].method === "ask" && cases[i].valid) {
-			assert.ok(Value.Check(askReplySchema, value));
-			assert.deepEqual(value.answers, Array(3).fill({ answer: "src", typed: false }));
-		} else {
-			assert.ok(Value.Check(replySchema, value));
-			assert.equal(value.ok, cases[i].valid, `case ${i}: ${reply.value}`);
-		}
+	assert.deepEqual(await first.send("pair_focus", { navigation: false }), { ok: true });
+	await until(() => json("state.json")?.navigation === false);
+	const state = await first.send("buffer_state", { paths: ["code.txt", "alias.txt", join(cwd, "code.txt")] }) as any;
+	assert.deepEqual(state.buffers.map((buffer: any) => [buffer.open, buffer.modified]), [[true, true], [true, true], [true, true]]);
+	assert.deepEqual(await first.send("show", { ranges: [{ path: "code.txt", start_line: 2, end_line: 3 }] }), { ok: true });
+	await until(() => json("state.json")?.overlays === 1);
+	for (const args of [{ ids: ["unknown"] }, { ids: ["duplicate", "duplicate"] }, { all: false }, { all: true, ids: [] }]) {
+		assert.equal((await first.send("clear", args) as any).ok, false);
 	}
-	const events: any[] = result.events;
-	assert.equal(events.filter(e => e.title === "pi-pair:v1:handshake").length, 1);
-	assert.equal(events.filter(e => e.title === "pi-pair:v1:clear").length, 1);
-	assert.ok(events.some(e => e.type === "entry_appended" && e.entry.customType === "pi-pair-clear" && e.entry.data.all === true));
-	assert.equal(events.some(e => e.type === "agent_start" || e.type === "extension_error" || e.notifyType === "warning"), false);
-	assert.equal(result.modified, true);
-	assert.equal(result.text, "one\ntwo\nunsaved\n");
+	assert.deepEqual(await first.send("clear", { all: true }), { ok: true });
+	await until(() => json("state.json")?.overlays === 0);
+	assert.deepEqual(await first.send("show", { ranges: [{ path: "code.txt", start_line: 2, end_line: 3 }] }), { ok: true });
+	await until(() => json("state.json")?.overlays === 1);
+	assert.equal((await first.send("show", { ranges: [{ path: "../escape", start_line: 1, end_line: 1 }] }) as any).ok, false);
+	const id = randomUUID(), file = join(outside, "external.txt");
+	const diff = { phase: "proposal", id, request: 1, task: "Task 4", partial: false, files: [{ path: file, before: "heading\nbefore\ntail\n", after: "heading\nafter\ntail\n", why: "A proposed change" }] };
+	assert.deepEqual(await first.send("diff", diff), { ok: true });
+	await until(() => json("state.json")?.preview === true);
+	assert.match(json("state.json").headers[0], /BEFORE.*PROPOSED/);
+	assert.match(json("state.json").headers[1], /AFTER.*PROPOSED/);
+	assert.deepEqual(json("state.json").sides, ["heading\nbefore\ntail\n", "heading\nafter\ntail\n"]);
+	assert.equal(json("state.json").readonly, true);
+	assert.equal(existsSync(file), false, "snapshot must not create or apply the proposed file");
+	assert.equal((await first.send("diff", { ...diff, phase: "review" }) as any).ok, false);
+	assert.deepEqual(await first.send("diff_close", { id: randomUUID() }), { ok: true });
+	assert.equal(json("state.json").preview, true, "an old close cannot dismiss another snapshot");
+	await assert.rejects(connectBridge({ ...config, token: "0".repeat(64) }));
+	await assert.rejects(connectBridge({ ...config, root: outside }));
+	assert.deepEqual(await first.send("diff_close", { id }), { ok: true });
+	await until(() => json("state.json")?.preview === false);
+	await first.send("pair_focus", { navigation: true });
+	const second = await connectBridge(config); t.after(() => second.dispose());
+	await until(() => disconnected && json("state.json")?.overlays === 0 && json("state.json")?.navigation === false);
+	assert.deepEqual(await second.send("open", { path: "code.txt" }), { ok: false, error: "Handshake required" });
+	await second.send("handshake", { version: 1, coreVersion: "test" });
+	assert.deepEqual(await second.send("open", { path: "code.txt" }), { ok: true });
+	writeFileSync(join(cwd, "clean.txt"), "new disk version\n");
+	assert.deepEqual(await second.send("open", { path: "clean.txt" }), { ok: true });
+	await until(() => json("state.json")?.clean === "new disk version\n");
+	assert.equal((await second.send("ask", { questions: [] }) as any).ok, false, "decisions never move to Emacs");
+	assert.equal(json("state.json").modified, true); assert.equal(json("state.json").text, "one\ntwo\nunsaved\n");
 	assert.equal(readFileSync(join(cwd, "code.txt"), "utf8"), "one\ntwo\n");
+	writeFileSync(join(cwd, "done"), ""); assert.equal(await exit, 0, output);
 });

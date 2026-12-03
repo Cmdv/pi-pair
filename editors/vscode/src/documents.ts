@@ -3,6 +3,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import type * as VSCode from "vscode";
 import type { BridgeMethod, Owner } from "../../../protocol/bridge.ts";
 import { lineCount } from "../../../protocol/lines.ts";
+import { checkRange } from "../../../protocol/presentation.ts";
 import { isBufferPath, isProjectPath } from "../../../protocol/paths.ts";
 
 type FileIdentity = { path: string; stat?: BigIntStats };
@@ -80,7 +81,7 @@ export function documentRange(vscode: typeof VSCode, doc: VSCode.TextDocument, s
 	return new vscode.Range(start - 1, 0, end - 1, doc.lineAt(end - 1).text.length);
 }
 
-export function documentMethods(vscode: typeof VSCode): Record<"open" | "buffer_state", BridgeMethod> {
+export function documentMethods(vscode: typeof VSCode): Record<"open" | "open_location" | "buffer_state", BridgeMethod> {
 	const method = (run: BridgeMethod): BridgeMethod => async (args, owner) => {
 		try { check(vscode, owner); return await run(args, owner); }
 		catch (error) { return { ok: false, error: (error as Error).message }; }
@@ -96,6 +97,16 @@ export function documentMethods(vscode: typeof VSCode): Record<"open" | "buffer_
 			const visible = vscode.window.visibleTextEditors.find((editor) => editor.document.uri.scheme === "file");
 			await vscode.window.showTextDocument(doc, { preserveFocus: true, preview: true, viewColumn: visible?.viewColumn ?? vscode.ViewColumn.One, selection: new vscode.Range(0, 0, 0, 0) });
 			check(vscode, owner);
+			return { ok: true };
+		}),
+		open_location: method(async (args, owner) => {
+			const range = checkRange(args), doc = await projectDocument(vscode, owner, range.path);
+			const span = documentRange(vscode, doc, range.start_line, range.end_line), selection = new vscode.Range(span.start, span.start);
+			const visible = vscode.window.visibleTextEditors.find((editor) => editor.document.uri.scheme === "file");
+			// Edit file: a real, kept tab (not a preview a later highlight would replace or close), the cursor at the start of the range.
+			const editor = await vscode.window.showTextDocument(doc, { preserveFocus: false, preview: false, viewColumn: visible?.viewColumn ?? vscode.ViewColumn.One, selection });
+			check(vscode, owner);
+			editor.revealRange(span, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
 			return { ok: true };
 		}),
 		buffer_state: method(async (args, owner) => {

@@ -25,10 +25,11 @@ test("Pi executable discovery requires an absolute PATH entry and probes the act
 test("Pi executable invocation keeps POSIX paths literal and constrains Windows npm shim quoting", () => {
 	const executable = "/Applications/Pi CLI/pi";
 	assert.deepEqual(piInvocation(executable, {}, true, "darwin"), { file: executable, args: ["--version"], windowsVerbatimArguments: false });
+	assert.deepEqual(piInvocation(executable, {}, false, "darwin"), { file: executable, args: ["--pair"], windowsVerbatimArguments: false });
 	const env = { ComSpec: "C:\\Windows\\System32\\cmd.exe" };
 	const shim = "C:\\Program Files\\Pi & tools\\pi.cmd";
 	assert.deepEqual(piInvocation(shim, env, false, "win32"), {
-		file: env.ComSpec, args: ["/d", "/v:off", "/s", "/c", `""${shim}""`], windowsVerbatimArguments: true,
+		file: env.ComSpec, args: ["/d", "/v:off", "/s", "/c", `""${shim}" --pair"`], windowsVerbatimArguments: true,
 	});
 	for (const path of ["pi", "relative/pi", "/pi\n--unsafe"]) assert.throws(() => piInvocation(path, {}, false, "linux"), /absolute.*control/i);
 	assert.throws(() => piInvocation("C:\\%PATH%\\pi.cmd", env, false, "win32"), /cannot contain/i);

@@ -1,0 +1,120 @@
+# Plans and Work
+
+A **Plan** describes agreed tasks. A **Work** is where you carry them out, with
+its own conversations, settings, learning and progress. Several Works can use
+the same Plan without sharing task completion.
+
+You can also create Work **without a Plan** for a single goal, a question or a
+small change.
+
+## Start a Work
+
+1. Open Pair in your project with `pi --pair` or your editor's launcher.
+2. On **Home**, choose **New work** (`Shift+W`). Give it a name and choose
+   **Without a plan**, or select an accepted Plan.
+3. Choose your profile:
+   - **You drive:** you write the code; the model guides and reviews.
+   - **Model drives:** the model implements what you request; you review it.
+   - **Learning:** turn on walkthroughs or practice alongside either driver.
+   - **Help**, **Model pauses** and **Tests:** choose how much help you want,
+     when the model should pause, and when checks should run.
+4. For standalone Work, enter a Goal if you have one. Choose **Start work**.
+
+Start work saves the Work and can send its first request: learning setup when
+Learning is on, the first eligible Plan task, or your standalone Goal. With
+Learning off and no Goal or Plan, it opens the prompt without sending anything.
+If Pair asks **Which Pi session?**, choose the session to use. Cancelling sends
+nothing; an already saved Work remains available on Home.
+
+**Settings** (`s` or `/pair:settings`) changes the viewed Work's profile. Test
+preferences are independent of the driver. **Tests first (TDD)** means running
+tests after each change. Permissions are separate from these preferences.
+
+## Make a Plan first
+
+1. On Home, choose **New plan** (`Shift+P`) and describe your goal.
+2. Read the proposed tasks. Answer their saved questions and **Submit answers**.
+3. Review each task's description, research and implementation brief. Discuss
+   changes in the Plan conversation, then **Accept** each ready task.
+4. Once the Plan's tasks are accepted, choose **New work** to use it.
+
+Accepting a Plan task agrees to its definition; it does not implement or complete
+it. Plan edits affect every linked Work, while each Work keeps its own progress.
+Use **New task** for additions and **Change order** to rearrange tasks. New or
+changed definitions need review and acceptance; browsing them starts no work.
+
+## Navigate and send prompts
+
+Pair opens in navigation mode. Press **i** to type, then **Esc** or **Shift+Esc**
+to browse again without losing your draft. **Ctrl+C** stops the running request
+and returns to the prompt; it does not exit Pair. Esc while navigating goes back.
+
+| Control | Use |
+| --- | --- |
+| `h` / `p` / `w` | Home / Plan / Work. |
+| Alt+P / `π` | Native Pi chat. |
+| `r` | Open the destination named in a new-reply notice. |
+| `[` / `]` | Fold or reopen the left and right panels. |
+| Arrows / Tab | Move between lists, content and controls. |
+| Page Up / Page Down | Scroll the focused content. |
+| `+` / Alt+H | Help for the current page or dialog. |
+
+Home lists Plans, their Works and Works without a Plan. Use its search and View
+filter to find older or finished items. Opening rows, switching tabs and selecting
+tasks only browses: it does not start a request or cancel one already running.
+Use **Begin task** or send a prompt when you want to work.
+
+Before sending, check the prompt's **Send to** or **Queue to** line. It names the
+conversation receiving your message: Plan, task, Lesson or card. A queued message
+and its reply stay with that destination even if you browse elsewhere.
+
+## Review changes and cards
+
+Build tasks show their conversation beside the **Interval** panel. Each interval
+collects the files and cards from a piece of work; **< / >** visits earlier ones.
+On narrow screens, use **]** to access the folded panel.
+
+- **Changed files:** Enter or click a file to open its recorded diff in your
+  editor, or Pair's viewer when an editor is unavailable. The diff compares
+  saved versions from the Work, not today's checkout. A viewed tick is only a
+  reading mark; it does not approve another edit or complete the task.
+- **Cards:** open a title or **See cards** to read it. **Code** explains source,
+  **Change** explains what the model changed, and **You write** guides your own
+  changes. A card can highlight source in the editor and has its own conversation.
+- **Checks:** read the model's report for commands actually run, their results
+  and anything not checked. A proposed commit message does not create a commit.
+
+Changes can appear while the model is still working. Recorded comparisons remain
+readable after a restart, but they are not a complete Git diff: shell changes,
+external files or older missing snapshots may not be covered. Use Git separately
+when reviewing everything in your checkout.
+
+## Finish and return later
+
+A model report says the work is ready for review or explains an obstacle. It does
+not accept a task for you.
+
+- Choose **Complete task** when you accept that task's work in this Work.
+- Choose **Finish Work** when you are done with the Work. It may offer separate
+  choices to finish its Plan or other Works; cancelling those leaves this Work finished.
+- Finishing a Plan does not finish its Works, and completing one Work does not
+  complete another's tasks. Reopen finished Work before further implementation.
+
+Learning progress is separate: **Next lesson** does not complete a Work task.
+**Manage Work → Leave** returns Home while keeping your Work saved.
+
+## Interruptions and problems
+
+Use **View**, **!** or **Details** on an error notice to read the failure during
+Activity. Handled tool warnings disappear when Activity finishes. If an error
+stops the request, its details stay viewable until dismissed or you start another
+request there. Technical errors are not added to Pair chat; Pi keeps the original
+details in its session. **Close** leaves a current warning; **Dismiss** clears it,
+not the underlying problem. Unfinished Plan drafting keeps its separate recovery
+notice. A fresh prompt or an offered retry action starts a new request. Browsing
+or restarting Pair does not retry work automatically.
+
+To return to ordinary Pi, enter **`/pair:stop`**. Saved Plans and Works remain.
+**`/pair:start`** enables Pair again; hiding Pair alone does not stop it.
+
+[Learning](work-learning.md) · [Permissions](permissions.md) · [Saved data](workspace-storage.md)

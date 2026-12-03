@@ -1,19 +1,29 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { promptOptionAsMeta, startPairTerminal } from "../editors/vscode/src/launch.ts";
+import { launchEnvironment } from "../editors/vscode/src/executable.ts";
 import { connectBridge } from "../protocol/bridge.ts";
-import { handshake } from "../src/adapter.ts";
+import { handshake } from "../src/integrations/editor/adapter.ts";
 import { piExecutable } from "./fixtures/pi-executable.ts";
 import { presentationHost } from "./fixtures/vscode-presentation.ts";
+
+test("VS Code sends distinct Shift+Esc only to Pair terminals, leaving plain Escape alone", () => {
+	const manifest = JSON.parse(readFileSync(new URL("../editors/vscode/package.json", import.meta.url), "utf8"));
+	const key = manifest.contributes.keybindings.find((binding: any) => binding.key === "shift+escape");
+	assert.equal(key.command, "workbench.action.terminal.sendSequence");
+	assert.equal(key.args.text, "\x1b[27;2u");
+	assert.equal(key.when, "terminalFocus && piPair.terminal && !terminalFindVisible");
+	assert.ok(!manifest.contributes.keybindings.some((binding: any) => binding.key === "escape" && binding.when.includes("terminalFocus") && !binding.when.includes("!terminalFocus")));
+});
 
 function fixture(t: TestContext) {
 	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-vscode-launch-")));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const original = { ...process.env };
-	for (const key of Object.keys(process.env)) if (/^(PATH|PI_PAIR_EDITOR|PI_PAIR_BRIDGE_ENDPOINT|PI_PAIR_BRIDGE_TOKEN)$/i.test(key)) delete process.env[key];
+	for (const key of Object.keys(process.env)) if (/^(PATH|COLORTERM|TERM_PROGRAM|PI_PAIR_EDITOR|PI_PAIR_BRIDGE_ENDPOINT|PI_PAIR_BRIDGE_TOKEN)$/i.test(key)) delete process.env[key];
 	process.env.PATH = root;
 	t.after(() => { for (const key of Object.keys(process.env)) delete process.env[key]; Object.assign(process.env, original); });
 	const terminals: any[] = [], choices: any[] = [], errors: string[] = [], warnings: string[] = [], shown: any[] = [], commands: string[] = [], links: unknown[] = [];
@@ -84,21 +94,39 @@ test("VS Code launch requires trust/local files, probes Pi and scopes a direct e
 	assert.deepEqual(terminal.options.location, { viewColumn: 3 }, "opens right of the source, not beside active terminal group 4");
 	assert.equal(f.shown.length, 1);
 	assert.deepEqual(f.commands, ["workbench.action.newGroupRight", "vscode.getEditorLayout", "vscode.setEditorLayout"]);
-	assert.deepEqual(f.layouts, [{ orientation: 0, groups: [{ size: 100 }, { size: 700 }, { size: 300 }] }], "the fresh terminal column takes 30% of its split");
+	assert.deepEqual(f.layouts, [{ orientation: 0, groups: [{ size: 100 }, { size: 650 }, { size: 350 }] }], "the fresh terminal column takes 35% of its split");
 	assert.ok(terminal.options.shellPath);
-	if (process.platform !== "win32") assert.equal(terminal.options.shellPath, executable);
+	if (process.platform !== "win32") {
+		assert.equal(terminal.options.shellPath, executable);
+		assert.deepEqual(terminal.options.shellArgs, ["--pair"]);
+	}
 	assert.equal(env.PATH, f.root);
+	assert.equal(env.TERM_PROGRAM, "vscode", "strictEnv must identify the actual terminal without shell startup files");
+	assert.equal(env.COLORTERM, "truecolor", "header gradients must not be quantized to a few 256-colour bands");
 	assert.equal(env.PI_PAIR_EDITOR, undefined);
 	assert.notEqual(env.PI_PAIR_BRIDGE_TOKEN, "inherited-token");
 	assert.equal(process.env.PI_PAIR_BRIDGE_TOKEN, "inherited-token");
 	const client = await connectBridge({ endpoint: env.PI_PAIR_BRIDGE_ENDPOINT, token: env.PI_PAIR_BRIDGE_TOKEN, root: f.root });
 	t.after(() => client.dispose());
-	assert.deepEqual(await handshake(client.send, "test"), { capabilities: new Set(["open", "buffer_state", "diff", "diff_close", "show", "annotate", "present", "clear"]), showWhenOff: false });
+	assert.deepEqual(await handshake(client.send, "test"), { editor: "VS Code fixture", capabilities: new Set(["open", "open_location", "buffer_state", "diff", "diff_close", "show", "clear"]) });
 	launches.get(terminal)!.dispose();
 	await new Promise((resolve) => setTimeout(resolve, 10));
 	await assert.rejects(client.send("clear", { all: true }), /closed/i);
 	state.folders = [];
 	await assert.rejects(startPairTerminal(host, launches), /workspace folder/i);
+});
+
+test("VS Code launch replaces outer-terminal hints but preserves explicit Pi capability overrides", (t) => {
+	fixture(t);
+	process.env.TERM_PROGRAM = "Apple_Terminal";
+	process.env.COLORTERM = "8bit";
+	process.env.PI_TRUE_COLOR = "0";
+	const env = launchEnvironment();
+	assert.equal(env.TERM_PROGRAM, "vscode");
+	assert.equal(env.COLORTERM, "truecolor");
+	assert.equal(env.PI_TRUE_COLOR, "0");
+	assert.equal(process.env.TERM_PROGRAM, "Apple_Terminal", "do not mutate the extension host's environment");
+	assert.equal(process.env.COLORTERM, "8bit");
 });
 
 test("VS Code missing Pi offers official guidance, executable selection and Retry without opening a broken terminal", async (t) => {

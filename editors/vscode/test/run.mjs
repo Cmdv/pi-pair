@@ -4,11 +4,10 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+if (process.argv.slice(2).some((arg) => arg !== "--vsix")) throw new Error("Usage: node test/run.mjs [--vsix]");
 const executable = process.env.VSCODE_EXECUTABLE;
 if (!executable) throw new Error("Set VSCODE_EXECUTABLE to your local VS Code application executable (not the CLI wrapper).");
 const directory = mkdtempSync(join(tmpdir(), "pair-vscode-smoke-"));
-const permission = process.argv.includes("--permission");
-let passed = false;
 try {
 	const workspace = join(directory, "workspace");
 	mkdirSync(workspace);
@@ -24,49 +23,12 @@ try {
 	const bin = join(directory, "bin"); mkdirSync(bin);
 	env.PI_PAIR_SMOKE_BIN = bin;
 	const quote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
-	if (permission) {
-		if (process.platform !== "darwin") throw new Error("The real-terminal permission acceptance runner currently targets macOS only.");
-		const project = fileURLToPath(new URL("../../..", import.meta.url));
-		const { emptyState, renderSpec, stateFile, writeState } = await import(join(project, "src/state.ts"));
-		// The installed, unpatched optional package; previews attach through its public authorizer seam.
-		const permissions = join(project, "node_modules/@gotgenes/pi-permission-system");
-		const spec = join(workspace, ".pi/pi-pair/specs/flow.md"); mkdirSync(dirname(spec), { recursive: true });
-		const content = "# Flow\n\n## Goal\nCheck native permission previews.\n\n## 1: Preview\n### Task\nReview the proposed change; check it in the native editor.\n### Proposed solution\nPreview the changes.\n";
-		const state = { ...emptyState(undefined, content), orderChosen: true, specAgreed: true,
-			profile: { driver: "model", assistance: "solution", checkpoint: "after_slice", learning: "off", testing: "on_request" },
-			tasks: { "1": "agreed" } };
-		writeState(stateFile(spec), state);
-		renderSpec(spec, state);
-		writeFileSync(join(workspace, "a.txt"), "before\n");
-		env.PI_PAIR_ACCEPTANCE_LOGS = join(directory, "observations"); mkdirSync(env.PI_PAIR_ACCEPTANCE_LOGS);
-		for (const mode of ["ask", "allow", "yolo", "none"]) {
-			const agent = join(directory, `agent-${mode}`); mkdirSync(join(agent, "extensions/pi-permission-system"), { recursive: true });
-			writeFileSync(join(agent, "settings.json"), JSON.stringify({ quietStartup: true, compaction: { enabled: false }, retry: { enabled: false } }));
-			writeFileSync(join(agent, "extensions/pi-permission-system/config.json"), JSON.stringify({ doublePressToConfirm: false, permissionReviewLog: false,
-				yoloMode: mode === "yolo", authorizerChain: ["pi-pair"], permission: { "*": "allow", path_read: "allow", path_write: "allow",
-					edit: mode === "allow" ? "allow" : "ask", write: mode === "allow" ? "allow" : "ask" } }));
-		}
-		const cli = join(project, "node_modules/@earendil-works/pi-coding-agent/dist/cli.js");
-		const fixture = join(project, "test/fixtures/permission-tui.ts");
-		const args = [cli, "--offline", "--no-session", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files", "--no-mcp", "--approve", "--thinking", "off", "--model", "pair-fixture/fixture", "-e", fixture];
-		writeFileSync(join(bin, "pi"), `#!/bin/sh
-mode="\${PI_PAIR_ACCEPTANCE_MODE:-ask}"
-case "$mode" in ask|allow|yolo|none) ;; *) exit 2 ;; esac
-unset PI_SESSION_FILE PI_SESSION_ID PI_MODEL PI_PROVIDER PI_REASONING_LEVEL PI_PAIR_EDITOR PI_MANAGED_INSTALL_ROOT PI_SUBAGENT_PARENT_SESSION
-export PI_CODING_AGENT_DIR=${quote(join(directory, "agent-"))}"$mode"
-export PI_PAIR_ACCEPTANCE_MODE="$mode"
-if [ "\${1-}" = --version ]; then exec ${quote(process.execPath)} ${quote(cli)} --version; fi
-if [ "$mode" = none ]; then exec ${quote(process.execPath)} ${args.map(quote).join(" ")}; fi
-exec ${quote(process.execPath)} ${args.map(quote).join(" ")} -e ${quote(permissions)}
-`, { mode: 0o755 });
-	} else {
-		// Existing host checks use a terminal process, but no real agent or credentials.
-		const script = join(bin, "fixture.cjs");
-		writeFileSync(script, 'if (process.argv.includes("--version")) console.log("0.87.1"); else setInterval(() => {}, 1000);');
-		writeFileSync(join(bin, process.platform === "win32" ? "pi.cmd" : "pi"), process.platform === "win32"
-			? `@"${process.execPath}" "${script}" %*\r\n`
-			: `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(script)} "$@"\n`, { mode: 0o755 });
-	}
+	// Exercise native source/diff presentation without a real agent or credentials.
+	const script = join(bin, "fixture.cjs");
+	writeFileSync(script, 'if (process.argv.includes("--version")) console.log("1.3.0"); else setInterval(() => {}, 1000);');
+	writeFileSync(join(bin, process.platform === "win32" ? "pi.cmd" : "pi"), process.platform === "win32"
+		? `@"${process.execPath}" "${script}" %*\r\n`
+		: `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(script)} "$@"\n`, { mode: 0o755 });
 	const pathKey = Object.keys(env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
 	env[pathKey] = `${bin}${delimiter}${env[pathKey] ?? ""}`;
 	if (installed) {
@@ -84,15 +46,11 @@ exec ${quote(process.execPath)} ${args.map(quote).join(" ")} -e ${quote(permissi
 		"--user-data-dir", user, "--extensions-dir", extensions, "--disable-workspace-trust", "--skip-welcome", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
 		...(installed ? [] : ["--disable-extensions"]),
 		`--extensionDevelopmentPath=${extensionPath}`,
-		`--extensionTestsPath=${fileURLToPath(new URL(permission ? "permission.cjs" : process.argv.includes("--placement") ? "placement.cjs" : process.argv.includes("--navigation") ? "navigation.cjs" : "smoke.cjs", import.meta.url))}`, workspace,
-	], { env, stdio: "inherit", timeout: permission ? 180000 : 90000 });
+		`--extensionTestsPath=${fileURLToPath(new URL("smoke.cjs", import.meta.url))}`, workspace,
+	], { env, stdio: "inherit", timeout: 90000 });
 	if (result.error) throw result.error;
 	if (result.status !== 0) throw new Error(`VS Code smoke failed: ${result.status ?? result.signal}`);
-	const report = JSON.parse(readFileSync(resultFile, "utf8"));
-	console.log(permission ? "Native permission acceptance results:" : "Native host smoke passed:", report);
-	if (permission && !report.acceptancePassed) throw new Error("Native permission acceptance has unresolved gaps; see the retained result.json.");
-	passed = true;
+	console.log("Native host smoke passed:", JSON.parse(readFileSync(resultFile, "utf8")));
 } finally {
-	if (permission && !passed) console.error("Failed permission acceptance sandbox retained:", directory);
-	else rmSync(directory, { recursive: true, force: true });
+	rmSync(directory, { recursive: true, force: true });
 }

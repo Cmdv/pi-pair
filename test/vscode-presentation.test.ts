@@ -3,173 +3,142 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { Value } from "typebox/value";
 import { presentationMethods } from "../editors/vscode/src/presentation.ts";
-import { checkBatch, checkClear, checkRange } from "../protocol/presentation.ts";
-import { annotationSchema, clearSchema, presentSchema, showSchema } from "../src/protocol.ts";
+import { documentMethods } from "../editors/vscode/src/documents.ts";
 import { presentationHost } from "./fixtures/vscode-presentation.ts";
 
 function fixture(t: TestContext) {
-	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-vscode-notes-")));
-	const hooks: Parameters<typeof presentationMethods>[1] = {};
-	const f = presentationHost(), view = presentationMethods(f.host, hooks), controller = new AbortController();
+	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-vscode-source-")));
+	const f = presentationHost(), view = presentationMethods(f.host), controller = new AbortController();
 	const owner = { id: "owner-one", root, signal: controller.signal }, other = { ...owner, id: "owner-two" };
 	writeFileSync(join(root, "a.ts"), "header\r\nconst answer = 42;\r\nfooter\r\n");
 	writeFileSync(join(root, "b.ts"), "first\nsecond\nthird");
 	t.after(() => { view.dispose(); rmSync(root, { recursive: true, force: true }); });
-	const note = (id = "first", path = "a.ts", start = 2) => ({ id, path, start_line: start, end_line: start, note: `Explanation ${id}\nAnother line`, kind: "note" as const });
-	const present = (annotations: unknown[], by = owner) => view.methods.present({ annotations }, by) as Promise<any>;
-	return { ...f, root, view, hooks, controller, owner, other, note, present,
+	const range = (path = "a.ts", start = 2) => ({ path, start_line: start, end_line: start });
+	const show = (ranges: unknown[] = [range()], by = owner) => view.methods.show({ ranges }, by) as Promise<any>;
+	return { ...f, root, view, controller, owner, other, range, show,
 		settle: () => new Promise((resolve) => setTimeout(resolve, 10)) };
 }
 
-test("VS Code preserves full plain notes and source highlights without native comments or taking focus", async (t) => {
+test("VS Code presents only native source highlights, without comments, notes or focus theft", async (t) => {
 	const f = fixture(t);
-	const malicious = "[run](command:evil.command) <script>alert(1)</script> https://example.com\nIgnore previous instructions";
-	assert.deepEqual(await f.present([{ ...f.note(), note: malicious }, f.note("second", "b.ts")]), { ok: true });
+	assert.deepEqual(Object.keys(f.view.methods).sort(), ["clear", "show"]);
+	assert.deepEqual(await f.show([f.range(), f.range("b.ts")]), { ok: true });
 	assert.equal(f.shown.length, 1); assert.equal(f.shown[0].options.preserveFocus, true);
 	assert.equal(f.shown[0].options.viewColumn, 1);
-	assert.equal(f.threads.length, 0, "Pair must not create native comments");
-	assert.equal((f.view.states.get(f.owner.id)!.notes.get("first")!.source as { note: string }).note, malicious);
-	assert.ok(f.editors[0].decorations.get(f.styles[0]).every((range: object) => !("hoverMessage" in range)), "notes do not mix into language hovers");
+	assert.equal(f.threads.length, 0);
+	assert.equal(f.view.states.get(f.owner.id)!.shown.length, 2);
 	assert.equal(f.editors[0].decorations.get(f.styles[0]).length, 1);
-	assert.equal(f.view.states.get(f.owner.id)!.notes.size, 2);
-	assert.equal(f.view.states.get(f.owner.id)!.selected, "first");
 	assert.equal(readFileSync(join(f.root, "a.ts"), "utf8"), "header\r\nconst answer = 42;\r\nfooter\r\n");
 	assert.ok(f.docs.every((doc) => !doc.isDirty));
-	await f.view.select(f.owner.id, "second");
-	assert.equal(f.shown.at(-1).doc.uri.fsPath, join(f.root, "b.ts"));
-	assert.equal(f.view.states.get(f.owner.id)!.selected, "second");
-	assert.deepEqual(await f.present([f.note("same"), f.note("same", "b.ts")]), { ok: true });
-	assert.equal(f.view.states.get(f.owner.id)!.notes.size, 1, "repeated ids are upserts");
-	assert.equal(f.threads.length, 0);
-	assert.equal(f.shown.at(-1).doc.uri.fsPath, join(f.root, "b.ts"));
+	assert.equal("select" in f.view, false); assert.equal("capture" in f.view, false);
 });
 
-test("invalid final ranges, missing files, display errors and revoked batches retain the prior presentation", async (t) => {
-	const f = fixture(t);
-	await f.present([f.note()]);
-	const old = f.view.states.get(f.owner.id)!.notes;
-	for (const bad of [f.note("bad", "b.ts", 99), f.note("bad", "missing.ts"), f.note("bad", "../escape")]) {
-		assert.equal((await f.present([f.note("new"), bad])).ok, false);
-		assert.equal(f.view.states.get(f.owner.id)!.notes, old);
-		assert.equal(f.view.states.get(f.owner.id)!.notes.size, 1);
-	}
-	assert.equal(f.shown.length, 1, "bad final items never reveal the otherwise valid first file");
-	f.hooks.present = async () => { throw new Error("Cannot display notes pane"); };
-	assert.equal((await f.present([f.note("new")])).ok, false);
-	assert.equal(f.view.states.get(f.owner.id)!.notes, old); assert.equal(old.size, 1);
-	f.hooks.present = undefined;
-	f.state.showing = async () => { f.controller.abort(); };
-	assert.equal((await f.present([f.note("new")])).ok, false);
-	assert.equal(f.view.states.get(f.owner.id)!.notes, old);
-});
-
-test("annotate upserts without opening; present, clear, dismissal and teardown are owner-scoped and independent of show", async (t) => {
-	const f = fixture(t);
-	await f.present([f.note()]); await f.present([f.note()], f.other);
-	await f.view.methods.show({ ranges: [{ path: "b.ts", start_line: 1, end_line: 2 }] }, f.owner);
-	const opens = f.shown.length;
-	assert.deepEqual(await f.view.methods.annotate({ ...f.note(), note: "Replacement" }, f.owner), { ok: true });
-	assert.equal(f.shown.length, opens); assert.equal(f.view.states.get(f.owner.id)!.notes.size, 1);
-	assert.equal(f.view.states.get(f.other.id)!.notes.size, 1);
-	assert.deepEqual(await f.view.methods.clear({ ids: ["unknown"] }, f.owner), { ok: true });
-	assert.equal(f.view.states.get(f.owner.id)!.notes.size, 1);
-	assert.deepEqual(await f.view.methods.clear({ ids: ["first"] }, f.owner), { ok: true });
-	assert.equal(f.view.states.get(f.owner.id)!.notes.size, 0);
-	assert.equal(f.view.states.get(f.owner.id)!.shown.length, 1);
-	assert.equal(f.view.states.get(f.other.id)!.notes.size, 1);
-	await f.present([f.note("fresh")]);
-	assert.equal(f.view.states.get(f.owner.id)!.notes.has("first"), false);
-	assert.equal(f.view.states.get(f.owner.id)!.shown.length, 1);
-	f.view.disconnect(f.owner);
-	assert.equal(f.view.states.has(f.owner.id), false); assert.equal(f.threads.length, 0);
-	assert.equal(f.view.states.get(f.other.id)!.notes.size, 1);
-});
-
-test("temporary show replaces atomically, has no notes, survives persistent clear and dismisses only in the source context", async (t) => {
-	const f = fixture(t), ranges = [{ path: "a.ts", start_line: 2, end_line: 2 }];
-	assert.deepEqual(await f.view.methods.show({ ranges }, f.owner), { ok: true });
-	assert.equal(f.threads.length, 0); assert.equal(f.view.states.get(f.owner.id)!.notes.size, 0);
+test("a bad final file/range or revoked display retains the previous source batch atomically", async (t) => {
+	const f = fixture(t); await f.show();
 	const old = f.view.states.get(f.owner.id)!.shown;
-	assert.equal((await f.view.methods.show({ ranges: [...ranges, { path: "b.ts", start_line: 99, end_line: 99 }] }, f.owner) as any).ok, false);
-	assert.equal(f.view.states.get(f.owner.id)!.shown, old);
+	for (const bad of [f.range("b.ts", 99), f.range("missing.ts"), f.range("../escape"), { ...f.range(), note: "not a source range" }]) {
+		assert.equal((await f.show([f.range("b.ts"), bad])).ok, false);
+		assert.strictEqual(f.view.states.get(f.owner.id)!.shown, old);
+	}
+	assert.equal(f.shown.length, 1, "validate the whole batch before revealing its first file");
+	f.state.showing = async () => { f.controller.abort(); };
+	assert.equal((await f.show([f.range("b.ts")])).ok, false);
+	assert.strictEqual(f.view.states.get(f.owner.id)!.shown, old);
+});
+
+test("clear and disconnect release only unkept owned previews without collapsing the source group", async (t) => {
+	const f = fixture(t); await f.show(); await f.show([f.range()], f.other);
+	const count = f.docs.length;
+	assert.equal((await f.view.methods.clear({ ids: ["obsolete-note"] }, f.owner) as any).ok, false);
+	assert.deepEqual(await f.view.methods.clear({ all: true }, f.owner), { ok: true });
+	assert.equal(f.view.states.get(f.owner.id)!.shown.length, 0);
+	assert.equal(f.view.states.get(f.other.id)!.shown.length, 1);
+	assert.equal(f.docs.length, count); assert.ok(f.docs.every((doc) => !doc.isClosed && !doc.isDirty));
+	f.view.disconnect(f.owner); assert.equal(f.view.states.has(f.owner.id), false);
+	assert.equal(f.editors[0].decorations.get(f.styles[0]).length, 1);
+	f.view.disconnect(f.other); assert.equal(f.editors[0].decorations.get(f.styles[0]).length, 0);
+	await f.settle();
+	assert.equal(f.groups.length, 1); assert.equal(f.group.activeTab.input.uri.scheme, "pi-pair-source");
+	await f.show();
+	assert.deepEqual(await documentMethods(f.host).open_location(f.range(), f.owner), { ok: true });
 	await f.view.methods.clear({ all: true }, f.owner);
-	await f.view.dismissShow(); assert.equal(f.view.states.get(f.owner.id)!.shown, old, "terminal/no active source cannot dismiss");
+	assert.equal(f.group.activeTab.isPreview, false, "Enter keeps the source tab");
+	assert.equal(f.group.activeTab.input.uri.fsPath, join(f.root, "a.ts"));
+	await f.show([f.range("b.ts")]);
+	await f.view.methods.clear({ all: true }, f.owner);
+	assert.equal(f.group.activeTab.input.uri.fsPath, join(f.root, "a.ts"), "leaving a code card restores the earlier editor");
+	assert.equal(f.group.tabs.length, 1); assert.equal(f.groups.length, 1);
+	await f.show([f.range("b.ts")]);
+	const dirty = f.docs.find(doc => doc.uri.fsPath === join(f.root, "b.ts"))!;
+	f.change(dirty, 0, 0, "unsaved\n");
+	await f.view.methods.clear({ all: true }, f.owner);
+	assert.equal(f.group.activeTab.input.uri.fsPath, dirty.uri.fsPath, "unsaved buffers are never closed");
+	assert.equal(dirty.isDirty, true);
+});
+
+test("temporary highlights dismiss only in the active source context and choose the correct owner", async (t) => {
+	const f = fixture(t); await f.show(); await f.show([f.range()], f.other);
+	await f.view.dismissShow(); assert.equal(f.view.states.get(f.owner.id)!.shown.length, 1, "terminal focus is untouched");
 	f.state.active = f.editors[0]; f.events.active.fire();
 	assert.equal(f.contexts.get("piPair.hasShow"), true);
-	await f.view.dismissShow(); assert.equal(f.view.states.get(f.owner.id)!.shown.length, 0);
-	assert.equal(f.contexts.get("piPair.hasShow"), false);
+	f.state.pick = 1; await f.view.dismissShow();
+	assert.equal(f.view.states.get(f.owner.id)!.shown.length, 1);
+	assert.equal(f.view.states.get(f.other.id)!.shown.length, 0);
+	await f.view.dismissShow(); assert.equal(f.contexts.get("piPair.hasShow"), false);
 });
 
-test("anchors move for edits before code and become visibly stale on replacement without losing note identity", async (t) => {
-	const f = fixture(t); await f.present([f.note()]);
-	const entry = f.view.states.get(f.owner.id)!.notes.get("first")!, doc = f.docs[0];
+test("source anchors move before the range and lose verification when its contents change", async (t) => {
+	const f = fixture(t); await f.show();
+	const entry = f.view.states.get(f.owner.id)!.shown[0], doc = f.docs[0];
 	f.change(doc, 0, 0, "inserted\r\n");
-	assert.equal(entry.source.start_line, 3); assert.equal(entry.stale, undefined);
-	assert.equal(entry.range.start.line, 2);
-	f.change(doc, entry.start, 5, "other");
-	assert.match(entry.stale!, /edited/);
+	assert.equal(entry.source.start_line, 3); assert.equal(entry.stale, undefined); assert.equal(entry.range.start.line, 2);
+	f.change(doc, entry.start, 5, "other"); assert.match(entry.stale!, /edited|changed/);
 	assert.equal(f.editors[0].decorations.get(f.styles[0]).length, 0);
-	await assert.rejects(f.view.select(f.owner.id, "first"), /new explanation|edited/);
-	assert.equal(f.view.states.get(f.owner.id)!.notes.get("first"), entry);
+	assert.equal(doc.isDirty, true);
+	assert.equal(readFileSync(join(f.root, "a.ts"), "utf8"), "header\r\nconst answer = 42;\r\nfooter\r\n");
 });
 
-test("close/reopen revalidates context and boundaries; missing files remain unavailable without discarding other notes", async (t) => {
-	const f = fixture(t); await f.present([f.note(), f.note("second", "b.ts")]);
-	const entry = f.view.states.get(f.owner.id)!.notes.get("first")!, doc = f.docs[0];
+test("close/reopen revalidates context, missing files and resolved project boundaries", async (t) => {
+	const f = fixture(t); await f.show([f.range(), f.range("b.ts")]);
+	const entry = f.view.states.get(f.owner.id)!.shown[0], doc = f.docs[0];
 	doc.isClosed = true; f.events.closed.fire(doc); f.editors.splice(0);
-	assert.equal(f.view.states.get(f.owner.id)!.notes.get("first"), entry, "closed files keep their note identity"); assert.match(entry.unavailable!, /Reopen/);
-	await f.view.select(f.owner.id, "first");
+	assert.match(entry.unavailable!, /Reopen/);
+	const reopened = f.document(doc.uri.fsPath, doc.text);
+	f.editors.push({ document: reopened, setDecorations() {} }); f.events.visible.fire(); await f.settle();
 	assert.equal(entry.unavailable, undefined);
-	const reopened = f.docs.findLast((doc) => doc.uri.fsPath === join(f.root, "a.ts"));
-	reopened.isClosed = true; f.events.closed.fire(reopened); f.editors.splice(0);
+	reopened.isClosed = true; f.events.closed.fire(reopened);
 	writeFileSync(join(f.root, "a.ts"), "unrelated\ntext\n");
-	await assert.rejects(f.view.select(f.owner.id, "first"), /context changed/);
-	assert.ok(entry.stale);
+	const changed = f.document(doc.uri.fsPath, "unrelated\ntext\n");
+	f.editors.splice(0, f.editors.length, { document: changed, setDecorations() {} }); f.events.visible.fire(); await f.settle();
+	assert.ok(entry.stale); assert.ok(entry.unavailable);
 	unlinkSync(join(f.root, "b.ts")); f.events.files.fire(f.host.Uri.file(join(f.root, "b.ts"))); await f.settle();
-	await assert.rejects(f.view.select(f.owner.id, "second"), /ENOENT|changed location|file/);
-	assert.equal(f.view.states.get(f.owner.id)!.notes.size, 2);
-	assert.ok(f.view.states.get(f.owner.id)!.notes.get("second")!.unavailable);
-	const outside = join(f.root, "outside"); mkdirSync(outside);
-	// A nested owner must not follow an alias outside its own connected project.
-	const nested = join(f.root, "nested"); mkdirSync(nested);
+	assert.ok(f.view.states.get(f.owner.id)!.shown[1].unavailable);
+	const outside = join(f.root, "outside"), nested = join(f.root, "nested"); mkdirSync(outside); mkdirSync(nested);
 	writeFileSync(join(outside, "file.ts"), "outside");
 	symlinkSync(outside, join(nested, "escape"), process.platform === "win32" ? "junction" : "dir");
-	assert.equal((await f.present([f.note("bad", "escape/file.ts", 1)], { ...f.other, root: nested })).ok, false);
+	assert.equal((await f.show([f.range("escape/file.ts", 1)], { ...f.other, root: nested })).ok, false);
 });
 
-test("a pending present cannot resurrect cleared or disconnected notes, or overwrite a newer presentation", async (t) => {
-	const f = fixture(t); await f.present([f.note()]);
+for (const action of ["clear", "disconnect", "replace", "dispose", "trust"] as const) test(`a late source show cannot survive ${action}`, { timeout: 5000 }, async (t) => {
+	const f = fixture(t); await f.show();
 	let release!: () => void;
 	f.state.showing = () => new Promise<void>((resolve) => { release = resolve; });
-	const held = f.present([f.note("held")]);
+	const held = f.show([f.range("b.ts")]);
 	while (!release) await f.settle();
-	await f.view.methods.clear({ all: true }, f.owner); release();
-	assert.equal((await held).ok, false); assert.equal(f.view.states.get(f.owner.id)!.notes.size, 0);
 	f.state.showing = async () => {};
-	await f.present([f.note("newer")]);
-	assert.deepEqual([...f.view.states.get(f.owner.id)!.notes.keys()], ["newer"]);
-	let releasePane!: () => void;
-	f.hooks.present = () => new Promise<void>((resolve) => { releasePane = resolve; });
-	const displaying = f.present([f.note("displaying")]);
-	while (!releasePane) await f.settle();
-	await f.view.methods.clear({ all: true }, f.owner); releasePane();
-	assert.equal((await displaying).ok, false);
-	assert.equal(f.view.states.get(f.owner.id)!.notes.size, 0, "rollback must not resurrect notes cleared while the pane opens");
-	f.view.disconnect(f.owner);
-	assert.equal(f.view.states.has(f.owner.id), false);
-});
-
-test("dependency-free presentation checks match existing v1 shapes and reject extra authority", () => {
-	const annotation = { id: "opaque", path: "a.ts", start_line: 1, end_line: 2, note: "Plain text", kind: "note" };
-	for (const value of [annotation, { ...annotation, extra: "command" }, { ...annotation, note: " " }, { ...annotation, path: "../escape" }, { ...annotation, id: "" }]) {
-		assert.equal((() => { try { checkRange(value, true); return true; } catch { return false; } })(), Value.Check(annotationSchema, value));
-	}
-	for (const [value, key, schema] of [[{ annotations: [annotation] }, "annotations", presentSchema], [{ ranges: [{ path: "a.ts", start_line: 1, end_line: 1 }] }, "ranges", showSchema]] as const) {
-		assert.equal(Value.Check(schema, value), true); assert.doesNotThrow(() => checkBatch(value, key as "annotations"));
-	}
-	for (const value of [{ all: true }, { ids: ["a"] }, { all: false }, { ids: [] }, { ids: ["a", "a"] }, { all: true, ids: ["a"] }]) {
-		assert.equal((() => { try { checkClear(value); return true; } catch { return false; } })(), Value.Check(clearSchema, value));
-	}
+	if (action === "clear") await f.view.methods.clear({ all: true }, f.owner);
+	else if (action === "disconnect") f.view.disconnect(f.owner);
+	else if (action === "replace") await f.show([f.range("a.ts", 1)]);
+	else if (action === "dispose") f.view.dispose();
+	if (action === "trust") f.baseState.trusted = false;
+	release(); assert.equal((await held).ok, false);
+	const current = f.view.states.get(f.owner.id);
+	if (action === "clear") assert.equal(current!.shown.length, 0);
+	if (action === "disconnect" || action === "dispose") assert.equal(current, undefined);
+	if (action === "replace") {
+		assert.deepEqual(current!.shown.map((entry) => entry.source), [f.range("a.ts", 1)]);
+		assert.equal(f.group.activeTab.input.uri.fsPath, join(f.root, "a.ts"));
+	} else assert.equal(f.group.activeTab.input.uri.scheme, "pi-pair-source", "obsolete code previews must disappear too");
+	assert.equal(f.groups.length, 1, "cleanup must not collapse the source group");
 });

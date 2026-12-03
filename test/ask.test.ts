@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Value } from "typebox/value";
-import { visibleWidth } from "@earendil-works/pi-tui";
-import { OTHER, QUESTION_TITLE, answerText, askEach, askParameters, askTabs, type Question } from "../src/ask.ts";
+import { visibleWidth, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { initTheme } from "@earendil-works/pi-coding-agent";
+import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
+initTheme("dark");
+import { OTHER, QUESTION_TITLE, answerText, askEach, askParameters, askTabs, type Question } from "../src/integrations/pi/ask.ts";
 
 /** A UI that answers selects and inputs from REPLIES in order, recording what it was offered. */
 function ui(...replies: (string | undefined)[]) {
@@ -12,9 +15,9 @@ function ui(...replies: (string | undefined)[]) {
 }
 
 const questions = [
-	{ label: "Visibility", question: "Public or private?", options: ["Public", "Private"] },
-	{ label: "Licence", question: "Which licence?", options: ["GPL-3.0", "MIT"] },
-	{ label: "npm", question: "npm too?", options: ["Yes", "No"] },
+	{ label: "Visibility", question: "Public or private?", options: ["Public", "Private"], recommended: 0 },
+	{ label: "Licence", question: "Which licence?", options: ["GPL-3.0", "MIT"], recommended: 0 },
+	{ label: "npm", question: "npm too?", options: ["Yes", "No"], recommended: 0 },
 ];
 
 test("pair_ask takes 1–5 labelled questions with 2–5 options each", () => {
@@ -57,11 +60,10 @@ const [RIGHT, LEFT, DOWN, ENTER, BACKTAB, ESC] = ["\x1b[C", "\x1b[D", "\x1b[B", 
 /** Run askTabs on QUESTIONS, pressing KEYS in order; returns the answers and the screen before each key. */
 async function tabs(qs: Question[], keys: string[], signal?: AbortSignal, title?: string) {
 	const screens: string[] = [];
-	const theme = { fg: (_: string, text: string) => text, bg: (_: string, text: string) => `[${text}]`, bold: (text: string) => text };
 	const custom = (factory: any) => new Promise((done, fail) => {
-		const component = factory({ requestRender() {} }, theme, {}, done);
+		const component = factory({ requestRender() {}, terminal: { rows: 30 } }, theme, {}, done); component.focused = true;
 		for (const key of keys) {
-			screens.push(component.render(80).join("\n"));
+			screens.push(component.render(80).map(stripTerminalSequences).join("\n"));
 			component.handleInput(key);
 		}
 		// Fail rather than hang; with a SIGNAL the test finishes the dialog by aborting.
@@ -78,13 +80,13 @@ test("tabs move back and forth, keep answers, and submit with skipped questions"
 		BACKTAB, LEFT, DOWN, ENTER, // back to Visibility: Private
 		RIGHT, RIGHT, ENTER, // skip npm; Submit
 	]);
-	assert.equal(screens[0].split("\n")[0], "← [ ☐ Visibility ]  ☐ Licence   ☐ npm   ✔ Submit  →");
-	assert.match(screens[0], /❯ 1\. Public \(recommended\)\n  2\. Private\n  3\. Other…/);
-	assert.match(screens[8], /User answer: AGPL/);
-	assert.match(screens[10], /☒ Visibility  \[ ☒ Licence \][\s\S]*❯ 3\. Other… AGPL/);
-	assert.match(screens[11], /User answer: AGPL/);
-	assert.match(screens[15], /\[ ☒ Visibility \][\s\S]*❯ 1\. Public/);
-	assert.match(screens.at(-1)!, /\[ ✔ Submit \][\s\S]*Check user answers\n\nVisibility: Private\nLicence: AGPL!\nnpm: skipped\n\n❯ 1\. Submit answers/);
+	assert.match(screens[0], /^╭[\s\S]*○ Visibility[\s\S]*○ Licence[\s\S]*○ npm[\s\S]*Submit/);
+	assert.match(screens[0], /1\. Public \(recommended\)[\s\S]*2\. Private[\s\S]*3\. Other…/);
+	assert.match(screens[8], /Your answer[\s\S]*─+[\s\S]*AGPL/);
+	assert.match(screens[10], /✓ Visibility[\s\S]*✓ Licence[\s\S]*3\. Other… AGPL/);
+	assert.match(screens[11], /Your answer[\s\S]*─+[\s\S]*AGPL/);
+	assert.match(screens[15], /✓ Visibility[\s\S]*1\. Public/);
+	assert.match(screens.at(-1)!, /Submit[\s\S]*Check user answers[\s\S]*Visibility: Private[\s\S]*Licence: AGPL![\s\S]*npm: skipped[\s\S]*│ ─+ │\n│ ▏Submit answers +Cancel/);
 	assert.deepEqual(answers, [{ answer: "Private", typed: false }, { answer: "AGPL!", typed: true }, null]);
 });
 
@@ -96,7 +98,7 @@ test("closed questions show their title and never offer typed answers in either 
 	assert.deepEqual(fake.offered[0].slice(0, 2), [`${title}\nPublic or private?`, ["Public (recommended)", "Private"]]);
 	assert.equal(fake.offered.length, 3);
 	const { answers, screens } = await tabs(closed, [DOWN, DOWN, ENTER, ENTER, ENTER, ENTER], undefined, title);
-	assert.match(screens[0], /^Pair › Pairing › Profile\n\n←/);
+	assert.match(screens[0], /^╭─ Pair › Pairing › Profile[\s\S]*←/);
 	assert.doesNotMatch(screens.join("\n"), /Other…|User answer:/);
 	assert.deepEqual(answers, closed.map((q) => ({ answer: q.options[0], typed: false })));
 	// Tabbing straight to Submit keeps the options each tab opened on.
@@ -129,16 +131,20 @@ test("Pair questions show the actual prompt and typed path, including at narrow 
 	assert.equal(fake.offered[1][0], fake.offered[0][0]);
 	let screen: string[] = [];
 	const custom = (factory: any) => new Promise<any>((done) => {
-		const component = factory({ requestRender() {} }, { fg: (_: string, s: string) => s, bg: (_: string, s: string) => s, bold: (s: string) => s }, {}, done);
-		screen = component.render(24);
+		const component = factory({ requestRender() {}, terminal: { rows: 30 } }, theme, {}, done);
+		screen = component.render(24).map(stripTerminalSequences);
 		component.handleInput(ESC);
 		component.handleInput(ENTER); // A late key cannot mutate the cancelled result.
 	});
 	assert.deepEqual(await askTabs({ custom } as any, questions.slice(0, 1), undefined, QUESTION_TITLE), [null]);
-	assert.match(screen.join("\n"), /^Pair question\n\nPublic or private\?/);
+	assert.match(screen.join("\n"), /^╭─ Pair question[\s\S]*Public or private\?/);
 	assert.match(screen.join("\n"), /Other…/);
 	assert.ok(screen.every((line) => visibleWidth(line) <= 24));
 	assert.deepEqual((await tabs(questions.slice(0, 1), [DOWN, DOWN, ENTER, " ", ENTER, ESC, ESC])).answers, [null]);
+	const multiline = await tabs(questions.slice(0, 1), [DOWN, DOWN, ENTER, "First line", "\x1b[13;2u", "Second line", ENTER]);
+	assert.deepEqual(multiline.answers, [{ answer: "First line\nSecond line", typed: true }]);
+	assert.match(multiline.screens.at(-1)!, /First line[\s\S]*Second line/, "both typed lines remain visible");
+	assert.equal(multiline.screens.at(-1)!.split("\n").length, multiline.screens[3].split("\n").length, "the question keeps its bounded outer frame");
 });
 
 test("sequential cancellation rejects late choices and typed text without opening another prompt", async () => {

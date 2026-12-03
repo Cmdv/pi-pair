@@ -7,7 +7,10 @@ const BRIDGE_ENV = new Set(["PI_PAIR_EDITOR", "PI_PAIR_BRIDGE_ENDPOINT", "PI_PAI
 
 /** Probe and terminal share an explicit environment, not two different shell startup environments. */
 export function launchEnvironment(): NodeJS.ProcessEnv {
-	return Object.fromEntries(Object.entries(process.env).filter(([key, value]) => value !== undefined && !BRIDGE_ENV.has(key.toUpperCase())));
+	const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => value !== undefined && !BRIDGE_ENV.has(key.toUpperCase())));
+	// strictEnv skips VS Code's normal terminal hints. Identify this terminal, not
+	// the extension host (or the outer terminal that launched the editor).
+	return { ...env, TERM_PROGRAM: "vscode", COLORTERM: "truecolor" };
 }
 
 export function findPi(env: NodeJS.ProcessEnv): string | undefined {
@@ -34,9 +37,9 @@ export function piInvocation(executable: string, env: NodeJS.ProcessEnv, version
 		if (/[%"]/.test(executable)) throw new Error("A Windows Pi shim path cannot contain % or double quotes; choose an installation at another path.");
 		const shell = Object.entries(env).find(([key]) => key.toUpperCase() === "COMSPEC")?.[1];
 		if (!shell || !win32.isAbsolute(shell)) throw new Error("Windows cmd.exe (ComSpec) is unavailable; check the VS Code environment.");
-		return { file: shell, args: ["/d", "/v:off", "/s", "/c", `""${executable}"${version ? " --version" : ""}"`], windowsVerbatimArguments: true };
+		return { file: shell, args: ["/d", "/v:off", "/s", "/c", `""${executable}" ${version ? "--version" : "--pair"}"`], windowsVerbatimArguments: true };
 	}
-	return { file: executable, args: version ? ["--version"] : [], windowsVerbatimArguments: false };
+	return { file: executable, args: [version ? "--version" : "--pair"], windowsVerbatimArguments: false };
 }
 
 export async function probePi(executable: string, cwd: string, env: NodeJS.ProcessEnv): Promise<string> {

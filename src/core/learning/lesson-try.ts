@@ -1,0 +1,52 @@
+/** Independent native Try checks. A provisional answer never settles or advances a Lesson. */
+import { randomUUID } from "node:crypto";
+import { guidanceVersion } from "./code.ts";
+import { checkLessonPath, expectLessonRevision, type LessonPath, type LessonPathLinks, type LessonRevision, type LessonStep } from "./lesson-model.ts";
+import { validSourceSnapshot } from "./source-check.ts";
+import type { Card } from "../work/cards.ts";
+import type { Snapshot } from "./precheck.ts";
+export type TryTarget = LessonRevision & { lesson: string; step: string; check: string };
+function current(path: LessonPath, expected: LessonRevision & { lesson: string }, links: LessonPathLinks) {
+	expectLessonRevision(path, expected); checkLessonPath(path, links);
+	if (path.lessons[path.position]?.id !== expected.lesson) throw new Error("Only the current Lesson accepts a Try check.");
+	if (path.revision >= Number.MAX_SAFE_INTEGER) throw new Error("The lesson revision is exhausted.");
+}
+export function lessonTry(path: LessonPath, expected: TryTarget, links: LessonPathLinks): Extract<LessonStep, { kind: "try" }> {
+	current(path, expected, links);
+	const step = path.lessons[path.position].steps.find((step) => step.id === expected.step);
+	if (step?.kind !== "try" || step.check.id !== expected.check) throw new Error("This Try changed or belongs to another Step.");
+	return step;
+}
+export function addLessonTry(path: LessonPath, expected: LessonRevision & { lesson: string }, card: Card, expect: string[], start: Record<string, string | null>, title: string | undefined, links: LessonPathLinks): LessonPath {
+	current(path, expected, links);
+	if (card.done || card.kind !== "guidance" || !card.baselines) throw new Error("A Try needs open saved guidance.");
+	const next = structuredClone(path), lesson = next.lessons[next.position];
+	lesson.steps.push({ id: randomUUID(), kind: "try", title: title?.trim() || `Try: ${card.path}`.slice(0, 120), body: card.text, check: { id: randomUUID(), card: card.id, expect, start, attempts: [] } });
+	lesson.state = "taught"; next.revision++;
+	return checkLessonPath(next, links);
+}
+export function beginLessonTry(path: LessonPath, expected: TryTarget, card: Card, snapshot: Snapshot, links: LessonPathLinks): LessonPath {
+	const original = lessonTry(path, expected, links);
+	if (original.check.card !== card.id || card.done || card.kind !== "guidance" || !validSourceSnapshot(snapshot)) throw new Error("The Try's saved guidance or source changed.");
+	const next = structuredClone(path), step = next.lessons[next.position].steps.find((step) => step.id === expected.step) as typeof original;
+	for (const attempt of step.check.attempts) if (attempt.state === "checking") attempt.state = "cancelled";
+	step.check.attempts.push({ id: randomUUID(), guidance: guidanceVersion(card), snapshot: structuredClone(snapshot), state: "checking", evidence: [] }); next.revision++;
+	return checkLessonPath(next, links);
+}
+export function assessLessonTry(path: LessonPath, expected: TryTarget, id: string, passed: boolean, feedback: string, nextSteps: string[] | undefined, links: LessonPathLinks): LessonPath {
+	const original = lessonTry(path, expected, links), next = structuredClone(path), step = next.lessons[next.position].steps.find((step) => step.id === expected.step) as typeof original, attempt = step.check.attempts.at(-1);
+	if (!attempt || attempt.id !== id || attempt.state !== "checking" || attempt.result) throw new Error("This Try attempt ended or already has feedback.");
+	attempt.result = { passed, feedback, ...(!passed && nextSteps?.length ? { nextSteps } : {}) }; next.revision++;
+	return checkLessonPath(next, links);
+}
+export function finishLessonTry(path: LessonPath, expected: TryTarget, id: string, valid: boolean, links: LessonPathLinks): LessonPath {
+	const original = lessonTry(path, expected, links), next = structuredClone(path), step = next.lessons[next.position].steps.find((step) => step.id === expected.step) as typeof original, attempt = step.check.attempts.at(-1);
+	if (!attempt || attempt.id !== id || attempt.state !== "checking") return path;
+	attempt.state = valid && attempt.result ? attempt.result.passed ? "passed" : "failed" : "cancelled";
+	next.revision++;
+	if (attempt.state === "cancelled") return checkLessonPath(next, links);
+	const id_ = randomUUID(); attempt.evidence = [id_];
+	// The adapter must save canonical result history/evidence atomically, just as for a Question answer.
+	const evidence = { id: id_, workId: path.workId, contextId: path.contextId, pathId: path.id, lesson: expected.lesson, step: step.id, check: step.check.id, attempt: attempt.id, kind: "code" as const, outcome: attempt.state === "passed" ? "demonstrated" as const : "difficulty" as const };
+	return checkLessonPath(next, { ...links, evidence: { ...links.evidence, [id_]: evidence } });
+}

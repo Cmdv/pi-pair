@@ -1,4 +1,4 @@
-/** Portable source-presentation paths; absolute targets are only valid for buffer checks. */
+/** Portable source-presentation paths; absolute targets are restricted to buffer checks and proposed snapshots. */
 export function isProjectPath(value: unknown): value is string {
 	return typeof value === "string" && !/[\\:\u0000-\u001f]/.test(value)
 		&& value.split("/").every((part) => part !== "" && part !== "." && part !== "..");

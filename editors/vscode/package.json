@@ -1,17 +1,17 @@
 {
   "name": "pi-pair-vscode",
   "displayName": "Pi Pair",
-  "description": "Session-owned editor companion for Pi Pair's terminal workflow",
+  "description": "Source-and-diff bridge for Pi Pair's terminal workflow",
   "version": "0.1.0",
   "publisher": "cmdv",
   "license": "GPL-3.0-or-later",
   "repository": { "type": "git", "url": "https://github.com/Cmdv/pi-pair.git", "directory": "editors/vscode" },
   "private": true,
   "type": "module",
-  "engines": { "vscode": "^1.95.0" },
+  "engines": { "vscode": "^1.140.0" },
   "extensionKind": ["workspace"],
   "main": "./dist/editors/vscode/src/extension.js",
-  "activationEvents": ["onStartupFinished", "onWebviewPanel:piPair.locations"],
+  "activationEvents": ["onStartupFinished"],
   "capabilities": {
     "untrustedWorkspaces": { "supported": false },
     "virtualWorkspaces": { "supported": false }
@@ -19,39 +19,33 @@
   "contributes": {
     "commands": [
       { "command": "piPair.start", "title": "Pi Pair: Start", "enablement": "isWorkspaceTrusted" },
-      { "command": "piPair.dismissNote", "title": "Pi Pair: Dismiss Note", "enablement": "activeWebviewPanelId == piPair.locations && !terminalFocus" },
-      { "command": "piPair.openLocations", "title": "Pi Pair: Open Locations" },
-      { "command": "piPair.replyNote", "title": "Pi Pair: Reply to Note…", "enablement": "activeWebviewPanelId == piPair.locations && !terminalFocus" },
-      { "command": "piPair.nextNote", "title": "Pi Pair: Next Note", "enablement": "activeWebviewPanelId == piPair.locations && !terminalFocus" },
-      { "command": "piPair.previousNote", "title": "Pi Pair: Previous Note", "enablement": "activeWebviewPanelId == piPair.locations && !terminalFocus" },
-      { "command": "piPair.dismissShow", "title": "Pi Pair: Dismiss Temporary Highlights", "enablement": "editorTextFocus && piPair.hasShow" }
+      { "command": "piPair.dismissShow", "title": "Pi Pair: Dismiss Temporary Highlights", "enablement": "editorTextFocus && piPair.hasShow" },
+      { "command": "piPair.focus", "title": "Pi Pair: Focus Pair", "enablement": "piPair.running" }
     ],
     "menus": {
       "editor/context": [{ "command": "piPair.dismissShow", "when": "piPair.hasShow", "group": "navigation" }]
     },
     "keybindings": [
-      { "command": "piPair.nextNote", "key": "alt+down", "when": "activeWebviewPanelId == piPair.locations && !terminalFocus" },
-      { "command": "piPair.previousNote", "key": "alt+up", "when": "activeWebviewPanelId == piPair.locations && !terminalFocus" },
-    {
-      "command": "piPair.dismissShow", "key": "escape",
-      "when": "editorTextFocus && piPair.hasShow && !suggestWidgetVisible && !findWidgetVisible && !inSnippetMode && !editorHasSelection && !renameInputVisible && !inlineSuggestionVisible && !editorHoverVisible"
-    }]
+      { "command": "piPair.focus", "key": "ctrl+alt+p", "mac": "cmd+alt+p", "when": "piPair.running && !terminalFocus" },
+      { "command": "workbench.action.terminal.sendSequence", "key": "shift+escape", "args": { "text": "\u001b[27;2u" }, "when": "terminalFocus && piPair.terminal && !terminalFindVisible" },
+      {
+        "command": "piPair.dismissShow", "key": "escape",
+        "when": "editorTextFocus && piPair.hasShow && !suggestWidgetVisible && !findWidgetVisible && !inSnippetMode && !editorHasSelection && !renameInputVisible && !inlineSuggestionVisible && !editorHoverVisible"
+      }
+    ]
   },
   "scripts": {
-    "build": "tsc && node build.mjs",
+    "build": "node build.mjs",
     "check": "tsc --noEmit",
     "check:editor": "npm run build && node test/run.mjs",
-    "check:permission": "npm run build && node test/run.mjs --permission",
-    "check:placement": "npm run build && node test/run.mjs --placement",
-    "check:navigation": "npm run build && node test/run.mjs --navigation",
-    "package": "vsce package --no-dependencies",
+    "package": "vsce package --no-dependencies --baseContentUrl https://github.com/Cmdv/pi-pair/blob/HEAD/editors/vscode --baseImagesUrl https://github.com/Cmdv/pi-pair/raw/HEAD/editors/vscode",
     "check:vsix": "npm run package && node test/run.mjs --vsix",
     "vscode:prepublish": "npm run build"
   },
   "devDependencies": {
     "@types/node": "22.19.19",
-    "@types/vscode": "1.95.0",
-    "@vscode/vsce": "4.0.0",
+    "@types/vscode": "1.140.0",
+    "@vscode/vsce": "4.1.1",
     "typescript": "6.0.3"
   }
 }

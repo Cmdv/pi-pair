@@ -6,7 +6,7 @@ import { test, type TestContext } from "node:test";
 import { documentMethods, documentRange } from "../editors/vscode/src/documents.ts";
 import { isBufferPath, isProjectPath } from "../protocol/paths.ts";
 import { Value } from "typebox/value";
-import { bufferStateSchema, openSchema } from "../src/protocol.ts";
+import { bufferStateSchema, openSchema } from "../src/integrations/editor/protocol.ts";
 import type { Owner } from "../protocol/bridge.ts";
 
 class Range {
