@@ -185,9 +185,7 @@ unused shared reply protocol have been removed. The old permission acceptance
 runner also depended on a removed backend and external permission-package
 assumptions, so it is not retained as a misleading acceptance command.
 
-Full live Pi/editor/model, current permission and native-platform acceptance
-remains separately pending in the current evidence ledger, not implied by root
-suite success or implementation completion. Source/diff smoke and
-package inspection are not substitutes for that walkthrough. See the
-[acceptance record](../../docs/acceptance.md) for exact artifacts, environments,
-commands and unperformed/blocked steps.
+Source/diff smoke and package inspection do not establish a full live
+Pi/editor/model or permission walkthrough. Release verification must also cover
+launch, source navigation, diffs and unsaved buffers in the supported editor.
+See the [release checks](../../docs/releasing.md#checks-and-artifacts).

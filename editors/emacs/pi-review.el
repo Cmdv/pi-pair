@@ -59,10 +59,14 @@ settings are suppressed, so previews do not start language servers or linters."
                 (enable-local-variables nil)
                 (enable-local-eval nil))
             (delay-mode-hooks (set-auto-mode)))
-          (setq-local truncate-lines t
-                      word-wrap nil
+          ;; Configure both snapshots before display, without waiting for focus
+          ;; hooks.  Narrow split windows and vdiff must not force truncation.
+          (setq-local truncate-lines nil
+                      truncate-partial-width-windows nil
+                      word-wrap t
                       display-line-numbers t
                       cursor-in-non-selected-windows nil
+                      vdiff-truncate-lines nil
                       vdiff-auto-refine t
                       vdiff-disable-folding t
                       vdiff-lock-scrolling t)

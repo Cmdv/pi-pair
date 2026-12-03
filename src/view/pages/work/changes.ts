@@ -59,7 +59,8 @@ export function intervalPanel(c: Ctx, nav: Nav, width: number): Sheet {
 					m.select(index);
 					if (open) open.passive = false;
 				};
-				const status = file.unavailable ? "Unavailable" : file.before === null ? "+" : "~";
+				const deleted = !!file.unavailable && m.missing.has(item.path);
+				const status = deleted ? "Deleted" : file.unavailable ? "Unavailable" : file.before === null ? "+" : "~";
 				const lead = `${bar(c, fileId)}${p.bold(p.fg("warning", status))} `;
 				const count = diffCounts(file), mark = m.reviewed.has(file) ? ` ${p.fg("taskGreen", "✓")}` : "";
 				const suffix = file.unavailable ? "" : m.missing.has(item.path) ? p.fg("warning", " Missing")
@@ -73,7 +74,7 @@ export function intervalPanel(c: Ctx, nav: Nav, width: number): Sheet {
 				sheet.add([
 					...(W(safeText(item.path)) > room ? detail(file.path, "accent") : []),
 					...(file.why && isOn(c, fileId) ? detail(file.why, "muted", 2) : []),
-					...(file.unavailable ? detail(file.unavailable, "warning") : m.missing.has(file.path) ? detail("Current file missing. The recorded diff is still available.", "warning") : file.changedSince ? detail("Source changed since this snapshot.", "warning") : []),
+					...(file.unavailable ? detail(`${deleted ? "File no longer exists on disk. " : ""}${file.unavailable}`, "warning") : m.missing.has(file.path) ? detail("Current file missing. The recorded diff is still available.", "warning") : file.changedSince ? detail("Source changed since this snapshot.", "warning") : []),
 					...(m.showing && m.active === file && m.mode === "loading" ? detail("Opening diff…", "dim") : []),
 				]);
 			}

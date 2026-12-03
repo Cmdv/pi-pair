@@ -159,8 +159,9 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 				if (question) body.fixed.rects.forEach((r, i) => {
 					r.id = `ask-action:${i}`; r.act = typing && i === 0 ? () => this.handleInput("\r") : () => this.handleInput("\x1b");
 				});
-				const shown = modalViewport(p, modalBox(p, body, width, { title: ` ${safeText(title ?? "Question")} ` }), width, Math.floor(tui.terminal.rows * .8), view,
-					{ choice: row, target: `opt:${row}`, tab, reveal, caret: !!typing && reveal, bar, redraw: () => tui.requestRender() });
+				const height = Math.max(1, Math.floor(tui.terminal.rows * .55));
+				const shown = modalViewport(p, modalBox(p, body, width, { title: ` ${safeText(title ?? "Question")} ` }), width, height, view,
+					{ choice: row, target: `opt:${row}`, tab, reveal, caret: !!typing && reveal, minBodyRows: height, bar, redraw: () => tui.requestRender() });
 				rects = shown.rects; reveal = false; return shown.lines;
 			},
 		};

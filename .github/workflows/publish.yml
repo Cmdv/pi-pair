@@ -13,10 +13,14 @@ concurrency:
 
 jobs:
   validate:
-    if: github.repository == 'Cmdv/pi-pair'
+    if: github.repository == 'Cmdv/pi-pair' && github.actor == 'Cmdv' && github.triggering_actor == 'Cmdv'
     uses: ./.github/workflows/ci.yml
+    with:
+      build_artifacts: true
 
   marketplace:
+    # Recheck on publishing jobs too: a partial rerun may skip validate.
+    if: github.repository == 'Cmdv/pi-pair' && github.actor == 'Cmdv' && github.triggering_actor == 'Cmdv'
     needs: validate
     runs-on: ubuntu-latest
     permissions:
@@ -49,6 +53,7 @@ jobs:
             --skip-duplicate
 
   github-release:
+    if: github.repository == 'Cmdv/pi-pair' && github.actor == 'Cmdv' && github.triggering_actor == 'Cmdv'
     needs: marketplace
     runs-on: ubuntu-latest
     permissions:

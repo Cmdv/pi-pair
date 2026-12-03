@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 13 4" width="936" height="288" role="img" aria-label="pi-pair">
+  <!-- Block shapes and column colours from Pair's terminal header. No background. -->
+  <path fill="#63c9de" d="M0 0h1v4H0z"/>
+  <path fill="#61c8d6" d="M1 0h1v1H1z M1 2h1v1H1z"/>
+  <path fill="#61c7cd" d="M2 0h1v2H2z"/>
+  <path fill="#65c4bc" d="M4 1h1v3H4z"/>
+  <path fill="#69c2b3" d="M5 0h1v1H5z M5 2h1v1H5z"/>
+  <path fill="#6dc0ab" d="M6 0h1v4H6z"/>
+  <path fill="#78bb9b" d="M8 0h1v4H8z"/>
+  <path fill="#83b58c" d="M10 0h1v4h-1z"/>
+  <path fill="#88b286" d="M11 0h1v1h-1z M11 2h1v1h-1z"/>
+  <path fill="#8daf80" d="M12 0h1v2h-1z M12 3h1v1h-1z"/>
+</svg>

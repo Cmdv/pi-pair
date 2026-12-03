@@ -44,8 +44,8 @@ export const workLearnHelp: HelpProvider = c => {
 		"Choose a task to read its details and conversation. **Looking is not starting.**",
 		...(work.done ? ["This task is **Done**. `Continue task` reopens it if you need more changes."] : work.acceptedTask === false ? ["Choose `Consult task Plan` to review the task. Accept its details in the Plan before starting it here."] : ["`Begin task` (`b`) asks Pair to begin with the task's instructions. `Complete task` marks it done only when you choose it."]), ...state]);
 	const activity = section("work-activity", "Activity and errors", ["**Activity** shows what Pair is doing for this request. You can keep reading while it works.",
-		"Open `Details` when shown to see the steps so far. On a red warning row, click `View` or press its red shortcut letter in navigation to see what failed. `!` also works.",
-		"`Close` keeps the warning. `Dismiss` clears the warning; it does not retry the step or undo saved changes."]);
+		"Open `Details` when shown to see the steps so far. On a red warning row, click `View` or press `v` in navigation to see what failed. `!` also works.",
+		"`Close` keeps the warning while Activity is running. Handled errors disappear when it finishes; an error that stops the request stays viewable. Technical errors stay out of Pair chat; Pi keeps them in its session. `Dismiss` clears the warning; it does not retry the step or undo saved changes."]);
 	const result = section("work-result", "Review the result", ["**Handed back** means Pair has a result for you to review. Read the summary and which tests or other checks ran. **Blocked** means Pair needs something before it can continue; read the reason and follow up in the prompt.",
 		"Open **Interval** beside the conversation to look through the recorded files and cards for that piece of work.",
 		work.taskId || work.tasks ? "A report never completes a task for you. Ask for changes, or choose `Complete task` when you accept the result. `Finish Work` is a separate action." : "Ask for changes in Work chat, or use `Finish Work` when the goal is met. A report does not finish the Work."]);
@@ -60,7 +60,7 @@ export const workLearnHelp: HelpProvider = c => {
 				: profile.driver === "user" ? "**Learning on · Guided practice:** lessons can include **Read** and **Code** explanations, **Questions**, and **Try** exercises where you write code."
 				: "**Learning on · Guided practice:** lessons normally use **Questions** about code Pair wrote. A **Try** is for when you explicitly choose to write code yourself."),
 		"Open a card under **Interval** → **Cards**, or choose `See cards` when available. Use its chat for questions about it.",
-		"**Saved cards keep their meaning when settings change.** If a **You write** card offers a check, write and save your changes first, then use `Check my changes` or `Verify code` when offered."]);
+		"**Saved cards keep their meaning when settings change.** If a **You write** card offers a check, write and save your changes first, then use `Check my changes` when offered."]);
 	const lessons = section("learn-lessons", "Lessons", ["A **Lesson** teaches part of your goal. Its **Steps** are short explanations, examples or things to try. A **check** asks you to answer a question or show a change you saved.",
 		"Learning is not limited to highlighted code: **Read** can be plain text, **Code** shows a file example, **Question** asks for an answer, and **Try** asks you to write code.",
 		work.savedPath ? "`Open lesson` shows a saved lesson. You can reread earlier lessons; opening one does not advance the current lesson."

@@ -263,6 +263,5 @@ changes on failure. Other batch checks cover navigation-only leader keymaps,
 custom leaders, source return and session switching.
 
 These checks do **not** establish real native-module installation, actual
-Doom/graphical rendering or live editor acceptance. See the
-[acceptance record](../../docs/acceptance.md) for separately recorded results and
-remaining walkthroughs.
+Doom/graphical rendering or live editor acceptance. Verify those in your editor;
+see the [release checklist](../../docs/releasing.md) for the live walkthrough.

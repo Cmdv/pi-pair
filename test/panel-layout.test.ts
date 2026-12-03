@@ -1,8 +1,7 @@
 /** Current workspace columns, folded rails and pinned actions share their hit geometry. */
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { backgroundAnsi, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { paletteFor } from "../src/view/theme/palette.ts";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { learning, prepare, call, KEY } from "./fixtures/learning.ts";
 import { harness, until } from "./fixtures/shell.ts";
 
@@ -119,23 +118,21 @@ test("a goal-led Build Work goes straight to its conversation, with no Tasks lis
 	assert.equal(h.session.sessionFile, session); assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("the selected task row is filled across the list, apart from the keyboard cursor and the focused lane", async (t) => {
-	const h = await harness(t), before = h.snapshot(), owner = h.record().selectedContextId, fill = backgroundAnsi(paletteFor(h.theme).focus, h.theme.getColorMode());
-	const rowOf = (id: string) => { const raw = h.draw(130), plain = raw.map(stripTerminalSequences), y = plain.findIndex((line) => new RegExp(`^[▌ ][○✓●◆▸!◌⠸] ${id} `).test(line)); return { name: raw[y], status: raw[y + 1], plain: plain[y], heading: plain.find((line) => line.startsWith(" Tasks "))!.split("┆")[0] }; };
-	const filled = (id: string) => { const row = rowOf(id); return row.name.includes(fill) && row.status.includes(fill); };
-	// The list has the keys: its heading is heavy and the cursor marks the selected task.
-	assert.ok(filled("1")); assert.ok(!filled("2")); assert.match(rowOf("1").heading, /^ Tasks ━+\[$/, "the fold key touches the divider"); assert.match(rowOf("1").plain, /^▌/); assert.match(stripTerminalSequences(rowOf("1").status), /^▌  Not started/);
-	// Moving focus to the centre leaves the selection filled; only the heading's weight changes.
-	h.key(KEY.right); assert.ok(filled("1")); assert.ok(!filled("2")); assert.match(rowOf("1").heading, /─/); assert.doesNotMatch(rowOf("1").heading, /━/);
-	assert.doesNotMatch(rowOf("1").plain, /^▌/); assert.doesNotMatch(stripTerminalSequences(rowOf("1").status), /^▌/);
+test("task browsing and keyboard focus stay separate from the session's saved task", async (t) => {
+	const h = await harness(t), before = h.snapshot(), owner = h.record().selectedContextId;
+	const rowOf = (id: string) => { const plain = h.draw(130).map(stripTerminalSequences), y = plain.findIndex((line) => new RegExp(`^[▌ ][○✓●◆▸!◌⠸] ${id} `).test(line)); return { status: plain[y + 1], plain: plain[y] }; };
+	assert.match(rowOf("1").plain, /^▌/); assert.match(rowOf("1").status, /^▌  Not started/);
+	// Moving focus to the centre keeps the same task, without leaving a keyboard cursor in the list.
+	h.key(KEY.right); assert.match(h.text(), /┆ First [─━]+ /);
+	assert.doesNotMatch(rowOf("1").plain, /^▌/); assert.doesNotMatch(rowOf("1").status, /^▌/);
 	// A click anywhere on a row, including its status line, browses that task; arrows in the list do the same.
 	const plain = h.draw(130).map(stripTerminalSequences), y = plain.findIndex((line) => line.includes("2 Second")) + 1;
-	h.mouse({ type: "click", button: "left", x: 3, y }); assert.ok(filled("2")); assert.ok(!filled("1")); assert.match(h.text(), /┆ Second [─━]+ Not started/, "the centre heading names the task beside its state");
+	h.mouse({ type: "click", button: "left", x: 3, y }); assert.match(h.text(), /┆ Second [─━]+ Not started/, "the centre heading names the task beside its state");
 	// Task info follows the row being browsed, not the session's task. It shows the description, not the implementation brief.
 	h.key("t"); assert.match(h.text(), /Task info · 2/); assert.match(h.text(), /First paragraph\./); assert.match(h.text(), /Second paragraph\./);
-	assert.doesNotMatch(h.text(), /Done when: stored/); h.click("Close"); assert.ok(filled("2"));
-	h.key(KEY.left); h.key(KEY.up); assert.ok(filled("1")); assert.match(h.text(), /┆ First [─━]+ /);
-	h.click("Task info"); assert.match(h.text(), /Task info · 1/); h.key(KEY.esc); assert.ok(filled("1"));
+	assert.doesNotMatch(h.text(), /Done when: stored/); h.click("Close"); assert.match(h.text(), /┆ Second [─━]+ /);
+	h.key(KEY.left); h.key(KEY.up); assert.match(rowOf("1").plain, /^▌/); assert.match(h.text(), /┆ First [─━]+ /);
+	h.click("Task info"); assert.match(h.text(), /Task info · 1/); h.key(KEY.esc); assert.match(h.text(), /┆ First [─━]+ /);
 	assert.deepEqual(h.snapshot(), before, "browsing tasks changes nothing saved"); assert.equal(h.record().selectedContextId, owner);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
@@ -220,14 +217,14 @@ test("a Plan task's inline Accept stays in the centre, outside the page bar", as
 	for (const [width, height] of [[200, 36], [90, 22], [130, 32]]) {
 		h.resize(height); let rows = draw(h, width);
 		// A short terminal scrolls the task to Accept without moving the page bar.
-		for (let i = 0; i < 40 && !rows.some((row) => /View brief\s+Accept/.test(row)); i++) { h.mouse({ type: "wheel", x: 30, y: 8, wheelDelta: 1, width }); rows = draw(h, width); }
+		for (let i = 0; i < 40 && !rows.some((row) => /Show brief\s+Accept/.test(row)); i++) { h.mouse({ type: "wheel", x: 30, y: 8, wheelDelta: 1, width }); rows = draw(h, width); }
 		const view = rows.join("\n"); bounded(rows, width, height);
-		const y = rows.findIndex((row) => /View brief\s+Accept/.test(row)); assert.ok(y >= 0, view);
+		const y = rows.findIndex((row) => /Show brief\s+Accept/.test(row)); assert.ok(y >= 0, view);
 		const borders = edges(rows[y]); assert.equal(borders.length, 2, view);
 		assert.ok(rows[y].indexOf("Accept") > borders[0] && rows[y].indexOf("Accept") < borders[1], view);
 		assert.doesNotMatch(rows.at(-1)!, /┆|Accept|Activity/);
 	}
-	const rows = draw(h, 130), y = rows.findIndex((row) => /View brief\s+Accept/.test(row)), x = rows[y].indexOf("Accept");
+	const rows = draw(h, 130), y = rows.findIndex((row) => /Show brief\s+Accept/.test(row)), x = rows[y].indexOf("Accept");
 	h.mouse({ type: "click", button: "left", x: x + 3, y });
 	await until(() => !!h.plan().tasks[0].approved, "Plan acceptance through the inline action");
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);

@@ -13,6 +13,29 @@ unrelated npm package. A future `@cmdv/pi-pair` publication needs separate npm
 access and a package/lockfile rename; it is not needed here. Installing public
 npm dependencies does not require npm publishing access.
 
+## Repository protections
+
+Active GitHub rulesets protect `main`: changes must come through a PR, and
+force pushes and deletion are blocked, including for Cmdv. Only Cmdv can merge.
+The `checks` job from GitHub Actions is required, with an explicit PR-only CI
+bypass for Cmdv; it does not permit direct pushes to `main`. No second-person
+approval is required, so Cmdv can merge their own PRs.
+
+All tags are restricted to Cmdv for creation, updates and deletion. That retains
+the one-time pre-publication tag replacement below; published tags must still
+never be moved. These rules are GitHub settings, not files applied by checkout.
+
+`publish.yml` additionally requires both the original actor and the actor
+requesting a rerun to be Cmdv, including on each publishing job. The automated
+GitHub Release is still created by the workflow's restricted token after Cmdv
+pushes the tag; no GitHub App bypass is granted for branch or tag writes.
+
+Cmdv is the only repository collaborator with write/admin access. GitHub's
+manual release permission follows write access: granting someone write/admin
+access also grants manual release permissions, even with protected tags. Keep
+contributors without repository write access if releases must remain exclusive
+to Cmdv; they can still submit PRs from forks.
+
 ## Before the first public release
 
 The first public version remains **0.1.0**. The old `v0.1.0` tag predates this
@@ -101,12 +124,16 @@ dispatch. It is also a reusable workflow called by `publish.yml` for tag
 releases, so there is only one tag pipeline. Node **22.19.0** is used throughout
 checks, packaging and Marketplace publication.
 
-The backend TypeScript check/full test suite and VS Code TypeScript check run
-first. Only after they pass does CI validate matching backend/VS Code/Emacs
-versions and a tag equal to `v` plus that version. It builds an npm tarball and
-VSIX, inspects their contents, smoke-tests the installed backend with Pi 1.7.0,
-exercises the Bash WASM parser and starts the installed Neovim bridge. Artifacts
-are uploaded as `pi-pair-packages`, retained for **14 days**.
+Branch pushes, pull requests and manual dispatch run only the backend
+TypeScript check/full test suite and VS Code TypeScript check. They do not
+build or upload release artifacts.
+
+Only `publish.yml` opts into `build_artifacts` for a `v*` tag release. After the
+checks pass, it validates matching backend/VS Code/Emacs versions and a tag
+equal to `v` plus that version. It builds an npm tarball and VSIX, inspects their
+contents, smoke-tests the installed backend with Pi 1.7.0, exercises the Bash
+WASM parser and starts the installed Neovim bridge. Artifacts are uploaded as
+`pi-pair-packages`, retained for **14 days**.
 
 For a tag release, the Marketplace job downloads that run's checked VSIX and
 uses pinned **vsce 4.1.1** with `--oidc --packagePath`; it does not rebuild or

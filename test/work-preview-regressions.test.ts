@@ -7,7 +7,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { Shell } from "../src/app/session.ts";
 import { defaultProfile } from "../src/core/work/profile.ts";
-import { harness, KEY, call } from "./fixtures/shell.ts";
+import { harness, KEY, call, until } from "./fixtures/shell.ts";
 
 type Harness = Awaited<ReturnType<typeof harness>>;
 const owner = (h: Harness) => (h.session.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === "pi-pair") as { data?: { subject?: string } } | undefined)?.data?.subject;
@@ -59,7 +59,8 @@ for (const existing of [false, true]) test(`an unowned Work's Changes reads its 
 	await page("<"); assert.doesNotMatch(h.text(), /The owning Work no longer exists/);
 	assert.match(h.text(), / 1\/2  <  >/); assert.match(h.text(), /Historical handback 1/); assert.match(h.text(), /a.txt/);
 	await page(">"); assert.match(h.text(), / 2\/2  <  >/); assert.match(h.text(), /Historical handback 2/);
-	h.click("~ a.txt"); h.key("v"); assert.match(h.text(), /1\s+│ - before/); assert.match(h.text(), /1 │ \+ snapshot 2/);
+	h.state.bridgeGate = async (method, args) => { if (method === "diff" && args.phase === "review") throw new Error("Use the saved local reader"); };
+	h.click("~ a.txt"); h.key(KEY.enter); await until(() => /1\s+│ - before/.test(h.text()), "saved local comparison"); assert.match(h.text(), /1\s+│ - before/); assert.match(h.text(), /1 │ \+ snapshot 2/);
 	h.key(KEY.esc);
 	assert.equal(owner(h), expectedOwner); assert.equal(h.state.contracts.length, turns);
 	assert.deepEqual(h.snapshot(), before, "review browsing never mutates saved Work or snapshots");

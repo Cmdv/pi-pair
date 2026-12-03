@@ -295,7 +295,7 @@ export function reviewCard(c: Ctx, m: Review, width: number, maxH: number, close
 	const view = { top: m.top, rows: m.rows, end: 0 };
 	const files = visible.map((index) => {
 		const item = m.files[index], on = index === m.selected, marked = item.records.filter((record) => m.reviewed.has(record)).length;
-		const status = item.records.some((record) => record.unavailable) ? "unavailable" : m.missing.has(item.path) ? "missing" : item.records.some((record) => record.changedSince) ? "changed since" : `${item.records.length} diff${item.records.length === 1 ? "" : "s"}`;
+		const status = item.records.some((record) => record.unavailable) ? m.missing.has(item.path) ? "deleted" : "unavailable" : m.missing.has(item.path) ? "missing" : item.records.some((record) => record.changedSince) ? "changed since" : `${item.records.length} diff${item.records.length === 1 ? "" : "s"}`;
 		const symbol = marked === item.records.length ? "✓" : marked ? "◐" : "○", tone = on ? "controlFocus" : "text";
 		const label = `${on ? p.fg(m.pane === "files" ? "controlFocus" : "selection", "▌") : " "} ${p.fg(m.overview && marked ? "taskGreen" : tone, symbol)} ${p.fg(tone, safeText(item.path))}`;
 		return spread(label, p.fg("dim", status), w);
@@ -307,8 +307,8 @@ export function reviewCard(c: Ctx, m: Review, width: number, maxH: number, close
 		p.fg("accent", safeText(selected.path)),
 		p.fg("muted", safeText(file.why ?? "No explanation was recorded for this file.")),
 		...(m.overview ? [] : [p.fg("text", `Diff ${(m.comparisons.get(m.selected) ?? 0) + 1} of ${selected.records.length} · requests ${file.requests?.join(", ") ?? "unknown"}${m.reviewed.has(file) ? " · reviewed" : ""}`)]),
-		...(m.missing.has(file.path) ? [p.fg("warning", "Current file missing; the recorded diff is still available.")] : file.changedSince ? [p.fg("warning", "Source changed since this snapshot; this is not the current file.")] : []),
-		p.fg(file.unavailable ? "warning" : "dim", safeText(m.status)),
+		...(m.missing.has(file.path) ? [p.fg("warning", file.unavailable ? "File no longer exists on disk; no recorded diff is available." : "Current file missing; the recorded diff is still available.")] : file.changedSince ? [p.fg("warning", "Source changed since this snapshot; this is not the current file.")] : []),
+		p.fg(file.unavailable ? "warning" : "dim", safeText(file.unavailable ?? m.status)),
 		p.fg("dim", m.overview ? "First recorded version → selected interval" : "Recorded before → model result"),
 	] : [p.fg("dim", !m.files.length ? safeText(m.notice) : "No comparison selected.")];
 	const details = detail.flatMap((text) => wrap(text, w));

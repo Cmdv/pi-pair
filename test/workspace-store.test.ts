@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
@@ -18,6 +18,9 @@ test("absent inspection is empty without initialization; writers must explicitly
 	assert.equal(store.inspect(), undefined); assert.equal(existsSync(join(root, ".pi")), false);
 	await assert.rejects(store.createPlan(source), WorkspaceLeaseError);
 	store.acquire(); assert.equal(store.inspect(), undefined); assert.equal(existsSync(store.stateFile), false);
+	writeFileSync(store.stateFile, "", { mode: 0o600 });
+	assert.equal(store.inspect(), undefined, "an initial schema not yet committed is still absent data");
+	assert.equal(readFileSync(store.stateFile).length, 0, "inspection never initializes the empty database");
 	const result = await store.createPlan(source);
 	assert.equal(result.committed, true); assert.equal(result.value.revision, 1);
 	assert.equal(store.dir, join(store.root, ".pi", "pi-pair"));
@@ -384,6 +387,14 @@ test("state-file symlinks and replaced storage targets fail closed", async (t) =
 	unlinkSync(store.stateFile); symlinkSync(outside, store.stateFile);
 	assert.throws(() => store.inspect(), /Unsafe workspace file/); await assert.rejects(store.createWork({ title: "No escape" }), /Unsafe workspace file/); assert.equal(readFileSync(outside, "utf8"), original);
 	unlinkSync(store.stateFile); writeFileSync(store.stateFile, original);
+	for (const suffix of ["-journal", "-wal", "-shm"]) {
+		const sidecar = store.stateFile + suffix;
+		linkSync(outside, sidecar);
+		assert.throws(() => store.inspect(), /Unsafe workspace file/);
+		await assert.rejects(store.createWork({ title: "No hardlinked sidecar" }), /Unsafe workspace file/);
+		unlinkSync(sidecar);
+	}
+	assert.equal(readFileSync(outside, "utf8"), original);
 	renameSync(store.dir, `${store.dir}-moved`); mkdirSync(store.dir);
 	await assert.rejects(store.createWork({ title: "No target refresh" }), /storage target changed/);
 	renameSync(store.dir, `${store.dir}-foreign`); renameSync(`${store.dir}-moved`, store.dir);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { backgroundAnsi, foregroundAnsi, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { foregroundAnsi, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { Shell } from "../src/app/session.ts";
 import { unreadKey } from "../src/app/requests/routing.ts";
 import { Permissions } from "../src/permissions/index.ts";
@@ -26,7 +26,7 @@ function context(t: TestContext, h: Harness, id = h.workId) {
 	const nav = new Proxy({ newInput: () => textEditor(h.screen, h.theme), modal: (modal: Modal) => { s.modal = modal; }, close: () => { s.modal = undefined; } }, { get(target, key) { return target[key as keyof typeof target] ?? (() => actions.push(String(key))); } }) as unknown as Nav;
 	return { c, s, nav, actions, draw: (width = 120) => { c.w = width; return frame(c, nav, 40); } };
 }
-const explicit: Record<string, string> = { "New plan": "P", "New work": "W", "See cards": "o", "Set up learning": "u", "Begin task": "b", "Start learning": "l", "Write lesson": "t", "Check my changes": "k" };
+const explicit: Record<string, string> = { "New plan": "P", "New work": "W", "See cards": "o", "Set up learning": "u", "Begin task": "b", "Start learning": "l", "Write lesson": "t", "Check my changes": "k", "Show brief": "b" };
 function verify(rects: Rect[], name: string) {
 	const used = new Map<string, string>();
 	for (const rect of rects.filter((rect) => rect.label && rect.act)) {
@@ -34,7 +34,7 @@ function verify(rects: Rect[], name: string) {
 		assert.ok(key, `${name}: ${label} has no key`);
 		assert.equal(used.has(key), false, `${name}: ${key} is shared by ${used.get(key)} and ${label}`); used.set(key, label);
 		assert.notEqual(key, "r", `${name}: Reply owns r`);
-		if (rect.id === "activity:error") { assert.equal(label, "View"); assert.ok(["v", "e", "!"].includes(key)); continue; }
+		if (rect.id === "activity:error") { assert.equal(label, "View"); assert.equal(key, "v"); continue; }
 		if (["<", ">", "enter", "?"].includes(key)) continue;
 		assert.ok(key === label[0].toLowerCase() || key === explicit[label], `${name}: unexpected ${key} for ${label}`);
 		if (RESERVED.includes(key)) assert.ok(name.startsWith("Settings section") && label === "Show files" && key === "s", `${name}: ${label} shadows a global`);
@@ -48,11 +48,11 @@ test("plain mnemonics paint red in place and creation actions show Shift explici
 	assert.equal(hotkeys(["Keep"]).get("Keep"), 0, "k is no longer a global help shortcut");
 	assert.deepEqual([...hotkeys(["Start work", "Second action", "Learning", "Filter", "Change order", "Open step", "Review changes", "New task"])], [["Learning", 0], ["Filter", 0], ["Change order", 0], ["Open step", 0], ["New task", 0]]);
 	const h = await harness(t), { c } = context(t, h), sheet = new Sheet();
-	chips(c, sheet, ["New plan", "New work", "Change order", "Set up learning"], () => {}, { keys: { "New plan": "P", "New work": "W", "Set up learning": "u" } });
-	assert.equal(stripTerminalSequences(sheet.lines[0]).trim().replace(/\s+/g, " "), "⇧P New plan ⇧W New work Change order Set up learning");
-	assert.deepEqual(sheet.rects.map(r => r.key), ["P", "W", "c", "u"]);
+	chips(c, sheet, ["New plan", "New work", "Change order", "Set up learning", "Check my changes", "Show brief"], () => {}, { keys: { "New plan": "P", "New work": "W", "Set up learning": "u", "Check my changes": "k", "Show brief": "b" } });
+	assert.equal(sheet.lines.map(stripTerminalSequences).join(" ").trim().replace(/\s+/g, " "), "⇧P New plan ⇧W New work Change order Set up learning Check my changes Show brief");
+	assert.deepEqual(sheet.rects.map(r => r.key), ["P", "W", "c", "u", "k", "b"]);
 	const red = foregroundAnsi(paletteFor(h.theme).key, h.theme.getColorMode()), painted = sheet.lines.join("\n").replace(/\x1b\[(?:48;[0-9;]*|49|1|22)m/g, "");
-	for (const letter of ["⇧P", "⇧W", "C", "u"]) assert.ok(painted.includes(`${red}${letter}`), JSON.stringify(painted));
+	for (const letter of ["⇧P", "⇧W", "C", "u", "k", "b"]) assert.ok(painted.includes(`${red}${letter}`), JSON.stringify(painted));
 });
 
 for (const expectation of ["answer", "code"] as const) test(`every page's actual actions use unique mnemonic keys (${expectation} step)`, async (t) => {
@@ -109,8 +109,8 @@ test("Work cards, completion, Finish and failure controls stay collision-free", 
 	c.shell.conversation.toolStart({ type: "tool_execution_start", toolCallId: "failure", toolName: "read", args: { path: "missing.txt" } }, { subject: h.workId, key: "work", place: "work", label: "First" }, scope);
 	c.shell.conversation.toolEnd({ type: "tool_execution_end", toolCallId: "failure", toolName: "read", result: { content: [{ type: "text", text: "File unavailable. Choose another file." }], details: {} }, isError: true });
 	const normal = verify((draw(), s.navRects), "user Work with code and a failure");
-	assert.equal(normal.get("v"), "Verify code", JSON.stringify([...normal])); assert.equal(normal.get("c"), "Complete task"); assert.equal(normal.get("o"), "See cards");
-	assert.equal(normal.has("a"), false); assert.equal(normal.has("d"), false); assert.equal(normal.get("e"), "View", "the failure reader avoids Verify code's v");
+	assert.equal(normal.get("k"), "Check my changes", JSON.stringify([...normal])); assert.equal(normal.get("c"), "Complete task"); assert.equal(normal.get("o"), "See cards");
+	assert.equal(normal.has("a"), false); assert.equal(normal.has("d"), false); assert.equal(normal.get("v"), "View", "View keeps v beside Check my changes and Interval");
 	const card = Object.values(h.work().cards)[0]; s.workCards = { group: `card:${card.id}`, card: card.id };
 	h.write("a.txt", "a saved change\n");
 	await until(() => { draw(); return s.navRects.some((rect) => rect.label === "Check my changes" && !!rect.act); }, "saved change is observed");
@@ -143,8 +143,7 @@ test("the connector and right-aligned reply chip keep Settings and the header ta
 	const reply = { subject: h.planId, key: "plan", place: "plan" as const, label: "Plan Flow" }, key = unreadKey(reply);
 	s.replyHomes.set(key, reply); s.unread.add(key);
 	for (const width of [38, 80, 120]) {
-		const rows = draw(width), raw = rows[1], row = stripTerminalSequences(raw), palette = paletteFor(h.theme), mode = h.theme.getColorMode();
-		assert.ok(raw.replace(/\x1b\[(?:48;[0-9;]*|49|1|22)m/g, "").includes(`${foregroundAnsi(palette.key, mode)}S`)); assert.ok(!raw.includes(backgroundAnsi(palette.chip, mode)), "no button fill");
+		const rows = draw(width), row = stripTerminalSequences(rows[1]);
 		assert.match(row, /▎\s+Settings\s*$/); assert.match(stripTerminalSequences(rows[2]), /New reply — Plan/);
 		const cue = s.rects.find(r => r.id === "return:reply")!, settings = s.rects.find(r => r.id === "utility:settings")!;
 		assert.equal(settings.key, "s"); assert.equal(settings.x, width - 2 - "Settings".length); assert.equal(settings.w, "Settings".length); assert.equal(settings.y, 1); assert.equal(cue.y, 2); assert.equal(cue.x + cue.w, settings.x + settings.w); assert.equal(row.slice(settings.x, settings.x + settings.w).trim(), "Settings");

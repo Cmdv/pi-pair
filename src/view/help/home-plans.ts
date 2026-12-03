@@ -113,7 +113,7 @@ export const homePlanHelp: HelpProvider = context => {
 					...(!task.accepted && !context.plan!.closed && !context.plan!.drafting ? ["A **draft** is a task not yet accepted. Changes to its details or answers can require you to accept it again."] : []),
 				] }, ...(task.questions ? [questions(context)] : []), { id: "plan-brief", topic: "dialog:plan-brief" as const, title: "Brief and Research", paragraphs: [list(
 					"**Brief** holds the instructions for carrying out this task.", "**Research** holds saved findings.",
-				), "`View brief` opens them without accepting the task or starting work."] }] : []),
+				), "`Show brief` opens them without accepting the task or starting work."] }] : []),
 				...(context.plan?.linkedWorks ? [{ id: "linked-works", topic: "dialog:manage-plan" as const, title: "Linked Works", paragraphs: [
 					`**Works doing this task** lists ${count(context.plan.linkedWorks, "Work")} using this Plan. Their states describe each Work's own progress, not the Plan's Accept flag.`,
 					list("Task changes affect the **shared Plan** seen by these Works.", "Each Work keeps its own progress. Opening a Work here only browses it."),

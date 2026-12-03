@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { assertGlobalWorkspaceSchema, initializeGlobalWorkspaceSchema } from "./schema.ts";
 import { WorkspaceSqliteReader, WorkspaceSqliteWriter } from "../sqlite/connection.ts";
+import { isEmptyWorkspaceDatabase } from "../sqlite/schema.ts";
 
 const require = createRequire(import.meta.url);
 // Independent sessions share SQLite; only their short transactions serialize.
@@ -12,16 +13,18 @@ const BUSY_TIMEOUT_MS = 5000;
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 const identity = (stat: { dev: number | bigint; ino: number | bigint }) => `${stat.dev}:${stat.ino}`;
 
-function regular(file: string): BigIntStats | undefined {
+function regular(file: string, sidecar = false): BigIntStats | undefined {
 	try {
 		const stat = lstatSync(file, { bigint: true });
+		// SQLite may unlink a sidecar while this stat is in progress; the DB itself must stay linked.
+		if (sidecar && stat.isFile() && stat.nlink === 0n) return undefined;
 		if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1n) throw new Error(`Unsafe workspace file: ${file}`);
 		return stat;
 	} catch (error) { if (missing(error)) return undefined; throw error; }
 }
 function sidecars(file: string): boolean {
 	let found = false;
-	for (const suffix of ["-journal", "-wal", "-shm"]) if (regular(file + suffix)) found = true;
+	for (const suffix of ["-journal", "-wal", "-shm"]) if (regular(file + suffix, true)) found = true;
 	return found;
 }
 function locations(agentDirectory: string): { paths: string[]; identities: string[]; file: string } | undefined {
@@ -49,7 +52,7 @@ export function openGlobalWorkspaceReader(agentDirectory: string): WorkspaceSqli
 	const target = locations(agentDirectory); if (!target) return undefined;
 	const opened = regular(target.file);
 	if (!opened) {
-		if (sidecars(target.file)) throw new Error("Orphaned SQLite sidecars exist without a workspace database; inspect them before opening one.");
+		if (sidecars(target.file) && !regular(target.file)) throw new Error("Orphaned SQLite sidecars exist without a workspace database; inspect them before opening one.");
 		return undefined;
 	}
 	let db: DatabaseSync | undefined;
@@ -57,7 +60,12 @@ export function openGlobalWorkspaceReader(agentDirectory: string): WorkspaceSqli
 		sidecars(target.file);
 		const Database = driver(); db = new Database(target.file, { readOnly: true, timeout: BUSY_TIMEOUT_MS });
 		const reader = new WorkspaceSqliteReader(db, target.file, target.paths, target.identities, identity(opened));
-		reader.read(assertGlobalWorkspaceSchema); return reader;
+		const initialized = reader.snapshot((db) => {
+			if (isEmptyWorkspaceDatabase(db)) return false;
+			assertGlobalWorkspaceSchema(db); return true;
+		});
+		if (!initialized) { reader.close(); return undefined; }
+		return reader;
 	} catch (error) { db?.close(); throw error; }
 }
 
@@ -67,7 +75,7 @@ export function openGlobalWorkspaceWriter(agentDirectory: string, guard: () => v
 	const target = locations(agentDirectory); if (!target) throw new Error("Global workspace directory is missing; initialize the workspace store first.");
 	const Database = driver(); let opened = regular(target.file);
 	if (!opened) {
-		if (sidecars(target.file)) throw new Error("Orphaned SQLite sidecars exist without a workspace database; inspect them before creating one.");
+		if (sidecars(target.file) && !regular(target.file)) throw new Error("Orphaned SQLite sidecars exist without a workspace database; inspect them before creating one.");
 		guard();
 		try {
 			const fd = openSync(target.file, constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);

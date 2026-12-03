@@ -193,7 +193,7 @@ test("Help from an inline custom answer and from Brief/Research restores text, c
 	readAndReturn(h, /1 answer not submitted yet/);
 	await h.edit(storage => storage.submitPlanAnswers(planToken(storage.inspect()!.plans[h.planId]), "1", { Q1: "My answe!r" }));
 	readAndReturn(h, /All answers are submitted/);
-	h.key("v"); readAndReturn(h, /The Brief describes how to carry out this task/);
+	h.key("b"); readAndReturn(h, /The Brief describes how to carry out this task/);
 	h.click("Research"); readAndReturn(h, /Research holds useful notes/, /The Brief describes/);
 	h.key(KEY.esc); assert.equal(h.state.editorText, "Keep Pi draft"); assert.deepEqual(h.errors, []);
 });
@@ -224,7 +224,7 @@ test("foreign projects and Plan previews show the viewed project and read-only g
 	assert.equal(c.project.id, location.projectId); assert.equal(c.item?.title, "Foreign Plan"); assert.equal(c.plan?.ready, true);
 	assert.match(article(c, "plan"), /preview from another project/);
 	assert.deepEqual(helpSections(c).map(section => section.id), ["plan"]);
-	assert.doesNotMatch(article(c, "plan"), /Submit answers|View brief|Reopen Plan|New task/);
+	assert.doesNotMatch(article(c, "plan"), /Submit answers|Show brief|Reopen Plan|New task/);
 	h.key("h"); h.click("Choose project"); readAndReturn(h, /A project is the folder your Plans and Work belong to/);
 	h.click("Manage"); readAndReturn(h, /Edit location changes where Pair looks/, /Current project names/);
 	h.click("○ Choose");

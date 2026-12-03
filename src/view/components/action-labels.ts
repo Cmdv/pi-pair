@@ -13,6 +13,6 @@ const names: Record<string, string> = {
 	"Skip setup": "Not now",
 	"Try again": "Continue setup",
 };
-export function actionLabel(label: string, workTask = false): string {
-	return workTask && label === "Check my changes" ? "Verify code" : names[label] ?? label;
+export function actionLabel(label: string): string {
+	return names[label] ?? label;
 }

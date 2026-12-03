@@ -3,7 +3,7 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { mixColors, stripTerminalSequences, truncateToWidth } from "@earendil-works/pi-tui";
 import { fitTo, rule, safeText, W, wrap, type Paint } from "../theme/paint.ts";
 import { paletteFor } from "../theme/palette.ts";
-import { RESERVED, type Sheet } from "./sheet.ts";
+import type { Sheet } from "./sheet.ts";
 
 export type ActivityMessage = { id: string; text: string; state?: "running" | "success" | "error" | "cancelled" };
 export type ActivityStatus = { title: string; text: string; nextSteps?: readonly string[]; expanded?: boolean; focused?: boolean; details?: readonly { text: string; focused?: boolean; disabled?: boolean }[] };
@@ -11,19 +11,9 @@ type Options = { theme: Theme; p: Paint; width: number; maxRows: number; active:
 // Live Activity has six content rows. Its heading and bottom rule are additional rows.
 const ACTIVITY_BODY_ROWS = 6;
 export const LIVE_ACTIVITY_ROWS = ACTIVITY_BODY_ROWS + 2;
-/** Prefer View's first letter without stealing a page action or the Interval's local View key. */
-export function errorAction(sheet?: Sheet) {
-	const used = new Set<string>(RESERVED);
-	const scan = (part?: Sheet): void => {
-		if (!part) return;
-		for (const rect of [...part.rects, ...part.stickyRects, ...(part.headRects ?? [])]) {
-			if (rect.key) used.add(rect.key);
-			if (rect.id.startsWith("change:file:")) used.add("v");
-		}
-		for (const child of [part.fixed, part.aboveFooter, part.side, part.rail, part.stepReader?.list, part.stepReader?.text]) scan(child);
-	};
-	scan(sheet);
-	return { id: "activity:error", key: ["v", "e"].find((key) => !used.has(key)) ?? "!", label: "View" } as const;
+/** View keeps one mnemonic regardless of panel contents or focus. */
+export function errorAction(_sheet?: Sheet) {
+	return { id: "activity:error", key: "v", label: "View" } as const;
 }
 /** Keep the reader's mnemonic visible even when there is no room for the summary or attention mark. */
 export function warningLine(p: Paint, width: number, summary: string, key = "v"): string {
@@ -45,7 +35,7 @@ export function mountLiveActivityStrip(sheet: Sheet, p: Paint, details: { label:
 	sheet.activity = (width, maxRows) => {
 		const rows = Math.max(0, Math.min(LIVE_ACTIVITY_ROWS, maxRows));
 		if (!rows) { sheet.activityRects = []; return []; }
-		const action = warning ? errorAction(sheet) : { id: "activity:details", key: details.label[0].toLowerCase(), label: details.label };
+		const action = warning ? errorAction() : { id: "activity:details", key: details.label[0].toLowerCase(), label: details.label };
 		sheet.activityRects = [{ ...action, x: 0, y: 0, w: width, h: rows, region: "page", mouseOnly: true, act: details.act }];
 		const lines: string[] = [], reserved = warning ? 1 : 0;
 		if (rows > reserved) lines.push(p.fg("borderMuted", width > 12 ? `╌╌ Activity ${rule(width - 12)}` : rule(width)));

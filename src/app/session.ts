@@ -276,7 +276,7 @@ export class Shell {
 		// Check my changes is already in the card's conversation as the check itself.
 		else if (message.role === "custom" && message.customType === ENTRY && (run.codeCheck && run.purpose === "feedback" || (message.details as { systemNote?: boolean } | undefined)?.systemNote)) return;
 		else if (message.role === "custom" && message.customType === ENTRY) { who = "You"; text = (message.details as { label?: string } | undefined)?.label ?? run.text; id = `${run.historyId}:request`; }
-		else if (message.role === "assistant") text = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
+		else if (message.role === "assistant" && message.stopReason !== "error") text = message.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("\n");
 		if (text.trim()) {
 			await this.remember(cwd, run, { id: id ?? `${run.historyId}:message:${sha256(Buffer.from(JSON.stringify(message)))}`, kind: "message", who, text, time: message.timestamp, ...(message.role === "custom" ? { action: true } : {}) });
 			if (who === "Model") run.hasReply = true;

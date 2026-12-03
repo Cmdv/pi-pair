@@ -236,50 +236,18 @@ function rejectUnusableSurfaceKeys(
   }
 }
 
-/**
- * The inline dialog's hotkey bindings, one printable character per decision.
- *
- * The schema checks *shape* only — an unknown decision name or a non-string
- * value is a load-time error like any other malformed field, because a
- * misspelled key would otherwise sit inert with no feedback. Whether a
- * well-formed string is a *usable* binding is `resolveDialogKeys`' question,
- * and it answers tolerantly: an unusable, reserved, or colliding entry keeps
- * its default letter and is reported, so a mistyped hotkey never reaches the
- * permission policy.
- */
+// Accept old configurations without restoring retired letter shortcuts.
 const dialogKeysSchema = z
   .strictObject({
-    approve: z.string().optional().meta({
-      description: "Key that approves the pending call once. Default: y.",
-    }),
-    approveSession: z.string().optional().meta({
-      description: "Key that approves for the rest of the session. Default: s.",
-    }),
-    approveSessionBoth: z.string().optional().meta({
-      description:
-        "Key that approves for the session in both directions. Default: b.",
-    }),
-    deny: z.string().optional().meta({
-      description: "Key that denies the pending call. Default: n.",
-    }),
-    denyWithReason: z.string().optional().meta({
-      description: "Key that denies and opens the reason editor. Default: r.",
-    }),
+    approve: z.string().optional(),
+    approveSession: z.string().optional(),
+    approveSessionBoth: z.string().optional(),
+    deny: z.string().optional(),
+    denyWithReason: z.string().optional(),
   })
   .meta({
-    description:
-      "Remaps the inline TUI permission dialog's decision hotkeys. Each value is one printable character.",
-    markdownDescription:
-      "Remaps the inline **TUI** permission dialog's decision hotkeys, which default to `y` / `s` / `b` / `n` / `r`.\n\nEach value is a single printable character — a lowercase letter, a digit, or a symbol. Digits are the usual choice for input-method-editor (IME) users, whose composition mode swallows letter keys before they reach the terminal.\n\n`j` and `k` are reserved for moving the dialog's highlight, uppercase is rejected (pi lowercases a key identifier, so `\"Y\"` would answer to `y`), and two decisions may not share a character. An entry that breaks one of those rules is ignored with a warning and its decision keeps its default letter.\n\nA project config replaces a global one's map entirely rather than merging entry by entry.",
-    examples: [
-      {
-        approve: "1",
-        approveSession: "2",
-        approveSessionBoth: "3",
-        deny: "4",
-        denyWithReason: "5",
-      },
-    ],
+    deprecated: true,
+    description: "Deprecated and ignored. Permission choices use Up/Down and Enter, or the mouse; letter shortcuts have been removed.",
   });
 
 const promptNotificationChannelSchema = z.enum(["bell", "osc9", "osc777"]);
@@ -440,9 +408,9 @@ export const unifiedConfigSchema = z
     showDiffs: z.boolean().optional().meta({ description: "Include a diff review when asking about an edit or write." }),
     doublePressToConfirm: z.boolean().optional().meta({
       description:
-        "Require a confirming second press of a decision hotkey in the inline permission dialog. Applies to TUI sessions only.",
+        "Require a confirming second Enter press on a permission choice. Applies to TUI sessions only.",
       markdownDescription:
-        "After the initial 500 ms input guard, a decision hotkey takes effect on one press by default. Set to `true` to require a second matching hotkey press. Applies only to the interactive **TUI**; Enter, mouse and the native selection dialog remain single-select.",
+        "After the initial 500 ms input guard, Enter selects a decision on one press by default. Set to `true` to require a second Enter press on the same choice. Changing choices or pressing another key cancels confirmation. Mouse and native selection dialogs remain single-select; rule and reason editors have their own submit actions.",
       default: false,
     }),
     permissionDialogKeys: dialogKeysSchema.optional(),
@@ -471,10 +439,9 @@ export const unifiedConfigSchema = z
     }),
     promptMaxRows: z.number().int().min(1).optional().meta({
       description:
-        "Maximum rows a permission prompt renders before eliding its evidence. Omit to use the default (24).",
+        "Maximum visible detail rows in a compact permission prompt. Omit to fill the available detail area.",
       markdownDescription:
-        "Maximum compact TUI prompt rows (default 24), also bounded by the terminal height. Evidence remains scrollable; Tab or Ctrl+O expands details. A viewport too small to review cannot approve.",
-      default: 24,
+        "Limits the compact details viewport. The dialog grows with its content up to 55% of the Pair window, then scrolls. Tab or Ctrl+O expands details. A viewport too small to review cannot approve.",
     }),
     promptFieldMaxWidth: z.number().int().min(1).optional().meta({
       description:

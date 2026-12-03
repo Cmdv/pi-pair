@@ -53,6 +53,11 @@ test("public preparation joins the feed without displacing the tool that is actu
 	for (let i = 0; i < 30; i++) { log.toolStart(start(`bounded-${i}`, "read", { path: `${i}.ts` })); log.toolEnd(end(`bounded-${i}`)); }
 	assert.equal(log.activities(work).length, 24); assert.equal(log.activities(work)[0].text, "read 18.ts");
 	assert.equal(log.activities(work).at(-1)?.text, "Working…", "returning to the model is a new chronological entry");
+	for (const name of ["edit", "write"]) {
+		const id = `failed-${name}`;
+		log.toolStart(start(id, name, { path: "a.ts" })); log.toolEnd(end(id, true));
+		assert.ok(!log.page("work").some((item) => item.id === id), "failed edits and writes are not saved-file notes");
+	}
 });
 
 test("working, generic thinking, concise public replies and preparation push the same transient feed", () => {
@@ -124,12 +129,18 @@ test("activity is owned by the original home and exact request scope; settle/res
 	const inspection = log.inspectFailure("another", routeScope)!;
 	assert.equal(inspection.text, "Private output");
 	log.toolStart(start("unfinished", "pair_ask"), route, routeScope); log.settle();
-	assert.equal(log.failure(["route"], routeScope)?.id, "another", "settlement clears the live feed, not the error");
+	assert.equal(log.failure(["route"], routeScope), undefined, "settlement clears a handled tool error with the feed");
 	inspection.dismiss(); inspection.dismiss();
 	assert.equal(log.failure(["route"], routeScope), undefined, "dismissing the latest failure never reveals an older error");
 	assert.equal(log.inspectFailure("fresh-failure", routeScope), undefined, "a newer error replaces the previous warning, not a hidden queue");
 	log.toolEnd(end("another", true)); log.toolEnd(end("unfinished", true));
 	assert.equal(log.failure(["route"], routeScope), undefined, "late results after stopping cannot restore warnings");
+	log.end({ ...assistant([{ type: "text", text: "Technical failure text" }]), stopReason: "error", errorMessage: "Provider stopped the request" }, "fatal", routeScope);
+	log.settle(); assert.equal(log.failure(["route"], routeScope)?.id, "fatal:error", "an error that stops the request remains viewable");
+	assert.equal(log.inspectFailure("fatal:error", routeScope)?.text, "Provider stopped the request");
+	assert.doesNotMatch(JSON.stringify(log.page("route")), /Provider stopped|Technical failure/);
+	log.end(assistant([{ type: "text", text: "Recovered after a retry" }])); log.settle();
+	assert.equal(log.failure(["route"], routeScope), undefined, "a recovered provider error clears too");
 	log.toolStart(start("restored", "pair_ask"), route, routeScope); log.toolEnd(end("restored", true)); log.restore([]);
 	assert.equal(log.failure(["route"], routeScope), undefined, "restoration never revives an execution warning");
 });
@@ -377,7 +388,7 @@ test("real Pi retains whole-Plan failures alongside the native prompt loader bef
 	} finally { gate.release(); finish.release(); await running; }
 	assert.equal(h.state.workingMessage, undefined); await until(() => !h.text().includes("read a.txt"), "activity closing");
 	assert.match(h.text(), /Details\s+Try again/); assert.doesNotMatch(h.text(), /╌╌ Activity/);
-	h.key("d"); assert.match(h.text(), /bash node/); h.click("Dismiss", true);
+	h.key("d"); assert.match(h.text(), /ERROR line 0/, "the unfinished outline keeps its recovery details, not a stale tool banner"); h.click("Dismiss", true);
 	assert.doesNotMatch(h.text(), /Details\s+Try again/, "dismissing the latest error cannot reveal earlier errors");
 	await until(() => !h.draw().map(stripTerminalSequences).join("\n").includes("╌"), "idle Activity borders fully disappear");
 	assert.equal(Object.keys(h.snapshot().works).length, 0, "Plan-only activity creates no Work or semantic history");
@@ -410,7 +421,7 @@ test("Plan task Activity has six content rows while drafting and releases them o
 	assert.equal(panel().top, -1); assert.doesNotMatch(h.text(), /Details\s+Try again/, "the retry's success clears the failure"); assert.deepEqual(h.errors, []);
 });
 
-test("Work restores the active feed on detours and retains an unacknowledged failure after settlement", async (t) => {
+test("Work restores the active feed on detours and clears its failure warning after settlement", async (t) => {
 	const inspected = t.mock.method(Conversation.prototype, "inspectFailure");
 	const h = await harness(t, { editor: true }), block = h.block("abort"), paused = h.block("release", [call("abort-warning", "read", { path: "missing.txt" })]), edited = h.block("release", [
 		call("again", "write", { path: "a.txt", content: "second live snapshot\n" }),
@@ -426,16 +437,18 @@ test("Work restores the active feed on detours and retains an unacknowledged fai
 		assert.match(h.text(), /Changes in progress\.[\s\S]*~ a\.txt/);
 		assert.equal(h.snapshot().reviews?.[h.workId]?.length ?? 0, 0, "live publication does not persist an unsettled receipt");
 		assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0, "completed edits do not open previews");
-		// Into the Interval by keyboard (the request is still held): its first file, then the local diff.
-		h.draw(); h.key(KEY.left); h.key(KEY.right); h.key(KEY.right); h.key("v"); assert.match(h.text(), /first live snapshot/);
+		// Enter retains editor-first opening, with a local saved comparison when the editor refuses it.
+		h.state.bridgeGate = async (method, args) => { if (method === "diff" && args.phase === "review") throw new Error("Use the saved local reader"); };
+		h.draw(); h.key(KEY.left); h.key(KEY.right); h.key(KEY.right); h.key(KEY.enter);
+		await until(() => /first live snapshot/.test(h.text()), "first saved comparison");
 		edited.release(); await paused.entered;
 		assert.equal(h.result("again").isError, false); assert.equal(h.result("new-file").isError, false);
 		assert.match(h.text(), /first live snapshot/); assert.doesNotMatch(h.text(), /\+second live snapshot/, "new edits do not replace the open reader");
 		h.key(KEY.esc);
 		assert.match(h.text(), /~ a\.txt/); assert.match(h.text(), /\+ b\.txt/);
 		assert.doesNotMatch(h.text(), /a\.txt[^\n]*✓/, "reviewing the earlier snapshot does not review the later edit");
-		h.key("v"); assert.match(h.text(), /second live snapshot/); assert.doesNotMatch(h.text(), /\+first live snapshot/);
-		assert.equal(h.state.views.filter(([method]) => method === "diff").length, 0);
+		h.key(KEY.enter); await until(() => /second live snapshot/.test(h.text()), "updated saved comparison"); assert.doesNotMatch(h.text(), /\+first live snapshot/);
+		assert.equal(h.state.views.filter(([method, args]) => method === "diff" && args.phase === "review").length, 2);
 		h.key(KEY.esc); h.key(KEY.left);
 		const before = h.snapshot(), requests = h.state.contracts.length, footer = foreground(h.draw().at(-1)!);
 		assert.doesNotMatch(footer, /Continue|More/);
@@ -455,20 +468,29 @@ test("Work restores the active feed on detours and retains an unacknowledged fai
 		h.key("h"); assert.doesNotMatch(h.text(), /Working…/);
 		h.key("w"); assert.match(h.text(), /Working…/);
 		paused.release(); await block.entered; assert.match(h.text(), /!!  read missing\.txt failed\s+View/);
+		const redV = foregroundAnsi(paletteFor(h.theme).key, h.theme.getColorMode()) + "V";
+		h.click("~ a.txt");
+		for (const folded of [false, true]) {
+			if (folded) h.key("]");
+			assert.ok(h.draw().some((line) => stripTerminalSequences(line).includes("read missing.txt failed") && line.includes(redV)), "View always highlights V");
+			h.key("v"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/, "v opens the warning, including from Interval"); h.key(KEY.esc);
+		}
+		h.key("]");
 		h.resize(16); const compact = h.draw().map(stripTerminalSequences), body = activityBodyRows(compact);
 		assert.ok(body > 0 && body < 6, compact.join("\n")); assert.match(compact.join("\n"), /!!  read missing\.txt failed\s+View/);
+		assert.ok(h.draw().some((line) => stripTerminalSequences(line).includes("read missing.txt failed") && line.includes(redV)), "resizing keeps the red V");
 		h.resize(48); assert.equal(activityBodyRows(h.draw().map(stripTerminalSequences)), 6);
-		h.key("i"); assert.equal(h.key("!"), false, "the native prompt keeps punctuation");
+		h.key("i"); assert.equal(h.key("v"), false, "the native prompt keeps v"); assert.equal(h.key("!"), false, "the native prompt keeps punctuation");
 		const rows = h.draw().map(stripTerminalSequences), y = rows.findIndex(line => /!!  read missing\.txt failed\s+View/.test(line));
 		h.mouse({ type: "click", button: "left", x: rows[y].indexOf("View", rows[y].indexOf("read missing.txt failed")), y });
-		assert.equal(inspected.mock.calls.length, 1, "clicking the trailing View reaches the visible error"); assert.ok(inspected.mock.calls[0].result, "the captured failure is readable"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/);
+		assert.equal(inspected.mock.calls.length, 3, "keyboard and trailing View click reach the visible error"); assert.ok(inspected.mock.calls[0].result, "the captured failure is readable"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/);
 	} finally { edited.release(); paused.release(); await h.session.abort(); await running; await h.turn(); }
 	assert.match(h.text(), /Tool error[\s\S]*missing.txt/, "settlement does not remove the open error snapshot");
 	h.key(KEY.esc); assert.doesNotMatch(h.text(), /╌╌ Activity|Changes in progress\./);
-	assert.match(h.text(), /!!  read missing\.txt failed\s+View/, "settlement does not acknowledge the failure");
+	assert.doesNotMatch(h.text(), /!!  read missing\.txt failed\s+View/, "the warning ends with Activity");
 	h.key(KEY.esc); // Leave the restored native composer before navigating again.
-	h.key("!"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/, "the failure remains inspectable");
-	h.click("Dismiss", true); assert.doesNotMatch(h.text(), /!!  read missing\.txt failed\s+View/, "only dismissal acknowledges it");
+	h.key("!"); assert.doesNotMatch(h.text(), /Tool error/, "the finished request has no stale warning action");
+	assert.equal(h.result("abort-warning").isError, true, "clearing the banner preserves the failed call in Pi's history");
 	assert.equal(h.snapshot().reviews?.[h.workId].length, 1);
 	assert.equal(h.snapshot().reviews?.[h.workId][0].files.length, 2, "settlement saves the live slice once");
 	assert.ok(h.snapshot().reviews?.[h.workId][0].files.every((file) => file.requests?.length === 1));
@@ -529,8 +551,11 @@ test("Work restores the active feed on detours and retains an unacknowledged fai
 	// Scroll back to the newest reply explicitly.
 	h.mouse({ type: "wheel", x: 50, y: 12, wheelDelta: 10_000 }); assert.match(h.text(), /User context checked/);
 	await h.setSettings({ driver: "model" });
-	await h.say("Hand back the context", [call("viewport-report", "pair_report", { status: "implemented", summary: "Context reviewed.", checks: "No source changes.", commitMessage: "docs: record context review" })]);
+	await h.say("Hand back the context", [call("handback-missing", "read", { path: "missing.txt" })],
+		[call("viewport-report", "pair_report", { status: "implemented", summary: "Context reviewed.", checks: "No source changes.", commitMessage: "docs: record context review" })]);
 	assert.equal(h.result("viewport-report")?.isError, false, `${JSON.stringify(h.result("viewport-report"))}\n${h.text()}`);
+	assert.equal(h.result("handback-missing").isError, true);
+	assert.doesNotMatch(h.text(), /!!  read missing\.txt failed\s+View/, "a completed handback clears its tool warning too");
 	assert.doesNotMatch(h.text(), /╌╌ Next/); assert.match(h.text(), /Complete task/);
 	const next = viewport(); assert.equal(next.top, next.total - next.height, "the handback and its short chat note share the conversation viewport");
 	const release = h.block("release", [{ type: "text", text: "Viewport tail marker." }]);
@@ -544,7 +569,16 @@ test("Work restores the active feed on detours and retains an unacknowledged fai
 	const closed = viewport(); assert.equal(closed.height, next.height, "all chat rows are available again");
 	assert.equal(closed.top, closed.total - closed.height, "the chat follows its tail");
 	assert.match(h.text(), /Viewport tail marker/);
-	assert.equal(h.state.editorText, "Keep this unsent draft"); assert.deepEqual(h.errors, []);
+	assert.equal(h.state.editorText, "Keep this unsent draft");
+	await h.say("Try the interrupted provider", async () => { throw new Error("FIXTURE_PROVIDER_STOP"); });
+	assert.match(h.text(), /!!\s+Request failed\s+View/, "a provider error that stops Activity keeps a reader");
+	h.key("!"); assert.match(h.text(), /Activity details[\s\S]*FIXTURE_PROVIDER_STOP/);
+	h.click("Close", true); assert.match(h.text(), /!!\s+Request failed\s+View/);
+	assert.doesNotMatch(JSON.stringify(h.record().history), /FIXTURE_PROVIDER_STOP/);
+	assert.ok(h.session.messages.some((message: any) => message.role === "assistant" && message.errorMessage?.includes("FIXTURE_PROVIDER_STOP")), "Pi keeps the original error");
+	await h.say("Continue after the failure", [{ type: "text", text: "Explicit retry completed." }]);
+	assert.doesNotMatch(h.text(), /Request failed|FIXTURE_PROVIDER_STOP/);
+	assert.deepEqual(h.errors, []);
 });
 
 test("live Changes survives an external write, resize and Escape, and still reviews project files", async (t) => {
@@ -563,7 +597,7 @@ test("live Changes survives an external write, resize and Escape, and still revi
 		assert.doesNotMatch(h.text(), /Pair error|Everywhere/);
 		more.release(); await finish.entered; assert.equal(h.result("inside").isError, false);
 		assert.match(h.text(), /Some changes aren't shown[\s\S]*\+ inside\.txt/);
-		h.click("+ inside.txt"); h.key("v"); assert.match(h.text(), /project result/); h.key(KEY.esc);
+		h.click("+ inside.txt"); h.key(KEY.enter); await until(() => /project result/.test(h.text()), "project saved comparison"); h.key(KEY.esc);
 		assert.doesNotMatch(h.text(), /Pair error/);
 	} finally { more.release(); finish.release(); await running; }
 	const [receipt] = h.snapshot().reviews![h.workId];

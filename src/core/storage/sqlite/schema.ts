@@ -4,6 +4,13 @@ import type { DatabaseSync } from "node:sqlite";
 const APPLICATION_ID = 0x50504149; // PPAI
 const VERSION = 1;
 
+/** Check within a snapshot: a new file may be visible before its first schema commits. */
+export function isEmptyWorkspaceDatabase(db: DatabaseSync): boolean {
+	return db.prepare("PRAGMA application_id").get()?.application_id === 0
+		&& db.prepare("PRAGMA user_version").get()?.user_version === 0
+		&& !db.prepare("SELECT 1 FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' LIMIT 1").get();
+}
+
 /** Check an existing database without initializing or modifying it. */
 export function assertWorkspaceSchema(db: DatabaseSync): void {
 	const application = db.prepare("PRAGMA application_id").get()?.application_id;

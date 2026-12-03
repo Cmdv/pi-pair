@@ -23,7 +23,8 @@ function fixture() {
 		make("reply", work, "Work reply"),
 		make("ok", work, `Read ${"long/path/".repeat(20)}`, { kind: "tool", toolName: "read", toolState: "success", detail: "Entire read secret", progress: "Read content secret" }),
 		make("edit", work, "Edit /Users/example/src/main.ts", { kind: "tool", toolName: "edit", toolState: "success", input: { path: "src/main.ts", oldText: "const value = 1;", newText: "const value = 2;" }, output: "Successfully replaced text." }),
-		make("write", work, "Write src/new.ts", { kind: "tool", toolName: "write", toolState: "error", input: { path: "src/new.ts", content: "export const answer = 42;\n" }, output: "Write refused" }),
+		make("write", work, "Write src/new.ts", { kind: "tool", toolName: "write", toolState: "success", input: { path: "src/new.ts", content: "export const answer = 42;\n" }, output: "Successfully wrote." }),
+		make("refused", work, "Write failed.ts", { kind: "tool", toolName: "write", toolState: "error", input: { path: "failed.ts", content: "not saved" }, output: "Write refused" }),
 		make("error", work, "Run false", { kind: "tool", toolName: "bash", toolState: "error", progress: "Command failed" }),
 		make("pending", work, "Run build", { kind: "tool", toolName: "bash", toolState: "running", progress: "Building module 3" }),
 		make("thinking", work, "Private reasoning detail", { kind: "thinking", toolState: "running" }));
@@ -52,7 +53,7 @@ test("Work keeps scoped words and file changes, not reads, commands or thinking"
 	}
 	assert.doesNotMatch(text, /Ordinary Chat|Plan reply|secret|reasoning|Thinking|Run |Read /);
 	for (const id of ["edit", "write"]) assert.equal(sheet.rects.find((rect) => rect.id === `talk:${id}`)?.h, 1);
-	for (const id of ["ok", "error", "pending", "thinking"]) assert.equal(sheet.rects.find((rect) => rect.id === `talk:${id}`), undefined);
+	for (const id of ["ok", "error", "pending", "thinking", "refused"]) assert.equal(sheet.rects.find((rect) => rect.id === `talk:${id}`), undefined);
 	const planSheet = render(60, "plan");
 	assert.match(plain(planSheet.lines), /Plan reply/); assert.doesNotMatch(plain(planSheet.lines), /Work reply|Read|Run/);
 	for (const appearance of ["dark", "light"]) {
@@ -114,7 +115,7 @@ test("file notes keep a cursor cell before the status and have no disclosure or 
 		c.s.open.add("talk:edit"); c.s.open.add("talk:write"); // A bookmark made before disclosures were removed.
 		for (const width of [12, 35, 60, 127]) {
 			const sheet = render(width);
-			for (const [id, icon, verb] of [["edit", "✓", "Edit"], ["write", "✗", "Write"]]) {
+			for (const [id, icon, verb] of [["edit", "✓", "Edit"], ["write", "✓", "Write"]]) {
 				const rect = sheet.rects.find((r) => r.id === `talk:${id}`)!;
 				assert.equal(rect.h, 1); assert.equal(rect.act, undefined); assert.equal(rect.expand, undefined);
 				const line = stripTerminalSequences(sheet.lines[rect.y]);

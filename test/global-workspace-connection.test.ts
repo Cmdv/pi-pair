@@ -18,8 +18,17 @@ import { appendSqliteMessages } from "../src/core/storage/sqlite/history.ts";
 test("global connections leave absent data alone and recheck the writer guard", (t) => {
 	const root = mkdtempSync(join(tmpdir(), "pair-global-connection-")); t.after(() => rmSync(root, { recursive: true, force: true }));
 	assert.equal(openGlobalWorkspaceReader(root), undefined); assert.equal(existsSync(join(root, "pi-pair")), false);
-	mkdirSync(join(root, "pi-pair")); let allowed = true;
-	const writer = openGlobalWorkspaceWriter(root, () => { if (!allowed) throw new Error("lease lost"); });
+	mkdirSync(join(root, "pi-pair")); let allowed = true, checkedInitialization = false;
+	const file = join(root, "pi-pair", "workspace.sqlite");
+	const writer = openGlobalWorkspaceWriter(root, () => {
+		if (!allowed) throw new Error("lease lost");
+		if (!checkedInitialization && existsSync(file)) {
+			checkedInitialization = true;
+			assert.equal(openGlobalWorkspaceReader(root), undefined, "another reader sees no data before the initial schema commits");
+			assert.equal(readFileSync(file).length, 0, "inspection leaves the uninitialized file unchanged");
+		}
+	});
+	assert.ok(checkedInitialization);
 	writer.write((db) => db.prepare("INSERT INTO projects VALUES ('one', '/one', 'directory')").run());
 	assert.throws(() => writer.write((db) => { db.prepare("INSERT INTO projects VALUES ('two', '/two', 'directory')").run(); allowed = false; }), /lease lost/);
 	allowed = true;

@@ -96,12 +96,12 @@ test("Work and Learning task prompts name their destination and save input/repli
 	assert.deepEqual(h.errors, []);
 });
 
-test("an unanswered permission prompt leaves a neutral question in its Work task; an ordinary failed command does not", async (t) => {
+test("unanswered permissions and handled command errors stay out of Pair chat", async (t) => {
 	const h = await harness(t, { permissionConfig: { permission: { "*": "allow", bash: "ask" }, askEdits: "rules", showDiffs: false, promptTimeoutMs: 300 } });
 	await h.say("Inspect this task", [call("unanswered", "bash", { command: "printf hello" })], []);
 	assert.equal(h.result("unanswered").isError, true);
-	for (const width of [38, 130]) { const text = h.text(width).split("\n").map((row) => row.includes("┆") ? row.split("┆")[1] : row).join(" ").replace(/▐/g, "").replace(/\s+/g, " "); assert.match(text, /stopped/); assert.match(text, /prompt to continue/); }
-	assert.match(h.text(130).split("\n").map((row) => row.split("┆")[1]).join(" ").replace(/▐/g, "").replace(/\s+/g, " "), /Nobody answered the permission prompt/); assert.doesNotMatch(h.text(), /You cancelled|You asked to stop|What would you like to do next/);
+	for (const width of [38, 130]) assert.doesNotMatch(h.text(width), /Nobody answered|prompt to continue|You cancelled|You asked to stop|What would you like to do next/);
+	assert.doesNotMatch(JSON.stringify(h.record().history), /Nobody answered the permission prompt/);
 	await h.pick("2  Second");
 	assert.doesNotMatch(h.text(), /Nobody answered|What would you like/);
 	await h.say("Run the failing check", [call("failing", "read", { path: "missing.txt" })], [{ type: "text", text: "That file is missing; carrying on." }]);

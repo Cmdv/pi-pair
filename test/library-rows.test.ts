@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { basename } from "node:path";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { backgroundAnsi, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import type { Entry } from "../src/app/workspace/queries.ts";
 import { homeLibrary, homeGroups, homeProgress, homeWhen, itemRow, lifecycleList } from "../src/view/components/library.ts";
@@ -10,7 +10,6 @@ import { modalCard } from "../src/view/components/modal.ts";
 import { modalViewport, viewportState } from "../src/view/components/modal-frame.ts";
 import { listRow } from "../src/view/components/sheet.ts";
 import { painter } from "../src/view/theme/paint.ts";
-import { paletteFor } from "../src/view/theme/palette.ts";
 import type { Ctx, Nav } from "../src/view/shell/state.ts";
 import { navigation, KEY } from "./fixtures/navigation.ts";
 
@@ -19,22 +18,17 @@ function context(width = 130, appearance: "dark" | "light" = "dark") {
 	initTheme(appearance);
 	return { p: painter(theme, true), t: theme, w: width, ctx: { cwd: process.cwd() }, s: { place: "work", sel: {}, filters: {}, listing: { work: true }, modalSel: 0 }, shell: { subject: "current" } } as unknown as Ctx;
 }
-const bg = (c: Ctx) => { const palette = paletteFor(c.t); return { stripe: backgroundAnsi(palette.list.stripe, c.t.getColorMode()), focus: backgroundAnsi(palette.focus, c.t.getColorMode()) }; };
 const column = (row: string, text: string) => { const plain = stripTerminalSequences(row); assert.ok(plain.includes(text), plain); return visibleWidth(plain.slice(0, plain.indexOf(text))); };
 
-for (const appearance of ["dark", "light"] as const) test(`list rows alternate quietly, with a separate keyboard-focus fill (${appearance})`, () => {
-	const c = context(100, appearance), colours = bg(c);
+for (const appearance of ["dark", "light"] as const) test(`list rows preserve labels, width and the active keyboard cursor (${appearance})`, () => {
+	const c = context(100, appearance);
 	const render = (alternate: boolean, focused = false) => listRow(c, 100, { title: "A row", alternate, focused });
 	const base = render(false), stripe = render(true), focused = render(true, true);
-	assert.doesNotMatch(base, /\x1b\[48;/, "the base row inherits the page instead of filling a group-sized block");
-	assert.ok(stripe.includes(colours.stripe)); assert.ok(!stripe.includes(colours.focus));
-	assert.ok(focused.includes(colours.focus)); assert.ok(!focused.includes(colours.stripe));
 	assert.equal(stripTerminalSequences(base), stripTerminalSequences(stripe));
 	assert.match(stripTerminalSequences(focused), /^▌ /);
 	for (const row of [base, stripe, focused]) assert.equal(visibleWidth(row), 100);
 	c.p = painter(c.t, false);
 	assert.doesNotMatch(stripTerminalSequences(render(false, true)), /▌/);
-	assert.ok(!render(false, true).includes(colours.focus), "inactive focus must not look selected");
 });
 
 test("Work metadata starts in fixed columns despite short, wide and truncated titles or an empty current-item badge", () => {
@@ -62,14 +56,14 @@ test("responsive collection rows fit every width and retain identity badges befo
 	}
 });
 
-test("grouped Home and lifecycle lists omit contextual labels, restart stripes per section, and keep row actions stable", () => {
+test("grouped Home and lifecycle lists omit contextual labels and keep row actions stable", () => {
 	const c = context(), chosen: string[] = [], nav = { pick(entry: Entry) { chosen.push(entry.id); } } as unknown as Nav;
 	const all = [item("Alpha"), item("Beta"), item("Gamma"), item("Delta", { open: false, status: "finished" }), item("Epsilon", { open: false, status: "finished" })];
-	const before = structuredClone(all), sheet = lifecycleList(c, nav, all, 130, "work"), colours = bg(c);
+	const before = structuredClone(all), sheet = lifecycleList(c, nav, all, 130, "work");
 	assert.match(stripTerminalSequences(sheet.lines.join("\n")), /Works 3[\s\S]*Finished 2/);
-	for (const [id, striped] of [["Alpha", false], ["Beta", true], ["Gamma", false], ["Delta", false], ["Epsilon", true]] as const) {
+	for (const id of ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"]) {
 		const rect = sheet.rects.find((rect) => rect.id === id)!;
-		assert.equal(rect.h, 1); assert.equal(sheet.lines[rect.y].includes(colours.stripe), striped);
+		assert.equal(rect.h, 1); assert.ok(stripTerminalSequences(sheet.lines[rect.y]).includes(id));
 		rect.act?.();
 	}
 	assert.deepEqual(chosen, ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"]); assert.deepEqual(all, before);
@@ -146,12 +140,12 @@ test("all-project lists retain project names and separate same-title identities"
 	assert.deepEqual(chosen, ["alpha:shared-id", "beta:shared-id"]);
 });
 
-test("finished-item dialogs retain project context and alternating backgrounds through their modal surface", () => {
+test("finished-item dialogs retain project context, rows and bounded width", () => {
 	const c = context(), nav = {} as Nav;
 	c.s.modal = { kind: "list", title: "Finished work", items: [item("First"), item("Second"), item("Third")], filter: { query: "", typing: false }, top: 0, rows: 10 };
-	const card = modalCard(c, 100, 20, nav), rendered = modalViewport(c.p, card, 100, 20, viewportState()), colours = bg(c);
+	const card = modalCard(c, 100, 20, nav), rendered = modalViewport(c.p, card, 100, 20, viewportState());
 	const row = (name: string) => rendered.lines.find((line) => stripTerminalSequences(line).includes(name))!;
-	assert.ok(row("First").includes(colours.focus)); assert.ok(row("Second").includes(colours.stripe)); assert.ok(!row("Third").includes(colours.stripe));
+	for (const name of ["First", "Second", "Third"]) assert.ok(row(name));
 	assert.ok(stripTerminalSequences(row("Third")).includes(basename(c.ctx.cwd))); assert.doesNotMatch(stripTerminalSequences(row("Third")), /WORK/);
 	for (const line of rendered.lines) assert.equal(visibleWidth(line), 100);
 });

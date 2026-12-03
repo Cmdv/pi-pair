@@ -140,8 +140,9 @@ export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: strin
 	const items = labels.map((label) => {
 		const at = auto.get(label), key = opts.noKeys ? undefined : opts.keys?.[label] ?? (at === undefined ? undefined : label[at]?.toLowerCase());
 		const id = `${opts.id ?? "a"}:${label}`;
-		// A plain mnemonic can start any word. Show modified bindings explicitly (e.g. ⇧P New plan).
-		const initial = key && /^[a-z]$/.test(key) ? [...label.matchAll(/\b[a-z]/gi)].find(m => m[0].toLowerCase() === key)?.index : undefined;
+		// Prefer a word initial; an explicit letter may live inside a word (e.g. Check's k).
+		const initial = key && /^[a-z]$/.test(key) ? [...label.matchAll(/\b[a-z]/gi)].find(m => m[0].toLowerCase() === key)?.index
+			?? (label.toLowerCase().includes(key) ? label.toLowerCase().indexOf(key) : undefined) : undefined;
 		return { id, label, focused: focusable && isOn(c, id), keyAt: initial, prefixKey: initial !== undefined ? undefined : key && /^[A-Z]$/.test(key) ? `⇧${key}` : key,
 			key, disabled: opts.disabled?.includes(label), selected: opts.chosen === undefined ? undefined : opts.chosen === label };
 	});

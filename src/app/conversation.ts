@@ -88,12 +88,14 @@ export class Conversation {
 	private stream?: { id: number; seen: Set<string> };
 	/** Only the latest unacknowledged failure per destination; older errors remain in the native transcript. */
 	private failures: ActivityRecord[] = [];
+	/** Only a terminal provider error survives settlement; recovered tool errors do not. */
+	private terminalFailure?: ActivityRecord;
 	/** Tool-end and message-end can report the same call; dismissed warnings must not reappear. */
 	private reportedFailures = new WeakSet<Said>();
 	private live?: Message;
 	private serial = 0;
 	restore(branch: SessionEntry[]) {
-		this.scope = undefined;
+		this.scope = undefined; this.terminalFailure = undefined;
 		this.items = []; this.calls.clear(); this.submissions.clear(); this.halted.clear(); this.executing.clear(); this.trail = []; this.stream = undefined; this.live = undefined; this.home = this.pending = TALK; this.serial = this.activitySerial = 0;
 		let selected: Scope | undefined, pendingScope: Scope | undefined, requestScope: Scope | undefined;
 		for (const entry of branch) {
@@ -143,7 +145,20 @@ export class Conversation {
 			if (existing) { if (item.kind === "tool") existing.detail ??= item.detail; else Object.assign(existing, item); continue; }
 			this.items.push(item); if (item.kind === "tool") this.calls.set(item.id, item);
 		}
-		if (message.role === "user" || message.role === "custom" && message.display) this.working(this.home, scope);
+		if (message.role === "user" || message.role === "custom" && message.display) {
+			this.terminalFailure = undefined;
+			this.failures = this.failures.filter((failure) => !sameActivityDestination(failure.scope, scope));
+			this.working(this.home, scope);
+		} else if (message.role === "assistant" && scope === this.scope) {
+			this.terminalFailure = undefined;
+			if (message.stopReason === "error") {
+				const failure: ActivityRecord = { id: `${id}:error`, text: "Request", kind: "phase", state: "error", home: this.home, scope, time: message.timestamp };
+				// Keep the reader's output outside Pair chat. Pi already stores the original error message.
+				this.calls.set(failure.id, { ...failure, kind: "said", who: "Pi", output: message.errorMessage ?? "The request ended with an error." });
+				this.failures = this.failures.filter((previous) => !sameActivityDestination(previous.scope, scope));
+				this.failures.push(failure); this.terminalFailure = failure;
+			}
+		}
 	}
 	private appendActivity(item: ActivityRecord) {
 		for (const previous of this.trail) if (previous.kind !== "tool" && previous.state === "running" && previous.home.key === item.home.key && previous.scope === item.scope) previous.state = "success";
@@ -225,26 +240,10 @@ export class Conversation {
 			this.failures.push(failure);
 		}
 	}
-	/** Work hides successful inspection logs, not interruptions. A notice marks a call that was cancelled or whose permission prompt went
-	 * unanswered; ordinary failures (a test run exiting non-zero, a refused tool) are the model's to handle. Never output-text guesses. */
+	/** Pair chat keeps dialogue and completed file notes, not technical errors or interruption logs. */
 	page(key: string): Said[] {
-		const items = this.all().filter((item) => item.home.key === key);
-		// Show one compact interruption per user request, not a repeated prompt for every stopped tool.
-		let request = 0;
-		const last = new Map<number, Said>();
-		for (const item of items) {
-			if (item.who === "You" && (item.kind === "said" || item.kind === "request")) request++;
-			if (item.interruption || (key === "work" || key === "learn") && item.kind === "tool" && item.toolState === "cancelled") last.set(request, item);
-		}
-		request = 0;
-		return items.flatMap((item): Said[] => {
-			if (item.who === "You" && (item.kind === "said" || item.kind === "request")) request++;
-			const visible = item.kind === "said" || item.kind === "request" || item.workCard || key === "work" && fileChange(item);
-			const interrupted = (key === "work" || key === "learn") && item.kind === "tool" && item.toolState === "cancelled";
-			if ((interrupted || item.interruption) && last.get(request) !== item) return item.interruption ? [] : visible ? [item] : [];
-			return [...(visible ? [item] : []), ...(interrupted ? [{ ...item, id: `${item.id}:interruption`, kind: "said" as const, who: "Pi" as const, severity: "warning" as const, interruption: true as const,
-				text: interruptionText(item.toolName === "pair_report" ? "Handback" : item.toolName ?? "Operation", item.output ?? item.progress ?? "No completion result was received.") }] : [])];
-		});
+		return this.all().filter((item) => item.home.key === key && !item.interruption
+			&& (item.kind === "said" || item.kind === "request" || item.workCard || key === "work" && fileChange(item) && item.toolState === "success"));
 	}
 	toolStart(event: ToolExecutionStartEvent, home?: Home, scope = this.scope) {
 		let call = this.calls.get(event.toolCallId);
@@ -286,6 +285,7 @@ export class Conversation {
 	private state(id: string, error: boolean): NonNullable<Said["toolState"]> { return this.halted.has(id) ? "cancelled" : error ? "error" : "success"; }
 	settle() {
 		this.failPending();
+		this.failures = this.failures.filter((failure) => failure.scope !== this.scope || failure === this.terminalFailure);
 		this.live = undefined; this.stream = undefined; this.executing.clear(); this.trail = [];
 		for (const call of this.calls.values()) {
 			this.reportedFailures.add(call);
@@ -306,6 +306,7 @@ export class Conversation {
 			return [item("request", "You", data?.label ?? contentText(message.content), contentText(message.content))];
 		}
 		if (message.role === "assistant") {
+			if (message.stopReason === "error") return [];
 			const items = message.content.flatMap((part, i): Said[] => {
 				if (part.type === "text") return part.text ? [item("said", "Model", part.text, undefined, `${id}:${i}`)] : [];
 				if (part.type === "thinking") return [];

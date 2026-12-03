@@ -98,7 +98,9 @@ export function routeState(c: Pick<Ctx, "shell" | "ctx">) {
 	const plan = record.planId ? presentedPlan(c.shell, c.ctx.cwd, record.planId) : undefined, route = record.route;
 	const working = [c.shell.runs.serving, ...c.shell.runs.pending].some((run) => run?.open && run.scope.route && run.scope.workId === record.id);
 	const failure = actualShell(c.shell).conversation.failure(["route"], { subject: record.id, workId: record.id, contextId: record.selectedContextId, planId: record.planId, task: contextTask(record.contexts[record.selectedContextId]) }, c.ctx.cwd);
-	return { record, route, plan, working, failure: !working && route?.status !== "accepted" ? failure : undefined, stale: route?.status === "accepted" && !!plan && route.planRevision !== plan.revision };
+	// A finished request without a proposal can be continued even after its transient tool warnings clear.
+	const incomplete = !working && !route && (!!failure || c.shell.page(c.ctx.cwd, "route").length > 0);
+	return { record, route, plan, working, incomplete, failure: !working && route?.status !== "accepted" ? failure : undefined, stale: route?.status === "accepted" && !!plan && route.planRevision !== plan.revision };
 }
 /** Route targets read as a list: models end each piece with a full stop, which joins badly. */
 const piece = (target: string) => target.trim().replace(/[.;,]+$/, "");
@@ -109,7 +111,7 @@ function setupPage(c: Ctx, nav: Nav): Sheet {
 	if (state) routePanel(c, body, state);
 	const chat = conversation(c, nav, "route", c.w, undefined, "Discuss what you want to learn in the prompt.");
 	const y = body.lines.length; body.add(["", ...chat.lines]); body.take(chat, 0, y + 1, c.w);
-	const labels = !entry.open || state?.working ? [] : state?.route?.status === "draft" ? ["Accept setup", "Try again", "Skip setup"] : [state?.failure ? "Try again" : "Set up learning", ...(state?.plan || state?.record.outline?.length ? ["Skip setup"] : [])];
+	const labels = !entry.open || state?.working ? [] : state?.route?.status === "draft" ? ["Accept setup", "Try again", "Skip setup"] : [state?.failure || state?.incomplete ? "Try again" : "Set up learning", ...(state?.plan || state?.record.outline?.length ? ["Skip setup"] : [])];
 	const step: Step = { title: "Learning setup", lines: [], labels, disabled: busy ? labels : [], keys: { "Accept setup": "a", "Set up learning": "u", "Try again": "t", "Skip setup": "" }, act: (label) => nav.work(label) };
 	return taskView(frame, nav, "work", step, taskFooter(c, nav, "work"), { title: "Learning setup", body: (_left, into) => { into.add(body.lines); into.take(body, 0, 0, c.w); }, setup: true });
 }
@@ -117,8 +119,8 @@ function setupPage(c: Ctx, nav: Nav): Sheet {
 function routePanel(c: Ctx, sheet: Sheet, state: NonNullable<ReturnType<typeof routeState>>) {
 	const { p, s, shell, ctx } = c, inner = { ...c, w: c.w - 4 }, card = new Sheet(), say = (text: string, tone: "text" | "muted" | "dim" = "muted") => card.add(wrap(p.fg(tone, safeText(text)), inner.w - 2).map((line) => ` ${line}`));
 	const draft = state.route?.status === "draft" ? state.route : undefined;
-	if (state.failure) {
-		card.add(wrap(p.fg("error", "Learning setup didn't finish. Your saved goal and setup chat are kept. Choose Continue setup to continue from them."), inner.w - 2));
+	if (state.failure || state.incomplete) {
+		card.add(wrap(p.fg(state.failure ? "error" : "muted", "Learning setup didn't finish. Your saved goal and setup chat are kept. Choose Continue setup to continue from them."), inner.w - 2));
 		card.add([""]);
 	}
 	if (state.working) {
@@ -210,7 +212,7 @@ function workStep(c: Ctx, nav: Nav): Step {
 	const chatNote = has("Reopen work") ? "Choose Continue Work if you want to make more changes."
 		: has("View task plan") ? "Accept its outline and brief before starting. Choose Consult task Plan to review it."
 		: has("Reopen task") ? has("Finish Work") ? "All tasks are done. Choose Finish Work, or Continue task to make more changes." : "Choose another task, or Continue task to make more changes."
-		: has("Check my changes") ? "Write and save your code, then choose Verify code. Ask here if you are stuck." : undefined;
+		: has("Check my changes") ? "Write and save your code, then choose Check my changes. Ask here if you are stuck." : undefined;
 	const checkReason = actualShell(c.shell).editor.unavailable("buffer_state");
 	return { title: "", lines: [], hideStatus: true, chatNote, labels, reasons: { "Check my changes": checkReason, ...(busy && labels.includes("Start task") ? { "Start task": "Begin task once Pi has finished the current request." } : {}) }, disabled: labels.filter((label) => !allowed.includes(label) || label === "Check my changes" && !!checkReason),
 		keys: { "Start task": "b" }, act: (label) => nav.work(label === "Finish Work…" ? "Finish Work" : label) };

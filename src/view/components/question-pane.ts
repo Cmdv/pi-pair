@@ -181,7 +181,8 @@ export function questionPane(c: Ctx, m: Ask, width: number, nav: Nav, focused = 
 			sheet.sticky[0] = W(sheet.sticky[0]) + W(label) + 2 <= width ? spread(sheet.sticky[0], label, width - 1) : ` ${label}`;
 		}
 		const rail = sheet.rail = new Sheet(); sheet.railW = x;
-		for (let i = 0; i < Math.max(n, Math.min(detail.lines.length, textH)); i++) {
+		// Continue the divider through reserved blank rows, all the way to the answer dock.
+		for (let i = 0; i < Math.max(n, textH); i++) {
 			const mark = focused && !m.input && s.modalSel === i && i < n ? p.fg("controlFocus", "▌") : " ";
 			rail.add([mark + fitTo(list.lines[i] ?? "", listW) + divider + " "]);
 		}

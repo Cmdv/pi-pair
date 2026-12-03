@@ -94,8 +94,9 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 		sheet.sticky = [`${inset}${centreHeading(c, title, cols.centre - inset.length, content?.headingFocused ?? centreFocused(c), mark ? p.bold(p.fg(mark.tone, mark.word)) : "")}`, ...(content?.sub ? [` ${p.fg("muted", safeText(content.sub))}`] : []), ""];
 	}
 	const labels = [...new Set([...step.labels, ...footer.labels.filter((label) => label !== "Learning" || !content?.setup)])];
-	const display = (label: string) => actionLabel(label, mode === "work" && !s.workCards);
+	const display = actionLabel;
 	const keys = Object.fromEntries(Object.entries({ ...footer.keys, ...step.keys }).map(([label, key]) => [display(label), display(label) === label ? key : display(label)[0].toLowerCase()]));
+	if (mode === "work" && !s.workCards && labels.includes("Check my changes")) keys["Check my changes"] = "k";
 	// Offer the existing explicit action where an unstarted Build task is opened, without changing its page-bar shortcut or guards.
 	const start = mode === "work" && !content && step.labels.includes("Start task");
 	if (start) {

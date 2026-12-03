@@ -115,14 +115,15 @@ test("bridge accepts only v1 authentication and handshake without letting unsupp
 	}
 });
 
-test("bridge cancels timed-out/aborted work, ignores late replies and fails pending work on disconnect", async (t) => {
+test("bridge cancels timed-out/aborted work, ignores late replies and fails pending work on disconnect", { timeout: 5000 }, async (t) => {
 	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-bridge-cancel-")));
 	t.after(() => rmSync(root, { recursive: true, force: true }));
 	const signals: AbortSignal[] = [];
-	const releases: (() => void)[] = [];
+	const releases: (() => void)[] = [], entered: (() => void)[] = [];
+	const started = Array.from({ length: 3 }, () => new Promise<void>((resolve) => { entered.push(resolve); }));
 	const bridge = await listenBridge({ root, editor: "fixture", methods: {
 		clear: async (_args, owner) => {
-			signals.push(owner.signal);
+			signals.push(owner.signal); entered[signals.length - 1]();
 			await new Promise<void>((resolve) => { releases.push(resolve); });
 			return { ok: true };
 		},
@@ -132,23 +133,28 @@ test("bridge cancels timed-out/aborted work, ignores late replies and fails pend
 	const client = await connectBridge({ endpoint: bridge.endpoint, token: bridge.token, root, onDisconnect: () => { disconnected++; } });
 	t.after(() => client.dispose());
 	await handshake(client.send, "test");
-	await assert.rejects(client.send("clear", { all: true }, undefined, 20), /timed out/i);
-	await new Promise((resolve) => setTimeout(resolve, 10));
+	// Trigger the timeout only once the server is handling this request, then await the cancellation frame.
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const timedOut = assert.rejects(client.send("clear", { all: true }, undefined, 20), /timed out/i);
+	await started[0];
+	const timeoutCancelled = once(signals[0], "abort");
+	t.mock.timers.tick(20);
+	await timedOut; await timeoutCancelled;
 	assert.equal(signals[0].aborted, true);
 	releases[0]();
 	const abort = new AbortController();
 	const pending = client.send("clear", { all: true }, abort.signal, 0);
 	const rejected = assert.rejects(pending, /cancel|abort/i);
-	await new Promise((resolve) => setTimeout(resolve, 10));
+	await started[1];
+	const explicitlyCancelled = once(signals[1], "abort");
 	abort.abort();
-	await rejected;
-	await new Promise((resolve) => setTimeout(resolve, 10));
+	await rejected; await explicitlyCancelled;
 	assert.equal(signals[1].aborted, true);
 	releases[1]();
 	await handshake(client.send, "test"); // Late clear replies cannot settle a different ID.
 	const held = client.send("clear", { all: true });
 	const failed = assert.rejects(held, /closed|disconnect/i);
-	await new Promise((resolve) => setTimeout(resolve, 10));
+	await started[2];
 	bridge.dispose();
 	await failed;
 	assert.equal(signals[2].aborted, true);

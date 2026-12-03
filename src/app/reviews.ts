@@ -1,7 +1,7 @@
 /** Work-owned review evidence, one batch per Build interval of a Work's goal or task.
  * The first edit or new Work card opens an interval; an implemented or blocked report closes it, even when empty; pauses keep collecting.
  * Session-local marks describe exact comparisons, never acceptance or permission to write. */
-import { readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { MAX_WHY, type DiffFile } from "../../protocol/diff.ts";
 import { boundedReviewFiles, comparisonKey, MAX_INTERVAL_CARDS, type SavedReview } from "../core/work/reviews.ts";
@@ -125,15 +125,25 @@ export function reviewInventory(root: string, group: Pick<ReviewGroup, "batch" |
 			catch (error) { file.changedSince = true; if ((error as NodeJS.ErrnoException).code === "ENOENT") missing.add(file.path); }
 		}
 	}
-	const recorded = recordedPaths(root, group.batch);
+	const recorded = recordedPaths(root, group.batch), reportedPaths = new Map<string, string>();
 	// A report's path list cannot stand in for a snapshot. A known net-zero change needs no review.
 	for (const { path, why } of group.report?.changes ?? []) {
 		if (recorded.has(path)) continue;
 		const target = landing(root, path), projectPath = target && projectReviewPath(root, target);
 		if (!projectPath) { omittedFiles = true; continue; }
+		if (!reportedPaths.has(projectPath)) reportedPaths.set(projectPath, path);
 		if (!recorded.has(projectPath) && !files.some((file) => file.path === projectPath)) files.push({
 			path: projectPath, why, unavailable: "No snapshot was saved for this reported file. Older handbacks cannot be reconstructed safely.",
 		});
+	}
+	// A shell deletion may be reported without a captured comparison. Identify current
+	// absence separately: never invent a snapshot, follow an outside path or treat a
+	// read/access failure (or a dangling symlink) as a deletion.
+	for (const file of files) if (file.unavailable) {
+		const path = reportedPaths.get(file.path) ?? file.path, target = resolve(root, path);
+		if (!projectReviewPath(root, target) || landing(root, path) !== resolve(root, file.path)) continue;
+		try { lstatSync(target); }
+		catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") missing.add(file.path); }
 	}
 	const available = new Set(files.filter((file) => !file.unavailable).map(comparisonKey));
 	for (const key of approved) if (!available.has(key)) approved.delete(key);

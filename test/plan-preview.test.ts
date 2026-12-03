@@ -1,7 +1,7 @@
 /** Saved Plan questions are passive; submitting answers is the explicit prompt/session boundary. */
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { harness, KEY, until } from "./fixtures/shell.ts";
+import { harness, KEY, modalWords, until } from "./fixtures/shell.ts";
 import { planToken, task, workToken } from "./workspace-fixtures.ts";
 
 type Harness = Awaited<ReturnType<typeof harness>>;
@@ -96,13 +96,15 @@ async function readyPreview(t: TestContext, editor = false) {
 }
 
 test("saved unused Plan overview opens its own file and closes, reopens and deletes without adopting it", async (t) => {
-	const { h, plan } = await readyPreview(t, true), session = h.session, original = h.plan(), work = h.record();
+	// Exercise Pair's reader explicitly; a connected editor may open the file instead.
+	const { h, plan } = await readyPreview(t), session = h.session, original = h.plan(), work = h.record();
 	h.state.editorText = "Unsent Work draft";
 	assert.match(rightChat(h), /Preview/); assert.match(h.text(), /Saved passive Plan/);
 	assert.match(h.nativeDock(), /Send to Plan · Saved passive Plan/);
 	h.key("m"); h.click("Plan file"); await h.pick("View plan file");
+	await until(() => h.text().includes("Plan file · Saved passive Plan"), "Plan file reader");
 	assert.match(h.text(), /Plan file · Saved passive Plan/);
-	assert.match(h.text(), new RegExp(`${plan.id}\\.md`));
+	assert.ok(modalWords(h.text()).replace(/\s+/g, "").includes(`${plan.id}.md`), "reader shows the displayed Plan's file even when its path wraps");
 	assert.match(h.text(), /Saved passive Plan/); h.key(KEY.esc);
 	assert.equal(owner(h), h.workId); assert.equal(h.session, session); assert.equal(h.state.editorText, "Unsent Work draft");
 	h.key("m"); assert.match(h.text(), /Finish Plan/); h.key(KEY.right); h.key(KEY.enter); await h.turn();

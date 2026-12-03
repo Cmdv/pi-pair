@@ -94,7 +94,7 @@ test("partial outline cards are browse-only across an interruption, and explicit
 		assert.equal(h.result("first-draft").isError, false); assert.match(h.text(), /Drafting…/);
 		assert.doesNotMatch(h.text(), /ready to discuss|approved|to answer|Enter opens a task|Linked work/);
 		h.click("1  First"); assert.match(h.text(), /Drafting…/); assert.match(h.text(), /The first saved outcome/);
-		h.key("v"); assert.match(h.text(), /Deliver the first outcome/); h.key(KEY.esc);
+		h.key("b"); assert.match(h.text(), /Deliver the first outcome/); h.key(KEY.esc);
 		assert.doesNotMatch(h.text(), /Answer questions|Approve|approved/);
 		assert.match(h.text(), /Activity/);
 		second.release(); await finish.entered;
@@ -125,7 +125,7 @@ test("partial outline cards are browse-only across an interruption, and explicit
 	assert.equal(planNotice(h.cwd, id), undefined, "a rejected call followed by ready must not leave a failed outline notice");
 	assert.doesNotMatch(h.text(), /Drafting didn't finish|Try again|Initial outlining (?:failed|stopped)/);
 	assert.match(h.text(), /0 of 2 tasks accepted/); assert.match(h.text(), /First|Second/);
-	h.click("1  First"); assert.match(h.text(), /Ready to accept/); assert.match(h.text(), /View brief|Accept/); assert.doesNotMatch(h.text(), /Browse this draft now/);
+	h.click("1  First"); assert.match(h.text(), /Ready to accept/); assert.match(h.text(), /Show brief|Accept/); assert.doesNotMatch(h.text(), /Browse this draft now/);
 	assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.errors, []);
 });
 
@@ -188,7 +188,7 @@ test("a names-only outline resumes after interruption without mistaking saved ca
 	assert.match(h.text(), /0 of 2 tasks accepted/); assert.deepEqual(h.errors, []);
 });
 
-test("a failed task draft preserves saved text and answers, with scoped detail until acknowledged, even after another task write", async (t) => {
+test("a failed task draft keeps scoped recovery details until a successful retry, even after another task write", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] });
 	h.click("1  First"); h.state.editorText = "Unsent native draft";
 	await h.say("Refine the first task", [call("draft", "pair_plan_write", { kind: "task", id: "1", text: "Saved before failure" })],
@@ -206,9 +206,8 @@ test("a failed task draft preserves saved text and answers, with scoped detail u
 	h.click("1  First");
 	assert.match(h.text(), /Details\s+Try again/); assert.equal(h.state.contracts.length, count, "navigation made no recovery request");
 	await h.say("Continue drafting the first task", [call("recovered-draft", "pair_plan_write", { kind: "task", id: "1", text: "Recovered draft" })]);
-	assert.equal(h.result("recovered-draft")?.isError, false); assert.match(h.text(), /Details\s+Try again/, "later success does not acknowledge the earlier tool error");
-	h.key("d"); h.click("Close", true); assert.match(h.text(), /Details\s+Try again/, "closing the snapshot does not acknowledge the failure");
-	h.key("d"); h.click("Dismiss", true); assert.doesNotMatch(h.text(), /Details\s+Try again/, "explicit dismissal acknowledges it");
+	assert.equal(h.result("recovered-draft")?.isError, false);
+	assert.doesNotMatch(h.text(), /Details\s+Try again/, "a successful retry clears the handled tool warning and recovery notice");
 	assert.equal(h.snapshot().plans[h.planId].tasks[0].questions[0].answer, "saved");
 	assert.equal(h.state.editorText, "Unsent native draft"); assert.deepEqual(h.errors, []);
 });

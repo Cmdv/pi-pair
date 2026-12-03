@@ -447,7 +447,7 @@ test("one Answer walks a task's questions: each pick is kept at once and stays e
 	assert.equal(h.state.contracts.length, 0, "the last answer waits for Submit answers");
 	h.state.script = [[]]; h.click("Submit answers", true); await until(() => h.state.contracts.length === 1, "fold request"); await h.turn();
 	assert.match(h.state.contracts[0], /Answered 2 questions\n\nQ\d Which colour\?\n→ Red\n\nQ\d Which size\?\n→ Large/);
-	assert.match(h.text(), /Answered 2 questions/); assert.match(h.text(200), /View brief\s+Accept/);
+	assert.match(h.text(), /Answered 2 questions/); assert.match(h.text(200), /Show brief\s+Accept/);
 	assert.doesNotMatch(h.text(), /Question Q\d|Answer question|Questions & answers|not sent/);
 	assert.match(h.text(), /All submitted\. Change an answer to submit it again\./, "submitted answers stay open");
 	h.click("✓ Which colour?"); h.click("Blue"); await until(() => asked("Which colour?") === "Blue", "sent answer changed");

@@ -8,7 +8,7 @@ import { planToken } from "./workspace-fixtures.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 
 const text = (lines: string[]) => lines.map(stripTerminalSequences).join("\n");
-test("v opens a live Markdown brief reader from an offscreen control, with bounded paging and research tabs", async (t) => {
+test("b opens a live Markdown brief reader from an offscreen control, with bounded paging and research tabs", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] });
 	await savePlan(h, (plan) => writeTask(plan, "1", {
 		text: Array.from({ length: 60 }, (_, i) => `Task paragraph ${i}.`).join("\n\n"),
@@ -16,8 +16,8 @@ test("v opens a live Markdown brief reader from an offscreen control, with bound
 		research: "## Evidence\n\n**Saved finding**\n\n" + Array.from({ length: 50 }, (_, i) => `- Research item ${i}`).join("\n"),
 	}));
 	h.click("1  First"); const before = structuredClone(h.snapshot()), session = h.session.sessionManager.getSessionFile();
-	assert.doesNotMatch(h.text(), /Bold outcome|View brief/, "the control scrolls with the task, but its shortcut stays available");
-	h.key("v"); assert.match(h.text(), /Bold outcome/); assert.doesNotMatch(h.text(), /\*\*Bold outcome\*\*|## Delivery|`inline code`/);
+	assert.doesNotMatch(h.text(), /Bold outcome|Show brief/, "the control scrolls with the task, but its shortcut stays available");
+	h.key("b"); assert.match(h.text(), /Bold outcome/); assert.doesNotMatch(h.text(), /\*\*Bold outcome\*\*|## Delivery|`inline code`/);
 	assert.match(h.text(), /↓ more · \d+%/); assert.match(h.text(), /Close/);
 	h.key("\x1b[6~"); assert.match(h.text(), /↑ more/);
 	h.key("\x1b[F"); assert.match(h.text(), /Brief item 89/); assert.match(h.text(), /↑ more · 100%/); assert.doesNotMatch(h.text(), /↓ more/);
@@ -33,13 +33,13 @@ test("v opens a live Markdown brief reader from an offscreen control, with bound
 	assert.deepEqual(h.errors, []);
 });
 
-test("the brief block has no raw brief, keeps v and a separate from saved answers, and shows Accepted", async (t) => {
+test("the brief block has no raw brief, keeps b and a separate from saved answers, and shows Accepted", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
-	assert.match(h.text(), /Brief · 1 section\s+Research · 1 note\b/); assert.match(h.text(), /View brief\s+Accept/);
+	assert.match(h.text(), /Brief · 1 section\s+Research · 1 note\b/); assert.match(h.text(), /Show brief\s+Accept/);
 	assert.doesNotMatch(h.text(), /Implementation brief|Done when: the task is complete/);
 	h.key("?"); assert.match(h.text(), /All submitted/); h.key(KEY.esc);
 	h.key("a"); await until(() => approved(h.plan().tasks[0]), "explicit acceptance"); assert.match(h.text(), /✓ Accepted/);
-	h.key("v"); assert.match(h.text(), /Done when/);
+	h.key("b"); assert.match(h.text(), /Done when/);
 	const bounds = () => { const rows = h.draw().map(stripTerminalSequences); return [rows.findIndex(row => /╭.*Task 1/.test(row)), rows.findIndex(row => /\bClose\b/.test(row))]; };
 	const frame = bounds(); assert.ok(frame[0] >= 0 && frame[1] > frame[0]);
 	h.key(KEY.right); assert.deepEqual(bounds(), frame, "Research keeps the original frame and Close");
@@ -68,7 +68,7 @@ test("an open brief reader refreshes model saves, explains drafting, and cannot 
 	const running = h.session.prompt("Update this task's brief"); await block.entered;
 	try {
 		assert.match(h.text(), /Brief · being written/); h.key("a"); assert.equal(h.plan().tasks[0].approved, undefined);
-		h.key("v"); assert.match(h.text(), /still writing this brief/); h.key("a"); assert.equal(h.plan().tasks[0].approved, undefined);
+		h.key("b"); assert.match(h.text(), /still writing this brief/); h.key("a"); assert.equal(h.plan().tasks[0].approved, undefined);
 		block.release(); await running; await h.turn();
 		assert.equal(h.result("save-brief").isError, false); assert.match(h.text(), /Freshly saved brief/); assert.doesNotMatch(h.text(), /still writing this brief|\*\*Freshly saved brief\*\*/);
 		h.key(KEY.esc); h.key("a"); await until(() => approved(h.plan().tasks[0]), "accept after reviewing saved brief");
@@ -81,7 +81,7 @@ test("a finished Plan keeps its reader available but cannot be accepted by the s
 	await h.edit((store) => store.setPlanClosed(planToken(store.inspect()!.plans[h.planId!]), true));
 	h.click("1  First"); const before = structuredClone(h.snapshot());
 	assert.match(h.text(), /once the Plan is reopened/);
-	h.key("v"); assert.match(h.text(), /Done when/); h.key(KEY.esc); h.key("a");
+	h.key("b"); assert.match(h.text(), /Done when/); h.key(KEY.esc); h.key("a");
 	assert.match(h.text(), /Accept is available once the Plan is reopened/);
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

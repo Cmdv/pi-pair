@@ -76,9 +76,10 @@ test("captured Work stores delivered dialogue, not operational output or reasoni
 	const reply: Message = { role: "assistant", content: [{ type: "text", text: "Example: `printf hello`" }, { type: "thinking", thinking: "PRIVATE REASONING" }], api: "openai-completions", provider: "fixture", model: "fixture", stopReason: "stop", timestamp: 11, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };
 	await shell.captureMessage(cwd, reply); await shell.captureMessage(cwd, reply);
 	await shell.captureMessage(cwd, { role: "toolResult", toolName: "bash", toolCallId: "tool", content: [{ type: "text", text: "RAW OUTPUT" }], isError: false, timestamp: 12 });
+	await shell.captureMessage(cwd, { ...reply, content: [{ type: "text", text: "TECHNICAL ERROR OUTPUT" }], stopReason: "error", errorMessage: "PROVIDER FAILURE", timestamp: 13 });
 	const history = storage.inspect()!.works[subject.id].history;
 	assert.equal(history.length, 2); assert.match(history[1].text, /printf hello/);
-	assert.doesNotMatch(JSON.stringify(history), /PRIVATE REASONING|RAW OUTPUT/);
+	assert.doesNotMatch(JSON.stringify(history), /PRIVATE REASONING|RAW OUTPUT|TECHNICAL ERROR OUTPUT|PROVIDER FAILURE/);
 });
 
 test("messages saved behind Pi's loop keep event order, their own request and report failures", async (t) => {

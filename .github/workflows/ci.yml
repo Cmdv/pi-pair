@@ -7,6 +7,11 @@ on:
   workflow_dispatch:
   # Tag releases call these same checks before gaining any publishing permission.
   workflow_call:
+    inputs:
+      build_artifacts:
+        description: Build checked packages for a tag release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,6 +50,7 @@ jobs:
       - run: npm --prefix editors/vscode run check
 
   artifacts:
+    if: inputs.build_artifacts == true && startsWith(github.ref, 'refs/tags/v')
     needs: checks
     runs-on: ubuntu-latest
     steps:

@@ -686,7 +686,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (request.action?.kind === "work") {
 			const label = request.action.label;
 			const route = routeState(c());
-			const routeAction = route && item.open && !route.working && (label === "Set up learning" && route.route?.status !== "accepted" || label === "Try again" && (route.route?.status === "draft" || !!route.failure) || label === "Edit learning" && !!request.action.text?.trim());
+			const routeAction = route && item.open && !route.working && (label === "Set up learning" && route.route?.status !== "accepted" || label === "Try again" && (route.route?.status === "draft" || route.incomplete || !!route.failure) || label === "Edit learning" && !!request.action.text?.trim());
 			if (!workActions(c()).includes(label) && nextUp(c())?.action !== label && !routeAction) throw new Error("The Work action changed. Choose it again.");
 			return work(label, request.action.text);
 		}
@@ -1677,10 +1677,6 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		if (!m || !s.inPanel || !/^(change|cgroup):/.test(id)) return false;
 		if (data === " " && !m.typing && id.startsWith("change:")) return true;
-		// Each file now has one overview. Both bracket keys belong to their panel toggles.
-		if (!m.typing && !m.reader && data === "v" && id.startsWith("change:file:")) {
-			m.select(Number(id.slice(12))); m.local(); delete s.scroll["work:changes"]; return true;
-		}
 		if (m.typing || !m.reader && ["/", "u", "j"].includes(data)) {
 			if (!m.typing && id.startsWith("change:file:")) m.select(Number(id.slice(12)));
 			reviewKey(m, !m.typing && data === "j" ? "n" : data, () => {});
@@ -2045,8 +2041,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		dispose, refresh: redraw, error: failed,
 		/** Reasons, paths and corrections are literal dialog text, never chat or commands. */
 		promptInput: readText,
-		/** Native overlays must fit the visible Pair area too, not just the whole terminal. */
-		dialogHeight: () => shell.on && tui ? Math.max(3, last.h - 5) : undefined,
+		/** Permissions share question dialogs' fixed proportion of the visible Pair window. */
+		dialogHeight: () => shell.on && tui ? Math.max(1, Math.floor(last.h * .55)) : undefined,
 		dialog(active: boolean) { if (active) { prompt?.native(); promptBeforeDialog = s.prompt; s.prompt = true; } else s.prompt = promptBeforeDialog; foreign = active; redraw(); },
 		get state() { return s; },
 		home: () => shell.on && ctx ? home() : TALK,

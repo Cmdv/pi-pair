@@ -117,7 +117,7 @@ for (const status of ["answered", "unanswered"] as const) test(`Down from the la
 	});
 	h.click("1  First"); h.key("?"); assert.match(h.text(), heading(true, status === "answered" ? "1 of 1" : "1 of 2"));
 	h.key(KEY.down);
-	assert.match(h.text(), /▏View brief/, "Down moves to the next centre control, not a task in the list");
+	assert.match(h.text(), /▏Show brief/, "Down moves to the next centre control, not a task in the list");
 	h.key(KEY.up); assert.match(h.text(), heading(true, status === "answered" ? "1 of 1" : "1 of 2"), "Up returns to Questions");
 	assert.deepEqual(h.errors, []);
 });
@@ -127,7 +127,7 @@ test("Down from the last choice leaves Questions for the centre, not the task ra
 	await savePlan(h, (plan) => ({ ...plan, tasks: [...plan.tasks, ...Array.from({ length: 10 }, (_, i) => ({ ...structuredClone(plan.tasks[1]), id: String(i + 3), name: `Extra task ${i + 3}` }))] }));
 	h.click("1  First"); h.key("?"); h.key(KEY.right); h.key(KEY.down);
 	assert.match(h.text(), /▏○ Other…/);
-	h.key(KEY.down); assert.match(h.text(), /▏View brief/);
+	h.key(KEY.down); assert.match(h.text(), /▏Show brief/);
 	assert.deepEqual(h.errors, []);
 });
 
@@ -138,7 +138,7 @@ test("Down goes through an available Submit before leaving the last question, wi
 	await until(() => h.plan().tasks[0].questions[0].answer === "A changed answer", "answer saved"); await h.turn();
 	assert.match(h.text(), /▏Submit answers/);
 	h.key("?"); h.key(KEY.down); assert.match(h.text(), /▏Submit answers/, "Down reaches Submit first");
-	h.key(KEY.down); assert.match(h.text(), /▏View brief/, "Down from Submit goes to the next centre control");
+	h.key(KEY.down); assert.match(h.text(), /▏Show brief/, "Down from Submit goes to the next centre control");
 	h.key(KEY.up); assert.match(h.text(), /▏Submit answers/, "Up returns to Submit");
 	assert.deepEqual(h.errors, []);
 });
@@ -150,7 +150,7 @@ test("leaving a scrolled question uses centre controls at compact sizes", async 
 		return { ...next, tasks: [...next.tasks, ...Array.from({ length: 10 }, (_, i) => ({ ...structuredClone(next.tasks[1]), id: String(i + 3), name: `Extra task ${i + 3}` }))] };
 	});
 	h.click("1  First"); h.resize(24); h.text(100); h.key("?"); h.text(100);
-	h.key(KEY.down); assert.match(h.text(100), /▏View brief/, "the target stays in the centre after scrolling");
+	h.key(KEY.down); assert.match(h.text(100), /▏Show brief/, "the target stays in the centre after scrolling");
 	h.key(KEY.up); assert.match(h.text(100), /▏○ Other…/, "Up returns to the last question choice");
 	assert.deepEqual(h.errors, []);
 });
@@ -303,7 +303,7 @@ test("while Pi is busy a new Submit is unavailable: clicks and keys send and que
 	try {
 		await block.entered; assert.match(h.text(), /Submit once Pi is idle/);
 		h.click("Submit answers", true); await pause();
-		h.key("?"); h.key(KEY.down); assert.doesNotMatch(h.text(), /▏Submit answers/, "the keys pass over an unavailable Submit"); assert.match(h.text(), /▏View brief/);
+		h.key("?"); h.key(KEY.down); assert.doesNotMatch(h.text(), /▏Submit answers/, "the keys pass over an unavailable Submit"); assert.match(h.text(), /▏Show brief/);
 		h.key(KEY.esc); await pause();
 		assert.doesNotMatch(h.nativeDock(), /queued/); assert.equal(h.state.contracts.length, 1, "no answer request was sent or queued");
 		assert.deepEqual(h.plan().tasks[0].pendingAnswers, { Q1: "saved" });

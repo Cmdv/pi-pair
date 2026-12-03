@@ -3,7 +3,7 @@ import { constants, closeSync, fstatSync, lstatSync, openSync, realpathSync, typ
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { assertWorkspaceSchema, initializeWorkspaceSchema } from "./schema.ts";
+import { assertWorkspaceSchema, initializeWorkspaceSchema, isEmptyWorkspaceDatabase } from "./schema.ts";
 
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === "ENOENT";
 const identity = (stat: { dev: number | bigint; ino: number | bigint }) => `${stat.dev}:${stat.ino}`;
@@ -13,9 +13,11 @@ const BUSY_TIMEOUT_MS = 5000;
 // Do not open/close extra descriptors for a live database or its sidecars: on
 // POSIX that can release SQLite's process-wide advisory locks. SQLite's path API
 // cannot open a verified fd, so these checks detect replacement, not hostile races.
-function regular(path: string): BigIntStats | undefined {
+function regular(path: string, sidecar = false): BigIntStats | undefined {
 	try {
 		const stat = lstatSync(path, { bigint: true });
+		// A concurrent commit can unlink a journal while lstat is already in progress.
+		if (sidecar && stat.isFile() && stat.nlink === 0n) return undefined;
 		if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1n) throw new Error(`Unsafe workspace file: ${path}`);
 		return stat;
 	} catch (error) {
@@ -36,7 +38,7 @@ function directories(paths: string[]): string[] | undefined {
 function sidecars(file: string): boolean {
 	let found = false;
 	for (const suffix of ["-journal", "-wal", "-shm"]) {
-		const opened = regular(file + suffix);
+		const opened = regular(file + suffix, true);
 		if (opened) found = true;
 	}
 	return found;
@@ -154,7 +156,7 @@ export function openWorkspaceReader(root: string): WorkspaceSqliteReader | undef
 	const identities = directories(paths); if (!identities) return undefined;
 	const file = join(paths[2], "workspace.sqlite"), opened = regular(file);
 	if (!opened) {
-		if (sidecars(file)) throw new Error("Orphaned SQLite sidecars exist without a workspace database; inspect them before opening one.");
+		if (sidecars(file) && !regular(file)) throw new Error("Orphaned SQLite sidecars exist without a workspace database; inspect them before opening one.");
 		return undefined;
 	}
 	let db: DatabaseSync | undefined;
@@ -162,7 +164,11 @@ export function openWorkspaceReader(root: string): WorkspaceSqliteReader | undef
 		sidecars(file);
 		const Database = driver(); db = new Database(file, { readOnly: true, timeout: BUSY_TIMEOUT_MS });
 		const reader = new WorkspaceSqliteReader(db, file, paths, identities, identity(opened));
-		reader.read(assertWorkspaceSchema);
+		const initialized = reader.snapshot((db) => {
+			if (isEmptyWorkspaceDatabase(db)) return false;
+			assertWorkspaceSchema(db); return true;
+		});
+		if (!initialized) { reader.close(); return undefined; }
 		return reader;
 	} catch (error) {
 		db?.close();
@@ -179,7 +185,7 @@ export function openWorkspaceWriter(root: string, guard: () => void, afterCommit
 	const file = join(paths[2], "workspace.sqlite");
 	let opened = regular(file);
 	if (!opened) {
-		if (sidecars(file)) throw new Error("Orphaned SQLite sidecars exist without a workspace database; inspect them before creating one.");
+		if (sidecars(file) && !regular(file)) throw new Error("Orphaned SQLite sidecars exist without a workspace database; inspect them before creating one.");
 		guard();
 		try {
 			const fd = openSync(file, constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);

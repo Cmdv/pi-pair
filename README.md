@@ -1,27 +1,38 @@
 <h1 align="center">
-  <img src="docs/images/pair-logo.png" alt="pi-pair" width="312">
+  <img src="https://raw.githubusercontent.com/Cmdv/pi-pair/main/docs/images/pair-logo.png" alt="pi-pair" width="312">
 </h1>
 
+<p align="center"> 
 Have you had enough of the "agentic" life, repeatedly just pressing ENTER then this is for you!!
-
+</p>
+<p align="center">
 The bassis of Pi-Pair is to make LLM's/models be a great tool to help the developer not the whole solution.
+</p>
+<p align="center">
 As a developer I fear my lack of understanding of the code that is being created by models.
 Yes we have an answer/result but I have near zero clue how it got there, thus I have no domain knowledge. So often we're not learning anything new other than finessing prompts in the hopes of getting slightly better results.
-
+</p>
+<p align="center">
 So what is Pi-Pair, well you can plan, pair and learn all within pi-pair. It goes a lot more indepth than that and I will soon make a video to demo it's capabilities.
-
-Here's some eye candy to get you slightly invested.
-
-**Plan:** shared tasks, accepted briefs and a separate Plan conversation.
-
-![Pair Plan showing accepted tasks, a task brief summary and Plan chat](docs/images/plan.png)
-
-**Work:** task progress, a review report, recorded checks and changed-file snapshots.
-
-![Pair Work showing task progress, a review report and the changed-files interval](docs/images/work.png)
+</p>
 
 
-[Install](#install) · [Editor setup](#editor-setup) · [Keys](#keys) · [Screenshots](#screenshots)
+<table>
+  <tr>
+    <td width="50%">
+      <a href="https://raw.githubusercontent.com/Cmdv/pi-pair/main/docs/images/home-pi-pair.png">
+        <img src="https://raw.githubusercontent.com/Cmdv/pi-pair/main/docs/images/home-pi-pair.png" alt="Pi Pair home screen" width="100%">
+      </a>
+    </td>
+    <td width="50%">
+      <a href="https://raw.githubusercontent.com/Cmdv/pi-pair/main/docs/images/plan-pi-pair.png">
+        <img src="https://raw.githubusercontent.com/Cmdv/pi-pair/main/docs/images/plan-pi-pair.png" alt="Pi Pair plan screen" width="100%">
+      </a>
+    </td>
+  </tr>
+</table>
+
+[Install](#install) · [Editor setup](#editor-setup) · [Keys](#keys) · [User guide](docs/README.md)
 
 ## Install
 
@@ -55,33 +66,18 @@ no extra permissions package is needed.
 ### 3. Install pi-pair
 
 Install the backend directly from GitHub—no npm publisher account or manual
-checkout is needed. **Do not use `npm:pi-pair`**: it is an unrelated package.
+checkout is needed.
 
 ```sh
 pi install git:github.com/Cmdv/pi-pair
 ```
-
-Git must be on your PATH. Pi manages the checkout and installs its runtime
-dependencies; no manual clone or `npm ci` is needed. Restart Pi afterwards.
-Run `pi --pair` in your project, or use your editor's launcher below.
-
-The unversioned source follows the default branch. To use a published release,
-run `pi install git:github.com/Cmdv/pi-pair@vX.Y.Z`, replacing `vX.Y.Z` with its
-actual tag from [GitHub Releases](https://github.com/Cmdv/pi-pair/releases).
-Release entries are created after checks and Marketplace publication succeed.
-
-Update an unpinned backend with `pi update git:github.com/Cmdv/pi-pair`.
-For a pinned installation, explicitly install the new tag instead; an update
-does not select a newer tag. Update your editor companion to match and start a
-fresh Pair session. If migrating from a local installation, use `pi list` to
-find and `pi remove /old/path/to/pi-pair` to remove its old package registration
-before installing from GitHub; you do not need to delete your checkout.
+**Do not use `npm:pi-pair`**: it is an unrelated package.
 
 ## Editor setup
 
-Pair also works in a standalone terminal. Editor companions add source highlights,
-read-only diffs and unsaved-buffer checks; the prompt and Pair UI stay in Pi.
-Install the backend above first, and keep the companion and backend versions matched.
+Pair can work in a standalone terminal. But it's strongly recomended to use an editor, as it adds source highlights, read-only diffs and unsaved-buffer checks; the prompt and Pair UI stay in Pi.
+
+The bridges for each editor are unlikely to change often as they are just a communication layer between pair and it.
 
 ### VS Code
 
@@ -102,8 +98,7 @@ Open your project and run **Pi Pair: Start**. Use **Pi Pair: Focus Pair** to
 return from source to Pair (**Cmd+Alt+P** on macOS, **Ctrl+Alt+P** elsewhere).
 On macOS, the launcher offers to enable Option-as-Meta for Pi's Alt shortcuts.
 
-[Full VS Code setup and limitations →](editors/vscode/README.md) ·
-[Publishing accounts and checklist →](docs/releasing.md#vs-code-account-checklist)
+[Full VS Code setup and limitations →](editors/vscode/README.md)
 
 ### Emacs / Doom
 
@@ -166,7 +161,7 @@ editor-buffer checks, source highlights or editor diffs.
 ## Keys
 
 Pair opens in **navigation**. The essential loop is **`i` → type a prompt →
-`Esc` → browse Pair**. Your unsent draft stays intact.
+`Esc` → browse Pair**. (vim-esk key bindings). Your unsent draft stays intact.
 
 | Key | Action |
 | --- | --- |
@@ -178,7 +173,7 @@ Pair opens in **navigation**. The essential loop is **`i` → type a prompt →
 | Alt+P / `π` | Open native Pi chat. |
 | `r` | Open the destination named in a new-reply notice. |
 | `s` | Settings. |
-| Alt+H | Help for the current screen (F1 also works outside editors that intercept it). |
+| Alt+H | Help for the current screen. |
 | Ctrl+Alt+/ | Hide/show Pair without stopping it or disabling its permissions. |
 
 Red letters on actions are shortcuts **while navigating**, not while typing.
@@ -190,50 +185,18 @@ To stop Pair itself and restore ordinary Pi, enter **`/pair:stop`** in the promp
 It stops this instance's running/queued requests and disconnects its editor bridge;
 your saved Plans and Works remain. `/pair:start` enables Pair again.
 
-## Screenshots
+## User guide
 
-Fresh captures of Pair's terminal UI using this project's saved Plan and Work.
+- [Plans and Work](docs/work-ui.md) · [Learning](docs/work-learning.md)
+- [Permissions and file safety](docs/permissions.md)
+- [Saved data and backups](docs/workspace-storage.md) · [Learning memory](docs/learning-memory.md)
 
+See the [guide index](docs/README.md) for troubleshooting and editor-specific help.
 
-## More
+## Development and releases
 
-- [Work and navigation](docs/work-ui.md) · [Learning](docs/work-learning.md)
-- [Permissions and file safety](docs/permissions.md) · [Known limitations](docs/acceptance.md#known-limitations)
-- [Saved data and privacy](docs/workspace-storage.md) · [Learning memory](docs/learning-memory.md)
-
-## Development checks
-
-```sh
-npm run check
-npm test
-```
-
-See [release preparation](docs/releasing.md) for editor checks and artifact builds.
-
-## Releasing (maintainers)
-
-Tag releases publish automatically, with no npm publishing account or stored PAT:
-
-1. In [Marketplace publisher management](https://marketplace.visualstudio.com/manage),
-   confirm the publisher ID matches `cmdv` in `editors/vscode/package.json`.
-   Create the Trusted Publishing policy for owner **`Cmdv`**, repository
-   **`pi-pair`** (not its URL), workflow **`publish.yml`**, and **no environment**.
-2. The first release stays **`0.1.0`**. For later releases, update the backend/VS Code
-   manifests, their lockfiles and the Emacs version header together.
-3. Commit all intended source, bundled libraries/licenses and images, then
-   push/merge to `main`. Wait for that commit's branch checks to pass.
-4. Push the matching `vX.Y.Z` tag. For this first unpublished release only,
-   replace the old `v0.1.0` tag using the
-   [guarded first-release commands](docs/releasing.md#first-release-v010).
-   Once published, never move release tags; use a new version for corrections.
-5. Watch **Publish release** in GitHub Actions. It runs the shared checks and
-   packaging, publishes the checked VSIX to Marketplace via OIDC, then creates
-   a GitHub Release with release notes and the backend archive.
-6. Verify the tagged backend install, Marketplace install and matching editor
-   recipes in a clean setup. Marketplace validation may take a few minutes.
-
-See the [full release checklist](docs/releasing.md) for account setup, tag
-commands, retry guidance and the limits of automated checks.
+Maintainers: see [release preparation](docs/releasing.md) for development checks,
+packaging and automatic GitHub/Marketplace publication.
 
 ## Licence
 

@@ -282,7 +282,7 @@ export class Permissions {
           if (!this.shell.projectReady(ctx.cwd)) throw new ProjectUnavailable();
           signal.throwIfAborted();
           if (answer.kind === "no" || answer.kind === "reason" || answer.kind === "timeout") {
-            deniedReason = answer.kind === "reason" ? await this.input?.(ctx, "Why not? The model receives your reason", signal) : undefined;
+            deniedReason = answer.kind === "reason" ? answer.reason : undefined;
             signal.throwIfAborted();
             this.record(request, answer.kind === "timeout" ? "timed out (no decision)" : deniedReason?.trim() ? `no: ${deniedReason.trim()}` : "no");
           } else if (answer.kind === "scope") {

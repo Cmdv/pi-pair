@@ -37,8 +37,9 @@ test("restored unfinished calls stay stopped and unrouted Chat never inherits Wo
 	log.restore([route({ ...work, scope }), message("user", "Standalone work"),
 		message("assistant", [call("interrupted", "write", { path: "unfinished.txt", content: "pending" })]), message("user", "Ordinary Chat"),
 		message("assistant", [call("chat-write", "write", { path: "chat.txt", content: "Chat only" })]), result("chat-write")] as SessionEntry[]);
-	const stopped = log.page("work").find((item) => item.id === "interrupted")!;
+	const stopped = log.all().find((item) => item.id === "interrupted")!;
 	assert.deepEqual(stopped.scope, scope); assert.equal(stopped.toolState, "cancelled");
+	assert.ok(!log.page("work").some((item) => item.id === "interrupted"), "an interrupted write stays out of Pair chat after restore");
 	assert.ok(!log.page("work").some((item) => item.id === "chat-write")); assert.equal(log.all().find((item) => item.id === "chat-write")?.scope, undefined);
 	assert.equal(log.scope, undefined); assert.equal(log.activity(work as any), undefined);
 });

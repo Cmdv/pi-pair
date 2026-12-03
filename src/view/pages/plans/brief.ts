@@ -36,9 +36,9 @@ export function briefBlock(c: Ctx, nav: Nav, sheet: Sheet, plan: Plan, task: Tas
 		: state.failed ? p.fg("error", " · not saved. Try again (t) writes it again.") : p.fg("dim", " · not written yet; the model writes it when drafting")}`;
 	sheet.add(wrap(summary, Math.max(1, w - 2)).map((line) => ` ${line}`));
 	const controls = new Sheet();
-	chips(c, controls, ["View brief", ...(accepted ? [] : ["Accept"])], (label) => label === "Accept" ? nav.approve()
+	chips(c, controls, ["Show brief", ...(accepted ? [] : ["Accept"])], (label) => label === "Accept" ? nav.approve()
 		: nav.modal({ kind: "plan-brief", planId: subjectOf(c)!.id, taskId: task.id, tab: 0 }),
-		{ id: "task-brief", keys: { "View brief": "v", Accept: "a" }, disabled: [...(!state.canView ? ["View brief"] : []), ...(state.reason ? ["Accept"] : [])], focusable: true });
+		{ id: "task-brief", keys: { "Show brief": "b", Accept: "a" }, disabled: [...(!state.canView ? ["Show brief"] : []), ...(state.reason ? ["Accept"] : [])], focusable: true });
 	const note = accepted ? `${p.bold(p.fg("success", "✓"))} ${p.fg("muted", "Accepted")}` : state.reason ? p.italic(p.fg("dim", state.reason)) : "";
 	if (note) {
 		const last = controls.lines.length - 1, line = controls.lines[last] ?? " ", room = w - W(line) - 2;

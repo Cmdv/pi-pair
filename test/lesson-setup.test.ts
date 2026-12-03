@@ -43,7 +43,7 @@ test("New work creates a Work draft with independent Model driving and optional 
 	assert.doesNotMatch(h.text(), /Browsing only|Open work|Which Pi session/);
 	h.key(KEY.esc); h.key("w"); h.key("s"); assert.match(h.text(), /Model drives/); h.key(KEY.esc); assert.match(h.text(), /Learning setup/); assert.doesNotMatch(h.text(), /\bDeep\b|Saved Lesson|New lesson|Starting point/);
 	for (const [width, height] of [[38, 12], [80, 24], [130, 48]]) { h.resize(height); assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width)); }
-	h.key(KEY.esc); assert.match(h.text(), /Set up learning/); assert.equal(h.state.contracts.length, 1, "browsing does not restart setup"); assert.deepEqual(h.errors, []);
+	h.key(KEY.esc); assert.match(h.text(), /Continue setup/); assert.equal(h.state.contracts.length, 1, "browsing does not restart setup"); assert.deepEqual(h.errors, []);
 });
 
 test("a source pointer is a Read card and a requested next step is a system note, not a user message", async (t) => {

@@ -41,7 +41,7 @@ export function liveActivity(c: Ctx): string | undefined {
 
 function visibleFailure(c: Ctx) {
 	const scope = destination(c), failure = scope && actualShell(c.shell).conversation.failure(visibleKeys(c), scope, c.ctx.cwd);
-	// Keep the failed call in history, but don't present it as a current interruption after a successful outline retry.
+	// Pi keeps failed calls; a successful outline retry must not keep their interruption visible.
 	return failure?.scope?.step === "outline" && scope?.planId && subjectOf(c)?.kind === "plan" && planOf(c).initialOutline === "ready" ? undefined : failure;
 }
 /** Resolve by displayed destination, not by whichever request happens to be serving now. */
@@ -75,7 +75,7 @@ export function openActivityError(c: Ctx, nav: Pick<Nav, "modal">, request?: Sco
 	if (!detail) return false;
 	const prompt = c.s.prompt;
 	c.s.prompt = false;
-	nav.modal({ kind: "choice", helpTopic: c.s.place === "work" || c.s.place === "learn" ? "dialog:work-error" : undefined, title: failure ? "Tool error" : "Activity details", text: detail.text, reading: true, toolError: detail.label,
+	nav.modal({ kind: "choice", helpTopic: c.s.place === "work" || c.s.place === "learn" ? "dialog:work-error" : undefined, title: failure?.kind === "tool" ? "Tool error" : "Activity details", text: detail.text, reading: true, toolError: detail.label,
 		options: [["Dismiss", detail.dismiss], ["Close", () => {}]], close: () => { c.s.prompt = prompt; } });
 	return true;
 }
@@ -96,7 +96,7 @@ export function mountActivity(c: Ctx, sheet: Sheet, nav: Nav, build?: { scope: s
 	const key = JSON.stringify([c.ctx.cwd, c.shell.subject, c.s.place, c.s.task, c.shell.selection]);
 	const owner = visibleRun(c), run = c.s.ask ? undefined : owner, failure = visibleFailure(c);
 	if (!run) {
-		// Stopping progress never acknowledges a failure. Plan recovery already has inline page controls.
+		// Only a request-stopping error survives settlement. Plan recovery has separate inline controls.
 		unmountActivity(c.s);
 		if (!failure || wholePlan(c)) return;
 		sheet.activityMinRows = 1;

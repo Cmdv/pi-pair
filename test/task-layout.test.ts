@@ -24,15 +24,15 @@ test("Brief and Research share a read-only reader while task text stays inline",
 	assert.ok(footer > 4); assert.match(h.text(), /Task paragraph 0\./);
 	assert.doesNotMatch(rows(h)[footer], /Research|Implementation brief|Accept|Activity/);
 	assert.doesNotMatch(h.text(), /Saved finding|Implementation steps|none saved|pending approval|⇥ expand|⇥ collapse/);
-	h.key("v"); h.key(KEY.right); assert.match(h.text(), /Saved finding/); assert.doesNotMatch(h.text(), /Implementation steps/);
+	h.key("b"); h.key(KEY.right); assert.match(h.text(), /Saved finding/); assert.doesNotMatch(h.text(), /Implementation steps/);
 	assert.match(h.text(), /measured feedback/); assert.doesNotMatch(h.text(), /\*\*measured feedback\*\*|`process\(\)`/);
 	assert.doesNotMatch(rows(h).find((line) => line.includes("measured feedback"))!, /\.\.\./, "the inside scrollbar must not add truncation markers");
 	const codeStyle = getMarkdownTheme().code("process()").match(/^\x1b\[[\d;]*m/)?.[0];
 	assert.ok(codeStyle && h.draw().find((line) => stripTerminalSequences(line).includes("measured feedback"))?.includes(codeStyle), "inline code uses native Markdown styling");
 	const first = withoutBars(h.text()); h.key(KEY.down); assert.notEqual(withoutBars(h.text()), first); h.key(KEY.up);
 	h.key(KEY.esc); assert.doesNotMatch(h.text(), /Saved finding|esc Close/);
-	h.key("v"); assert.match(h.text(), /Implementation steps/); assert.doesNotMatch(h.text(), /Saved finding/); h.key(KEY.esc);
-	h.resize(48); h.draw(); const pairFooter = footerAt(h); h.key("v"); h.key(KEY.right);
+	h.key("b"); assert.match(h.text(), /Implementation steps/); assert.doesNotMatch(h.text(), /Saved finding/); h.key(KEY.esc);
+	h.resize(48); h.draw(); const pairFooter = footerAt(h); h.key("b"); h.key(KEY.right);
 	const top = rows(h).findIndex((line) => line.includes("╭") && line.includes("Task 1"));
 	const bottom = rows(h).findIndex((line, i) => i > top && line.includes("╰"));
 	assert.equal(top, 5); assert.equal(bottom, pairFooter - 2, "the reader stops above the page bar's spacer");
@@ -55,7 +55,7 @@ test("Brief and Research share a read-only reader while task text stays inline",
 		assert.ok(lines.length <= height); assert.ok(lines.every((line) => visibleWidth(line) <= width), `${width}×${height}`);
 		assert.match(text, /Task paragraph/, `task text remains visible at ${width}×${height}:\n${text}`);
 		assert.match(text, /Manage Plan/); assert.doesNotMatch(rows(h)[footerAt(h)], /Research|Implementation brief|Activity|Next task|\bAsk\b|Accept/, "only Plan actions are pinned");
-		h.key("v"); h.key(KEY.right); const modal = h.draw(width), modalRows = modal.map(stripTerminalSequences); assert.match(modalRows.join("\n"), /Saved finding/);
+		h.key("b"); h.key(KEY.right); const modal = h.draw(width), modalRows = modal.map(stripTerminalSequences); assert.match(modalRows.join("\n"), /Saved finding/);
 		assert.deepEqual(modalRows.slice(0, 3), lines.slice(0, 3).map(stripTerminalSequences), `Pair header remains visible at ${width}×${height}`);
 		assert.equal(modalRows.at(-1), lines.map(stripTerminalSequences).at(-1), `Pair footer remains visible at ${width}×${height}`);
 		assert.ok(modal.length <= height); assert.ok(modal.every((line) => visibleWidth(line) <= width), `modal at ${width}×${height}`); h.key(KEY.esc);
