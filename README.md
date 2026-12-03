@@ -41,7 +41,7 @@ So what is Pi-Pair, well you can plan, pair and learn all within pi-pair. It goe
 You need **Node.js 22.19+** and [Pi](https://pi.dev). This checkout targets **Pi 1.7.0**.
 
 ```sh
-npm install -g @earendil-works/pi-coding-agent@latest
+curl -fsSL https://pi.dev/install.sh | sh
 pi
 ```
 
