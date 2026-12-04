@@ -189,6 +189,10 @@
   (require 'pi-pair-code)
   (let* ((root (file-name-as-directory (file-truename (make-temp-file "pi-pair-preview" t))))
          (terminal (generate-new-buffer " *Pair preview test*"))
+         (source (generate-new-buffer "pair-preview-source.txt"))
+         (pi-pair-window-side 'right) (pi-pair-window-size 0.45)
+         ;; Make an unnecessary popup split possible, as it is in a tall GUI frame.
+         (split-height-threshold 0) (split-width-threshold nil)
          (hooked 0)
          (hook (lambda () (setq hooked (1+ hooked)))))
     (unwind-protect
@@ -197,9 +201,17 @@
             (with-temp-file (expand-file-name name root) (insert ";; " name "\n(defun one ())\n(defun two ())\n")))
           (add-hook 'emacs-lisp-mode-hook hook)
           (delete-other-windows)
+          (switch-to-buffer source)
+          (insert "unsaved source\n")
+          (pi-pair-terminal--display terminal)
           (with-current-buffer terminal
-            (switch-to-buffer terminal)
-            (pi-pair-code-call root "show" '((ranges . [((path . "a.el") (start_line . 2) (end_line . 2))])))
+            (let ((origin (selected-window)) (source-window (get-buffer-window source))
+                  (edges (mapcar #'window-edges (window-list))))
+              (pi-pair-code-call root "show" '((ranges . [((path . "a.el") (start_line . 2) (end_line . 2))])))
+              (should (= (length (window-list)) 2))
+              (should (eq (selected-window) origin))
+              (should (eq (pi-pair-code--spot) source-window))
+              (should (equal (mapcar #'window-edges (window-list)) edges)))
             (let ((a (car pi-pair-code--temporary)))
               ;; A preview: the file's mode and colours, none of its hooks, no buffer visiting the file.
               (should (eq (buffer-local-value 'major-mode a) 'emacs-lisp-mode))
@@ -215,6 +227,13 @@
                 (should (= (length (window-list)) 2))
                 (should (equal (car (buffer-local-value 'pi-pair-code--preview-of (window-buffer window)))
                                (expand-file-name "b.el" root)))
+                ;; Closing a borrowed pane restores its buffer without discarding the draft.
+                (pi-pair-code-call root "clear" '((all . t)))
+                (should (eq (window-buffer window) source))
+                (should (equal (with-current-buffer source (buffer-string)) "unsaved source\n"))
+                (should (buffer-modified-p source))
+                (should (= (length (window-list)) 2))
+                (pi-pair-code-call root "show" '((ranges . [((path . "b.el") (start_line . 3) (end_line . 3))])))
                 ;; Edit file opens the real file in the preview's place, with the hooks, the cursor at
                 ;; the start of the range and the highlight gone.
                 (pi-pair-code-call root "open_location" '((path . "b.el") (start_line . 3) (end_line . 3)))
@@ -225,10 +244,19 @@
                 (should (= (with-current-buffer (window-buffer window) (save-excursion (goto-char (window-point window)) (current-column))) 0))
                 ;; open_location selects the source window, so read the terminal's state from it.
                 (with-current-buffer terminal
+                  ;; Multiple files still get separate panes; do not replace an already shown range.
+                  (pi-pair-code-call root "show" '((ranges . [((path . "b.el") (start_line . 3) (end_line . 3))
+                                                              ((path . "a.el") (start_line . 2) (end_line . 2))])))
+                  (should (get-buffer-window (find-buffer-visiting (expand-file-name "b.el" root))))
+                  (should (get-buffer-window (pi-pair-code--preview-for (expand-file-name "a.el" root))))
+                  (pi-pair-code-call root "clear" '((all . t)))
+                  (should (= (length (window-list)) 2))
+                  (should (eq (selected-window) window))
                   (should-not (cl-some #'buffer-live-p pi-pair-code--temporary))
                   (should-not pi-pair-code--overlays))))))
       (remove-hook 'emacs-lisp-mode-hook hook)
       (with-current-buffer terminal (pi-pair-code-reset))
       (let ((real (find-buffer-visiting (expand-file-name "b.el" root)))) (when real (kill-buffer real)))
+      (kill-buffer source)
       (kill-buffer terminal)
       (delete-directory root t))))

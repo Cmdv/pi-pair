@@ -53,8 +53,9 @@ They close when the highlight moves on.")
   (save-current-buffer
     (save-selected-window
       (let* ((before (window-list-1 nil 'nomini t))
-             (window (display-buffer buffer '((display-buffer-reuse-window display-buffer-pop-up-window)
-                                             (inhibit-same-window . t)))))
+             (window (or (get-buffer-window buffer)
+                         (display-buffer buffer '((display-buffer-reuse-window display-buffer-pop-up-window)
+                                                  (inhibit-same-window . t))))))
         ;; A window Pair opened closes again with the last preview it shows.
         (when (and window (not (memq window before))) (set-window-parameter window 'pi-pair-code-made t))
         (when (and window position) (set-window-point window position))
@@ -136,9 +137,19 @@ would show the most recent buffer there instead, which is the Pair terminal."
          pi-pair-code--temporary)))
 
 (defun pi-pair-code--spot ()
-  "A window showing one of this terminal's previews: the next highlight takes its place
-instead of opening another window beside the terminal."
-  (cl-some (lambda (buffer) (and (buffer-live-p buffer) (get-buffer-window buffer))) pi-pair-code--temporary))
+  "Reuse this terminal's preview pane, or borrow an available source window."
+  (or (cl-some (lambda (buffer) (and (buffer-live-p buffer) (get-buffer-window buffer))) pi-pair-code--temporary)
+      (cl-find-if
+       (lambda (window)
+         (and (not (window-dedicated-p window))
+              (not (window-parameter window 'window-side))
+              (not (window-parameter window 'no-other-window))
+              (not (eq (window-buffer window) (current-buffer)))
+              (with-current-buffer (window-buffer window)
+                (not (or pi-pair-code--preview-of
+                         (bound-and-true-p pi-review-mode)
+                         (bound-and-true-p pi-pair-terminal--bridge))))))
+       (window-list))))
 
 (defun pi-pair-code--buffers (root args)
   (let ((paths (pi-pair-code--get args 'paths)))
@@ -179,8 +190,13 @@ instead of opening another window beside the terminal."
                       (overlay-put overlay 'face 'highlight)
                       (push overlay overlays)
                       (if (and (window-live-p spot) (not (get-buffer-window buffer)))
-                          (progn (set-window-buffer spot buffer) (set-window-point spot begin) (setq spot nil))
-                        (pi-pair-code--display buffer begin))))))))
+                          (progn
+                            ;; A real editor pane is borrowed, even if Pair originally created it.
+                            (unless (buffer-local-value 'pi-pair-code--preview-of (window-buffer spot))
+                              (set-window-parameter spot 'pi-pair-code-made nil))
+                            (set-window-buffer spot buffer) (set-window-point spot begin) (setq spot nil))
+                        (when (eq (pi-pair-code--display buffer begin) spot)
+                          (setq spot nil)))))))))
           (pi-pair-code--clear)
           (setq pi-pair-code--overlays overlays overlays nil)
           (pi-pair-code--release shown))
@@ -206,8 +222,7 @@ instead of opening another window beside the terminal."
                          (save-excursion (goto-char (point-min)) (forward-line (1- start)) (point)))))
            (window (if (and (window-live-p spot) (not (get-buffer-window buffer)))
                        (progn (set-window-buffer spot buffer) spot)
-                     (display-buffer buffer '((display-buffer-reuse-window display-buffer-pop-up-window)
-                                             (inhibit-same-window . t))))))
+                     (pi-pair-code--display buffer position))))
       (unless (window-live-p window) (error "The source window could not be opened"))
       ;; Editing ends the highlight: the real file takes the preview's place, the cursor
       ;; at the start of the range and nothing marked.

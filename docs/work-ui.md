@@ -59,9 +59,10 @@ and returns to the prompt; it does not exit Pair. Esc while navigating goes back
 | Page Up / Page Down | Scroll the focused content. |
 | `+` / Alt+H | Help for the current page or dialog. |
 
-Home lists Plans, their Works and Works without a Plan. Use its search and View
-filter to find older or finished items. Opening rows, switching tabs and selecting
-tasks only browses: it does not start a request or cancel one already running.
+Home lists Plans, their Works and Works without a Plan. **Tab** moves between
+populated groups and controls; **Shift+Tab** moves backwards. Use search and View
+to find older or finished items. Opening rows, switching tabs and selecting tasks
+only browses: it does not start a request or cancel one already running.
 Use **Begin task** or send a prompt when you want to work.
 
 Before sending, check the prompt's **Send to** or **Queue to** line. It names the
