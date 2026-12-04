@@ -112,10 +112,19 @@ export const planIdOf = (cwd: string, id: string): string => { const state = sna
 const savedTalk = (cwd: string, planId: string, task?: string): PlanTalk[] => pages(cwd, (db, after) => planTalkPage(db, planId, task, { after, limit: 200, projectId: activeProject(cwd)?.projectId }));
 /** A Plan's saved discussion; `task` picks one task's, undefined the whole Plan's. Drafting notices beside it are not discussion. */
 export const planTalk = (cwd: string, planId: string, task?: string): PlanTalk[] => savedTalk(cwd, planId, task).filter((entry) => !entry.notice);
-/** The latest drafting outcome recorded for a task (or, without one, the outline) when it didn't finish; none once withdrawn. */
-export function planNotice(cwd: string, planId: string, task?: string): (NonNullable<PlanTalk["notice"]> & { time: number }) | undefined {
-	const latest = savedTalk(cwd, planId, task).findLast((entry) => entry.notice);
-	return latest?.notice && latest.notice.reason !== "cleared" ? { ...latest.notice, time: latest.time } : undefined;
+/** Index each immutable presentation's discussion once. Another writer's append produces a new array;
+ * unchanged frames need neither a separate database read nor a scan through the Plan's history. */
+const noticeIndex = new WeakMap<PlanTalk[], Map<string | undefined, PlanTalk>>();
+export function planNotice(cwd: string, planId: string, task?: string) {
+	const talk = snapshot(cwd)?.talk?.[planId]; if (!talk) return;
+	let byTask = noticeIndex.get(talk);
+	if (!byTask) {
+		byTask = new Map();
+		for (const entry of talk) if (entry.notice) byTask.set(entry.task, entry);
+		noticeIndex.set(talk, byTask);
+	}
+	const latest = byTask.get(task);
+	return latest?.notice && latest.notice.reason !== "cleared" ? { ...latest.notice, id: latest.id, time: latest.time } : undefined;
 }
 /** Load only the selected Work/context's review snapshots, never as execution authority. */
 export function reviewsFor(cwd: string, workId: string, contextId: string, projectId = activeProject(cwd)?.projectId) {

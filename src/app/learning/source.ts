@@ -69,7 +69,7 @@ export function createLearningSources(host: SourceHost) {
 	}
 	/** Named guidance files plus the bounded changed-since set; both chat and button checks assess every path. */
 	async function codeInputs(cwd: string, step: Pick<Journey["steps"][number], "code">, card: Card, since = true) {
-		const start = step.code!.start, files = [...new Set([...relevantFiles(card), ...(start ? await changedSince(cwd, start) : [])])];
+		const start = step.code!.start, files = [...new Set([...relevantFiles(card), ...(start ? await changedSince(cwd, start, step.code!.startTree) : [])])];
 		const baselines = since ? assessedBaseline(card, step.code!.attempts) : {};
 		return { files, baselines };
 	}

@@ -83,13 +83,13 @@ export class Shell {
 	 * changes the Plan's revision; a read that can't reach the workspace shows nothing rather than failing the page. */
 	readonly planningRecovery = new PlanningRecovery({
 		load: (cwd, planId, task) => {
-			try { const saved = store.planNotice(cwd, planId, task); return saved && saved.reason !== "cleared" ? { kind: saved.kind, ...(task ? { task } : {}), reason: saved.reason, detail: saved.detail ?? "" } : undefined; }
+			try { const saved = store.planNotice(cwd, planId, task); return saved && saved.reason !== "cleared" ? { id: saved.id, notice: { kind: saved.kind, ...(task ? { task } : {}), reason: saved.reason, detail: saved.detail ?? "" } } : undefined; }
 			catch { return undefined; }
 		},
-		save: async (cwd, planId, task, notice) => {
+		save: async (cwd, planId, task, { id, notice }) => {
 			try {
 				const reason = notice ? notice.reason === "unfinished" ? "incomplete" : notice.reason : "cleared";
-				await this.runtime(cwd).rememberPlan(planId, [{ id: `notice:${randomUUID()}`, time: Date.now(), ...(task ? { task } : {}), who: "Model",
+				await this.runtime(cwd).rememberPlan(planId, [{ id, time: Date.now(), ...(task ? { task } : {}), who: "Model",
 					text: `${task ? `Task ${task} drafting` : "Initial outlining"} ${reason}`, notice: notice ? { kind: notice.kind, reason: notice.reason, detail: notice.detail.slice(0, 4000) } : { kind: task ? "draft" : "outline", reason: "cleared" } }]);
 				this.changed();
 			} catch (error) { this.problem(error); }
@@ -856,12 +856,11 @@ export class Shell {
 		if (run.purpose !== "plan" || !planId || !["outline", "discuss"].includes(step ?? "")) return;
 		const plan = store.snapshot(cwd)?.plans[planId];
 		if (!plan) return;
-		const old = this.planningRecovery.get(cwd, planId, task);
 		const outline = step === "outline", unfinished = plan.initialOutline === "drafting" || plan.initialOutline === undefined && !plan.tasks.length;
 		// The explicit ready write commits the whole outline. A rejected attempt earlier in that run is history, not its outcome.
 		if (outline && plan.initialOutline === "ready") return this.planningRecovery.dismiss(cwd, planId, task);
 		if (!aborted && !run.planningToolError && (!outline || !unfinished)) return this.planningRecovery.dismiss(cwd, planId, task);
-		if (!aborted && !run.planningToolError && old) return; // Still unfinished: keep the original reason and its detail.
+		if (!aborted && !run.planningToolError && this.planningRecovery.get(cwd, planId, task)) return; // Still unfinished: keep the original reason and its detail.
 		const reason = aborted ? "stopped" : run.planningToolError ? "failed" : "unfinished";
 		return this.planningRecovery.record(cwd, planId, { kind: outline ? "outline" : "draft", task, reason, scope: run.scope,
 			detail: aborted ? "The planning request stopped before it finished. Saved drafts and recorded answers are kept, including answers not submitted yet."
@@ -897,7 +896,7 @@ export class Shell {
 			}
 		} finally {
 			let saving: Promise<unknown> | undefined;
-			try { saving = this.settlePlanning(ctx.cwd, run, aborted); } catch (error) { this.problem(error); }
+			try { saving = store.painting(() => this.settlePlanning(ctx.cwd, run, aborted)); } catch (error) { this.problem(error); }
 			this.runs.settle(false); run.unregister?.(); this.changed();
 			await saving;
 		}

@@ -77,6 +77,7 @@ export const homePlanHelp: HelpProvider = context => {
 			];
 			return [{ id: "home", topic: "page:home", title: "Home", paragraphs: [
 				"Find your Plans and Work here. Opening a row lets you **browse** it; it does not start or switch Pi's work.",
+				"**Tab** and **Shift+Tab** move between the populated groups and controls. Use **↑/↓** to browse rows within the list.",
 				...(notes.length ? ["**In this list**", list(...notes)] : []),
 				...(home && !home.total ? ["**Nothing here yet.** Start with `New plan` or `New work` below."] : []),
 			] }, { id: "home-plan", topic: "page:home", title: "Plan", paragraphs: [

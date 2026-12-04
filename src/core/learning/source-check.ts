@@ -9,6 +9,7 @@ import type { Snapshot } from "./precheck.ts";
 const strict = { additionalProperties: false } as const;
 const id = Type.String({ minLength: 1, pattern: "\\S" });
 const digest = Type.String({ pattern: "^[a-f0-9]{64}$" });
+export const startTreeSchema = Type.Optional(Type.String({ pattern: "^(?:[a-f0-9]{40}|[a-f0-9]{64})$" }));
 export const sourceSnapshotSchema = Type.Record(Type.String(), Type.Object({
 	digest: Type.Union([digest, Type.Null()]), text: Type.Union([Type.String(), Type.Null()]),
 }, strict));
@@ -16,7 +17,7 @@ export const sourceCheckSchema = Type.Object({
 	id, card: id,
 	/** Private answer key; never part of the reader projection. */
 	expect: Type.Array(Type.String({ minLength: 1, maxLength: 300 }), { minItems: 1, maxItems: 12 }),
-	start: Type.Optional(Type.Record(Type.String(), Type.Union([digest, Type.Null()]))),
+	start: Type.Optional(Type.Record(Type.String(), Type.Union([digest, Type.Null()]))), startTree: startTreeSchema,
 	attempts: Type.Array(Type.Object({
 		id, guidance: digest, snapshot: sourceSnapshotSchema,
 		state: Type.Union([Type.Literal("checking"), Type.Literal("failed"), Type.Literal("passed"), Type.Literal("cancelled")]),

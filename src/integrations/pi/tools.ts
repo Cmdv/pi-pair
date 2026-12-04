@@ -21,7 +21,7 @@ import { addLessonQuestion } from "../../core/learning/lesson-question.ts";
 import { addLessonTry, assessLessonTry } from "../../core/learning/lesson-try.ts";
 import { lessonHistoryId, lessonQuestionText } from "../../core/storage/lesson-history.ts";
 import { beginCode, codeGuidance, guidanceVersion, linkCode, recordCode } from "../../core/learning/code.ts";
-import { dirtyFiles } from "../../core/files/changed.ts";
+import { codeBaseline } from "../../core/files/changed.ts";
 import { memoryProposalSchema } from "../../core/memory/evidence.ts";
 import { recallLearningMemory, reviewLearningMemory } from "../../app/learning/memory.ts";
 import { memoryQuerySchema } from "../../core/memory/recall.ts";
@@ -217,7 +217,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 					if (target.pathId !== path.id || target.lesson !== lesson || target.step !== run.scope.stepId || guidanceVersion(codeGuidance(work, run.scope.task, check.card.id)) !== guidanceVersion(check.card)) throw new Error("The captured Try or its guidance changed.");
 					publicationGuard = await shell.verifyLessonSource(ctx.cwd, check.snapshot, check.connection, check.source);
 				}
-				const next = params.action === "code" ? addLessonTry(path, expected, codeGuidance(work, run.scope.task, params.card!), params.expect!, await dirtyFiles(ctx.cwd), params.title, links)
+				const next = params.action === "code" ? addLessonTry(path, expected, codeGuidance(work, run.scope.task, params.card!), params.expect!, await codeBaseline(ctx.cwd), params.title, links)
 					: params.action === "assess" ? assessLessonTry(path, { ...expected, step: run.codeCheck!.native!.step, check: run.codeCheck!.native!.check }, run.codeCheck!.attempt, params.passed!, params.feedback!, params.nextSteps, links)
 					: params.action === "question" ? addLessonQuestion(path, expected, params.question!, params.title, links)
 					: editLessonConversation(path, expected, params.action === "teach"
@@ -285,6 +285,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 						throw new Error(card ? "Revise the card this conversation is about, or a follow-up card it added." : lesson ? "Revise only cards of this conversation's lesson." : "Revise only cards of the current step.");
 				}
 				const change = { ...(params.title ? { title: params.title } : {}), ...(params.body ? { body: params.body } : {}) };
+				const baseline = params.action === "code" ? await codeBaseline(ctx.cwd) : undefined;
 				let next = params.action === "plan" ? planPath(work, run.scope.task, token.revision, params.basis!, params.evidence!, params.steps!)
 					// Teaching a step adds a lesson (or cards to its latest); a conversation's cards arrive at the end of its own lesson.
 					: params.action === "teach" ? conversation ? addCards(work, run.scope.task, token.revision, destination!, params.cards!, card)
@@ -292,7 +293,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 						: teachStep(work, run.scope.task, token.revision, token.step!, params.cards!)
 					: params.action === "revise" ? params.card ? reviseCard(work, run.scope.task, token.revision, params.card, change) : reviseLesson(work, run.scope.task, token.revision, lesson!, change)
 					: params.action === "question" ? questionStep(work, run.scope.task, token.revision, token.step!, params.question!, key)
-					: params.action === "code" ? linkCode(work, run.scope.task, token.revision, token.step!, params.card!, params.expect, await dirtyFiles(ctx.cwd))
+					: params.action === "code" ? linkCode(work, run.scope.task, token.revision, token.step!, params.card!, params.expect, baseline?.start, baseline?.startTree)
 					: recordCode(work, run.scope.task, token.revision, token.step!, run.codeCheck!.attempt, params.passed!, params.feedback!, params.nextSteps);
 				const saved = journeyFor(next, run.scope.task)!, owner = card ? saved.steps[stepOfCard(saved, card)] : lesson ? findLesson(saved, lesson)?.step : currentStep(saved);
 				const titles = (params.cards ?? []).map((item) => item.title.trim()).join(" · "), cards = `${params.cards?.length === 1 ? "card" : "cards"}: ${titles}`;

@@ -17,11 +17,11 @@ export function lessonTry(path: LessonPath, expected: TryTarget, links: LessonPa
 	if (step?.kind !== "try" || step.check.id !== expected.check) throw new Error("This Try changed or belongs to another Step.");
 	return step;
 }
-export function addLessonTry(path: LessonPath, expected: LessonRevision & { lesson: string }, card: Card, expect: string[], start: Record<string, string | null>, title: string | undefined, links: LessonPathLinks): LessonPath {
+export function addLessonTry(path: LessonPath, expected: LessonRevision & { lesson: string }, card: Card, expect: string[], baseline: { start: Record<string, string | null>; startTree?: string }, title: string | undefined, links: LessonPathLinks): LessonPath {
 	current(path, expected, links);
 	if (card.done || card.kind !== "guidance" || !card.baselines) throw new Error("A Try needs open saved guidance.");
 	const next = structuredClone(path), lesson = next.lessons[next.position];
-	lesson.steps.push({ id: randomUUID(), kind: "try", title: title?.trim() || `Try: ${card.path}`.slice(0, 120), body: card.text, check: { id: randomUUID(), card: card.id, expect, start, attempts: [] } });
+	lesson.steps.push({ id: randomUUID(), kind: "try", title: title?.trim() || `Try: ${card.path}`.slice(0, 120), body: card.text, check: { id: randomUUID(), card: card.id, expect, ...baseline, attempts: [] } });
 	lesson.state = "taught"; next.revision++;
 	return checkLessonPath(next, links);
 }

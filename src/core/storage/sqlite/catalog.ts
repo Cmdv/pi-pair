@@ -12,9 +12,9 @@ function payload(text: unknown): unknown {
 	return parseUniqueJson(text);
 }
 /** The selected context's lesson steps, for Home's details line only. A missing or odd path just shows none. */
-function stepsOf(total: unknown, position: unknown): Pick<Entry, "steps"> {
+function stepsOf(total: unknown, position: unknown, native: boolean): Pick<Entry, "steps"> {
 	if (typeof total !== "number" || !Number.isSafeInteger(total) || total < 1 || typeof position !== "number" || !Number.isSafeInteger(position) || position < 0) return {};
-	return { steps: { done: Math.min(position, total), total } };
+	return { steps: { done: Math.min(position, total), total, ...(native ? { unit: "lessons" as const } : {}) } };
 }
 
 /** Pages are ordered by identity, not title. Use a reader snapshot to keep multiple pages consistent. */
@@ -36,9 +36,10 @@ export function catalogPage(db: DatabaseSync, kind: "plan" | "work", options: { 
 		p.revision AS plan_revision, p.data_json AS plan_json,
 		(SELECT json_extract(h.data_json, '$.time') FROM history h WHERE h.work_id = w.id ${scoped ? "AND h.project_id = w.project_id" : ""} ORDER BY h.ordinal DESC LIMIT 1) AS message_time,
 		EXISTS (SELECT 1 FROM contexts c WHERE c.work_id = w.id ${scoped ? "AND c.project_id = w.project_id" : ""} AND (json_type(c.data_json, '$.path') IS NOT NULL OR json_type(c.data_json, '$.lessonPath') IS NOT NULL)) AS has_path,
-		(SELECT COALESCE(json_array_length(c.data_json, '$.lessonPath.lessons'), json_array_length(c.data_json, '$.path.steps')) FROM contexts c WHERE c.work_id = w.id ${scoped ? "AND c.project_id = w.project_id" : ""} AND c.id = w.selected_context_id) AS step_total,
-		(SELECT COALESCE(json_extract(c.data_json, '$.lessonPath.position'), json_extract(c.data_json, '$.path.position')) FROM contexts c WHERE c.work_id = w.id ${scoped ? "AND c.project_id = w.project_id" : ""} AND c.id = w.selected_context_id) AS step_position
-		FROM works w LEFT JOIN plans p ON p.id = w.plan_id ${scoped ? "AND p.project_id = w.project_id" : ""} WHERE ${scoped ? "w.project_id = ? AND " : ""}w.id > ? ORDER BY w.id LIMIT ?`;
+		json_array_length(c.data_json, '$.lessonPath.lessons') AS lesson_total, json_array_length(c.data_json, '$.path.steps') AS step_total,
+		COALESCE(json_extract(c.data_json, '$.lessonPath.position'), json_extract(c.data_json, '$.path.position')) AS step_position
+		FROM works w LEFT JOIN plans p ON p.id = w.plan_id ${scoped ? "AND p.project_id = w.project_id" : ""}
+		LEFT JOIN contexts c ON c.work_id = w.id AND c.id = w.selected_context_id ${scoped ? "AND c.project_id = w.project_id" : ""} WHERE ${scoped ? "w.project_id = ? AND " : ""}w.id > ? ORDER BY w.id LIMIT ?`;
 	const statement = db.prepare(query);
 	const rows = scoped ? statement.all(project, options.after ?? "", options.limit + 1) : statement.all(options.after ?? "", options.limit + 1);
 	const items = rows.slice(0, options.limit).map((row): Entry => {
@@ -57,7 +58,7 @@ export function catalogPage(db: DatabaseSync, kind: "plan" | "work", options: { 
 			if (!valid(planRecordSchema, plan) || plan.id !== work.planId || plan.revision !== row.plan_revision || !plan.usedAt) throw new InvalidWorkspace("SQLite Work catalog link is invalid.");
 			planTitle = plan.title; tasks = plan.tasks; goal ||= plan.goal;
 		}
-		return { id: work.id, kind: "work", title: work.title, goal, taskNames: tasks.map((task) => task.name), taskTotal: tasks.length, doneTotal: tasks.filter((task) => work.completedTasks?.includes(task.id)).length, created: work.created, changed: changed(work), open: work.status !== "finished", status: work.status, onPlan: !!work.planId, ...(work.planId ? { planId: work.planId, planTitle } : {}), sessions: [...new Set(work.sessionProvenance.map((entry) => entry.sessionId))], profile: structuredClone(work.profile), learning: work.profile.learning.enabled, hasPath: row.has_path === 1, ...stepsOf(row.step_total, row.step_position), note: `${work.status} · ${work.planId ? `Plan: ${planTitle}` : "No plan"}` };
+		return { id: work.id, kind: "work", title: work.title, goal, taskNames: tasks.map((task) => task.name), taskTotal: tasks.length, doneTotal: tasks.filter((task) => work.completedTasks?.includes(task.id)).length, created: work.created, changed: changed(work), open: work.status !== "finished", status: work.status, onPlan: !!work.planId, ...(work.planId ? { planId: work.planId, planTitle } : {}), sessions: [...new Set(work.sessionProvenance.map((entry) => entry.sessionId))], profile: structuredClone(work.profile), learning: work.profile.learning.enabled, hasPath: row.has_path === 1, ...stepsOf(row.lesson_total ?? row.step_total, row.step_position, row.lesson_total !== null), note: `${work.status} · ${work.planId ? `Plan: ${planTitle}` : "No plan"}` };
 	});
 	return { items, ...(rows.length > options.limit ? { next: items[items.length - 1].id } : {}) };
 }

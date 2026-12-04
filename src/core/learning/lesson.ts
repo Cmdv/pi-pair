@@ -3,6 +3,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { appendHistory, nextStepsSchema } from "../work/history.ts";
+import { startTreeSchema } from "./source-check.ts";
 import { lessonDepth } from "../work/profile.ts";
 import type { Work } from "../work/work.ts";
 import { checkLessonPath, type LessonPath, type LessonPathLinks } from "./lesson-model.ts";
@@ -36,7 +37,7 @@ export const codeSchema = Type.Object({ card: Type.String({ minLength: 1 }), att
 	/** The answer key: what passing code does. Check my changes compares against it; the user never sees it. */
 	expect: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 300 }), { minItems: 1, maxItems: 12 })),
 	/** Files already changed when the step was written, by digest, so a check can tell which files the user changed since. */
-	start: Type.Optional(Type.Record(Type.String(), Type.Union([Type.String(), Type.Null()]))),
+	start: Type.Optional(Type.Record(Type.String(), Type.Union([Type.String(), Type.Null()]))), startTree: startTreeSchema,
 }, { additionalProperties: false });
 /** A Read card: one short card of teaching, optionally pointing at code. The model improves it in place; only the result is kept. */
 export const cardDraftSchema = Type.Object({

@@ -1619,9 +1619,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		else if (data === "]" && ["plan", "task", "work", "learn"].includes(s.place)) fold("talk");
 		else if (data === "[" && ["plan", "task", "work", "learn"].includes(s.place)) fold("cards");
 		else if (s.place === "home" && (matchesKey(data, Key.tab) || matchesKey(data, "shift+tab"))) {
-			const first = s.navRects.find((rect) => rect.tree)?.id;
-			const areas = [...(s.navRects.some((rect) => rect.id === "project-scope") ? ["project-scope"] : []), "filter", "home:view", ...(first ? [first] : []), "a:New plan"], chosen = s.navRects.find((rect) => rect.id === s.sel.home);
-			const id = chosen?.tree ? first : chosen?.id.startsWith("a:") ? "a:New plan" : chosen?.id;
+			// Each populated section is a Tab stop, using its first visible row after independent scrolling.
+			const sections = new Map<string | undefined, string>();
+			for (const rect of s.navRects) if (rect.tree && !sections.has(rect.scroll)) sections.set(rect.scroll, rect.id);
+			const areas = [...(s.navRects.some((rect) => rect.id === "project-scope") ? ["project-scope"] : []), "filter", "home:view", ...sections.values(), "a:New plan"], chosen = s.navRects.find((rect) => rect.id === s.sel.home);
+			const id = chosen?.tree ? sections.get(chosen.scroll) : chosen?.id.startsWith("a:") ? "a:New plan" : chosen?.id;
 			const at = Math.max(0, areas.indexOf(id ?? "")), by = matchesKey(data, "shift+tab") ? -1 : 1;
 			s.sel.home = areas[(at + by + areas.length) % areas.length]; s.reveal = true;
 			// Tabbing onto Filter puts the cursor in it, as f does.

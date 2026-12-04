@@ -243,7 +243,7 @@ export function homeDetails(c: Ctx, item: Entry, w: number): string {
 	const { p } = c, part = (label: string, value: string) => value ? `${p.fg("dim", `  ${label}`)}${p.fg("muted", safeText(value))}` : "";
 	const total = item.taskTotal ?? 0, accepted = Math.min(total, item.acceptedTotal ?? 0);
 	const rest = item.kind === "plan" ? part("Tasks: ", total ? `${accepted} of ${total} accepted` : "none yet") + part("Made ", homeWhen(item.created, new Date(), true))
-		: part("Plan: ", item.planTitle ?? "") + part("Tasks: ", (item.taskNames ?? []).join(", ")) + part("Steps ", item.steps ? `${item.steps.done} of ${item.steps.total}` : "");
+		: part("Plan: ", item.planTitle ?? "") + part("Tasks: ", (item.taskNames ?? []).join(", ")) + part(item.steps?.unit === "lessons" ? "Lessons " : "Steps ", item.steps ? `${item.steps.done} of ${item.steps.total}` : "");
 	return fitTo(` ${p.bold(p.fg("text", safeText(item.title)))}${part("Goal: ", item.goal ?? "")}${rest}`, w);
 }
 export function lifecycleList(c: Ctx, nav: Nav, all: Entry[], w: number, from: Scope, states = [true, false]): Sheet {
