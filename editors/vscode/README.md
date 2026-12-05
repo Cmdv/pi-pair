@@ -38,7 +38,7 @@ So what is Pi-Pair, well you can plan, pair and learn all within pi-pair. It goe
 
 ### 1. Install Pi
 
-You need **Node.js 22.19+** and [Pi](https://pi.dev). This checkout targets **Pi 1.7.0**.
+You need **Node.js 22.19+** and [Pi](https://pi.dev). This release targets **Pi 1.8.0**.
 
 ```sh
 curl -fsSL https://pi.dev/install.sh | sh

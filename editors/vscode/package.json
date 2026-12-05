@@ -3,7 +3,7 @@
   "displayName": "Pi Pair",
   "icon": "dist/pair-icon.png",
   "description": "Source-and-diff bridge for Pi Pair's terminal workflow",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "cmdv",
   "license": "GPL-3.0-or-later",
   "repository": { "type": "git", "url": "https://github.com/Cmdv/pi-pair.git", "directory": "editors/vscode" },

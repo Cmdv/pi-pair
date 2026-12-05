@@ -82,11 +82,5 @@ jobs:
           else
             gh release create "$RELEASE_TAG" "$backend" \
               --verify-tag --target "$RELEASE_COMMIT" \
-              --title "Pi Pair $RELEASE_TAG" --generate-notes \
-              --notes "Install the backend with: pi install git:github.com/Cmdv/pi-pair@$RELEASE_TAG
-
-          Install the matching VS Code companion from the Marketplace: cmdv.pi-pair-vscode.
-          Emacs and Neovim companions install from this repository at the same release commit/tag.
-
-          Targets Pi 1.7.0 and Node.js 22.19+; VS Code 1.140+, Emacs 29.1+ with Ghostel 0.59.0+, or Neovim 0.10+ on macOS/Linux. See the README for platform limitations and setup."
+              --title "Pi Pair $RELEASE_TAG" --notes-file "docs/releases/$RELEASE_TAG.md"
           fi
