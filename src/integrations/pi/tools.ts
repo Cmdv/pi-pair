@@ -14,7 +14,7 @@ import { appendBatch } from "../../app/plans/append.ts";
 import { appendSchema } from "../../core/plans/append.ts";
 import { sha256 } from "../../core/files/hash.ts";
 import { appendHistory, nextStepsSchema, reportStatusSchema } from "../../core/work/history.ts";
-import { addCards, checkPlanningReasoning, currentStep, expectRevision, findLesson, journeyFor, cardDraftSchema, lessonsOf, planPath, questionDraftSchema, questionStep, reviseCard, reviseLesson, shuffled, stepDraftSchema, stepOfCard, teachLesson, teachStep, type Journey } from "../../core/learning/lesson.ts";
+import { addCards, checkPlanningReasoning, currentStep, expectRevision, findLesson, journeyFor, cardDraftSchema, lessonsOf, planPath, questionDraftSchema, questionStep, reasoningFor, reviseCard, reviseLesson, shuffled, stepDraftSchema, stepOfCard, teachLesson, teachStep, type Journey } from "../../core/learning/lesson.ts";
 import { lessonDraftSchema, planLessons } from "../../core/learning/lesson-plan.ts";
 import { conversationStepSchema, editLessonConversation } from "../../core/learning/lesson-conversation.ts";
 import { addLessonQuestion } from "../../core/learning/lesson-question.ts";
@@ -134,9 +134,15 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				cancelled.throwIfAborted();
 				permissions.requireRun(ctx.cwd, id, "pair_ask");
 				if (params.purpose === "probe" && !shell.canProbe(ctx.cwd, run)) throw new Error("The learning request changed; no probe answer was accepted.");
-				const response = answerText(params.questions, answers);
-				await shell.remember(ctx.cwd, run, { id: `${run.historyId}:${id}:answer`, kind: "answer", who: "You", ...(params.purpose === "probe" ? { probe: true as const } : {}),
+				const response = answerText(params.questions, answers), answerId = `${run.historyId}:${id}:answer`;
+				await shell.remember(ctx.cwd, run, { id: answerId, kind: "answer", who: "You", ...(params.purpose === "probe" ? { probe: true as const } : {}),
 					text: params.questions.map((q, i) => `${q.question}\n→ ${answers[i]?.answer ?? "Skipped (no decision)."}`).join("\n\n") });
+				if (params.purpose === "probe" && answers.some(Boolean)) {
+					// The request brief predates this answer. Return the saved history reference accepted by both planners.
+					const work = shell.work(ctx.cwd, run.scope.workId, run.scope.contextId);
+					if (!reasoningFor(work, run.scope.task).some(entry => entry.id === answerId)) throw new Error("The probe answer was not saved in this learning context.");
+					return text(`${response}\n\nSaved reasoning for pair_lesson plan: evidence: ${JSON.stringify([answerId])}`, { details: { answers } });
+				}
 				return text(response, { details: { answers } });
 			} catch (error) {
 				if (cancelled.aborted) {

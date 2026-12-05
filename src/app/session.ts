@@ -247,7 +247,8 @@ export class Shell {
 		if (next !== work) await this.saveWork(cwd, next, subject, request, settlement, publicationGuard);
 	}
 	async remember(cwd: string, run: Run, entry: Pick<HistoryEntry, "id" | "kind" | "who" | "text"> & { workCard?: string; time?: number; action?: true; probe?: true; report?: HistoryEntry["report"] }) {
-		const subject = run.scope.workId, channel = run.home.key; if (run.append) return;
+		// A learning probe is learning history even when teaching starts from the Work chat.
+		const subject = run.scope.workId, channel = entry.probe ? "learn" : run.home.key; if (run.append) return;
 		if (!subject && run.scope.planId && planHome(channel)) {
 			if (this.refusal(cwd, run) || !run.open) return;
 			const task = planHome(channel)!.task;

@@ -134,7 +134,7 @@ export function taskFooter(c: Ctx, nav: Nav, mode: Mode): Actions {
 	} };
 }
 export const learningStartPrompt = (approach: "checked" | "explain") => approach === "checked"
-	? "Begin Guided practice using my Work goal and task brief. If the learning goal is unclear, ask what I want to learn. Use relevant ungraded probes before saving a small path."
+	? "Begin Guided practice using my Work goal and task brief. If the learning goal is unclear, ask what I want to learn. Use relevant ungraded probes if you need my reasoning. Once you have it, save a small lesson path and teach its first Lesson with a Try or Question in this request. Use my answers to shape the lesson rather than grading the probes in chat."
 	: "Begin a Guided walkthrough using my Work goal and task brief. If the goal is unclear, ask what I want to learn. Otherwise save a short path and teach its first Lesson with Read/Code Steps, without a quiz.";
 export function beginLearning(c: Pick<Ctx, "shell" | "ctx">, label = "Start learning") {
 	const { shell, ctx } = c, work = shell.work(ctx.cwd), task = shell.selectedTask(ctx.cwd), journey = journeyFor(work, task?.id);
