@@ -86,7 +86,7 @@ function recordedPaths(root: string, batch?: ReviewBatch) {
 }
 /** Saved reports retain their place even when older versions saved no snapshots. */
 export function reviewGroups(batches: ReviewBatch[], history: HistoryEntry[]): ReviewGroup[] {
-	const groups: ReviewGroup[] = history.filter((entry) => entry.report && !entry.workCard).map((entry, i) => {
+	const groups: ReviewGroup[] = history.filter((entry) => entry.report && entry.report.status !== "reviewed" && !entry.workCard).map((entry, i) => {
 		const batch = batches.find((batch) => batch.reportId && entry.id.startsWith(`${batch.reportId}:`));
 		return { id: batch?.id ?? entry.id, label: `Handback ${i + 1}${entry.report!.status === "blocked" ? " · blocked" : ""}`, report: entry.report!, batch };
 	});

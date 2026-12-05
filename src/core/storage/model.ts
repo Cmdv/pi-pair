@@ -34,7 +34,7 @@ export const scopedJourneySchema = Type.Object({ ...journeySchema.properties, id
 }, strict);
 export const scopedEvidenceSchema = Type.Object({ id: uuidSchema, ...scope, ...refs, historyId: text,
 	kind: Type.Union([Type.Literal("self-report"), Type.Literal("reasoning"), Type.Literal("question"), Type.Literal("code"), Type.Literal("delivery")]),
-	outcome: Type.Union([Type.Literal("reported"), Type.Literal("demonstrated"), Type.Literal("difficulty"), Type.Literal("implemented"), Type.Literal("blocked")]),
+	outcome: Type.Union([Type.Literal("reported"), Type.Literal("demonstrated"), Type.Literal("difficulty"), Type.Literal("implemented"), Type.Literal("reviewed"), Type.Literal("blocked")]),
 	authorship: Type.Union([Type.Literal("user"), Type.Literal("model"), Type.Literal("mixed"), Type.Literal("unknown")]),
 	assistance: Type.Union([Type.Literal("independent"), Type.Literal("assisted"), Type.Literal("unknown")]),
 	contribution: Type.Optional(text),

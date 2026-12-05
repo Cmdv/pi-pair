@@ -47,7 +47,7 @@ export type LessonOwner = Pick<LessonPath, "workId" | "contextId">;
 export type LessonRevision = LessonOwner & { pathId: string; revision: number };
 type Subject = LessonOwner & { pathId?: string; lesson?: string; step?: string; check?: string; attempt?: string };
 /** Resolved by the owning Work, not trusted merely because an id appears in a path. */
-export type LessonEvidence = Subject & { id: string; kind: "reasoning" | "self-report" | "question" | "code" | "delivery"; outcome: "reported" | "demonstrated" | "difficulty" | "implemented" | "blocked" };
+export type LessonEvidence = Subject & { id: string; kind: "reasoning" | "self-report" | "question" | "code" | "delivery"; outcome: "reported" | "demonstrated" | "difficulty" | "implemented" | "reviewed" | "blocked" };
 export type LessonGuidance = Pick<Subject, "workId" | "contextId" | "pathId" | "lesson" | "step"> & { id: string; kind: "guidance" | "explain" | "change" };
 export type LessonPathLinks = LessonOwner & { evidence: Readonly<Record<string, LessonEvidence>>; cards: Readonly<Record<string, LessonGuidance>> };
 const sameOwner = (a: LessonOwner, b: LessonOwner) => a.workId === b.workId && a.contextId === b.contextId;

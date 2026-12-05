@@ -46,7 +46,7 @@ export function talkLines(c: Ctx, item: Said, width: number): string[] {
 	if (item.systemNote) return wrap(c.p.fg("muted", `· ${safeText(item.text)}`), w - 1).map(line => `  ${line}`);
 	const time = new Date(item.time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 	// Old work files stored reports as plain messages; keep them readable without a migration.
-	const legacy = item.who === "Model" ? /^(Handed back|Blocked): ([\s\S]*)$/.exec(item.text) : null;
+	const legacy = !item.report && item.who === "Model" && !item.id.endsWith(":findings") ? /^(Handed back|Blocked): ([\s\S]*)$/.exec(item.text) : null;
 	const [summary, checks] = legacy?.[2].split("\nChecks: ") ?? [];
 	const report: Report | undefined = item.report ?? (legacy ? { status: legacy[1] === "Handed back" ? "implemented" : "blocked", summary, checks, changes: [] } : undefined);
 	// Message padding and report sections supply the outer gaps; keep Markdown's internal spacing.
@@ -57,17 +57,18 @@ export function talkLines(c: Ctx, item: Said, width: number): string[] {
 		return lines;
 	};
 	if (report) {
-		const title = report.status === "implemented" ? "✓ Handed back" : "! Blocked", tone = report.status === "implemented" ? "success" : "warning";
+		const title = report.status === "blocked" ? "! Blocked" : "✓ Handed back", tone = report.status === "blocked" ? "warning" : "success";
+		const heading = (label: string) => ` ${c.p.bold(c.p.fg("accent", label))}`;
+		const header = ` ${c.p.bold(c.p.fg(tone, title))} · Model ${time}`;
+		const followUp = report.nextSteps?.length ? ["", heading("Follow-up"), ...report.nextSteps.flatMap((text) => wrap(safeText(text), w - 4).map((line) => ` ${line}`))] : [];
+		if (report.status === "reviewed") return messageBlock(c, item, [header, ...followUp], w);
 		const assessment = report.status === "implemented" ? "I’ve finished the work on this task. It’s ready for your review." : "I couldn’t finish this task.";
 		// Both drivers review in the Interval panel: point to its list of changed files.
 		const pointer = "Changed files → Interval";
-		const heading = (label: string) => ` ${c.p.bold(c.p.fg("accent", label))}`;
 		const subject = report.commitMessage?.split(/\r?\n/).find((line) => line.trim())?.trim();
-		return messageBlock(c, item, [` ${c.p.bold(c.p.fg(tone, title))} · Model ${time}`, "",
-			...prose(assessment), "", heading("Review"), ...prose(report.summary), "",
+		return messageBlock(c, item, [header, "", ...prose(assessment), "", heading("Review"), ...prose(report.summary), "",
 			` ${c.p.fg("accent", truncateToWidth(pointer, Math.max(1, w - 2), "…"))}`,
-			"", heading("Checks"), ...prose(report.checks || "No checks were reported."),
-			...(report.nextSteps?.length ? ["", heading("Follow-up"), ...report.nextSteps.flatMap((text) => wrap(safeText(text), w - 4).map((line) => ` ${line}`))] : []),
+			"", heading("Checks"), ...prose(report.checks || "No checks were reported."), ...followUp,
 			...(subject ? ["", heading("Commit message"), ...wrap(safeText(subject), Math.max(1, w - 4)).map((line) => ` ${line}`)] : [])], w);
 	}
 	const delivery = item.delivery === "pending" ? ` · ${c.p.fg("muted", "Pending delivery")}` : item.delivery === "failed" ? ` · ${c.p.fg("warning", "Not delivered")}` : "";

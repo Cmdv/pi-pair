@@ -63,7 +63,7 @@ test("another Work cannot consume the owner's unread reply; the chosen task conv
 	// Reads and a blank assistant turn are not a reply; a tool-only handback still is.
 	for (const report of [false, true]) {
 		const gate = h.block("release", [call(report ? "report" : "read", report ? "pair_report" : "read", report
-			? { status: "implemented", summary: "Review-only handback", checks: "No source changed.", commitMessage: "chore: review context" }
+			? { status: "reviewed", findings: "I checked a.txt: it contains the expected starting value." }
 			: { path: "a.txt" })]);
 		h.state.script = [gate.step, [{ type: "text", text: " \n " }]];
 		const running = h.session.prompt(report ? "Hand back this review without changing code" : "Read the saved file without a chat reply"); await gate.entered;
