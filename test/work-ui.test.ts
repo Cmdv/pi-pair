@@ -1,9 +1,11 @@
 /** Handbacks, native follow-ups and explicit Work-local acceptance. */
+import { seedOutline } from "./workspace-fixtures.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { defaultProfile } from "../src/core/work/profile.ts";
 import { SPIN } from "../src/view/theme/paint.ts";
+import { reviewActions } from "./fixtures/ui-completion.ts";
 import { call, harness, KEY, textOf, until } from "./fixtures/shell.ts";
 
 for (const driver of ["model", "user"] as const) test(`${driver} footer uses the saved Work profile and opening stays passive`, async (t) => {
@@ -101,7 +103,7 @@ function page(h: Harness, arrow: "<" | ">") {
 for (const driver of ["model", "user"] as const) for (const kind of ["goal", "task"] as const) {
 	test(`${kind}-led Build, ${driver === "model" ? "Model drives" : "You drive"}: an older interval opens its recorded diff and exact card, and one Back returns to the row that opened it`, async (t) => {
 		// The model-driven run shows diffs in a connected editor; the other has none, so they show in Pair.
-		const editor = driver === "model", h = await harness(t, { editor, ...(kind === "goal" ? { seed: false } : {}) });
+		const editor = driver === "model", review = reviewActions(t), h = await harness(t, { editor, ...(kind === "goal" ? { seed: false } : {}) });
 		let workId = h.workId;
 		if (kind === "goal") {
 			workId = (await h.edit((s) => s.createWork({ title: "Solo build", profile: defaultProfile() }))).value.id;
@@ -124,16 +126,24 @@ for (const driver of ["model", "user"] as const) for (const kind of ["goal", "ta
 		assert.match(side, / 1\/2  <  >/); assert.match(side, /Cards \(2\)\n Newer note[^\n]*\n Older note/); assert.doesNotMatch(side, /Latest note/);
 		assert.match(side, /▌~ a\.txt/, "the keys land on the interval's first file"); assert.equal(diffs().length, 0, "moving to a file opens nothing");
 		// A click on the file opens the diff recorded for this interval; Esc returns to that file.
-		h.click("~ a.txt"); await h.turn();
+		const preview = async (gesture: () => void, expected: string) => {
+			if (editor) await review("diff", gesture);
+			else { gesture(); await until(() => lanes(h).side.includes(expected), "local diff contents"); }
+		};
+		const close = async () => {
+			if (editor) await review("diff_close", () => h.key(KEY.esc));
+			else h.key(KEY.esc);
+		};
+		await preview(() => h.click("~ a.txt"), "first");
 		if (editor) { const [, args] = diffs().at(-1)!; assert.equal(args.files[0].before, "before\n"); assert.equal(args.files[0].after, "first\n"); }
 		else { ({ side } = lanes(h)); assert.match(side, /first/); assert.doesNotMatch(side, /second/, "the Pair view shows this interval's recorded diff"); }
-		h.key(KEY.esc); await h.turn(); ({ side } = lanes(h));
+		await close(); ({ side } = lanes(h));
 		if (editor) assert.equal(h.state.views.at(-1)![0], "diff_close");
 		assert.match(side, / 1\/2  <  >/); assert.match(side, /▌~ a\.txt[^\n]*✓/);
 		// Enter opens the same recorded diff from the keyboard.
-		h.key(KEY.enter); await h.turn();
+		await preview(() => h.key(KEY.enter), "first");
 		if (editor) assert.equal(diffs().at(-1)![1].files[0].after, "first\n"); else assert.match(lanes(h).side, /first/);
-		h.key(KEY.esc); await h.turn(); assert.match(lanes(h).side, /▌~ a\.txt[^\n]*✓/);
+		await close(); assert.match(lanes(h).side, /▌~ a\.txt[^\n]*✓/);
 		// A click on a card's title opens that card, not the first or newest.
 		h.click("Older note"); await h.turn(); ({ side, centre } = lanes(h));
 		assert.match(stripTerminalSequences(h.draw()[2]), kind === "task" ? /Work → Task → Cards/ : /^ Work → Cards\s*$/);
@@ -170,13 +180,13 @@ for (const driver of ["model", "user"] as const) for (const kind of ["goal", "ta
 		await h.runtime.switchSession(h.session.sessionFile!);
 		if (kind === "goal") await h.command(`/pair:start --session ${JSON.stringify({ id: workId })}`); else await h.command("/pair:start");
 		h.key(KEY.focus); h.key("w"); if (kind === "task") await h.pick("1  First");
-		await h.changes(); h.key("<"); await h.turn(); h.key(KEY.enter); await h.turn();
+		await h.changes(); h.key("<"); await preview(() => h.key(KEY.enter), "first");
 		if (editor) { const [, args] = diffs().at(-1)!; assert.equal(args.files[0].before, "before\n"); assert.equal(args.files[0].after, "first\n"); assert.equal(args.files[0].changedSince, true); }
 		else { ({ side } = lanes(h)); assert.match(side, /first/); assert.doesNotMatch(side, /my later edits/); }
-		h.key(KEY.esc); h.key(">"); await h.turn(); h.key(KEY.enter); await h.turn();
+		await close(); h.key(">"); await preview(() => h.key(KEY.enter), "second");
 		if (editor) { const [, args] = diffs().at(-1)!; assert.equal(args.files[0].before, "before\n"); assert.equal(args.files[0].after, "second\n"); }
 		else { const diff = lanes(h).side; assert.match(diff, /before/); assert.match(diff, /second/); assert.doesNotMatch(diff, /first|my later edits/); }
-		assert.equal(h.read("a.txt"), "my later edits\n"); assert.equal(h.state.contracts.length, requests + 1, "reopening never starts a request");
+		await close(); assert.equal(h.read("a.txt"), "my later edits\n"); assert.equal(h.state.contracts.length, requests + 1, "reopening never starts a request");
 		assert.deepEqual(h.errors, []);
 	});
 }
@@ -201,15 +211,15 @@ test("Back from a card restores the chat's reading position, and an older interv
 });
 
 test("an Interval keeps its review marks and an empty blocker's interval, and stays readable at every size", async (t) => {
-	const h = await harness(t, { editor: true });
+	const review = reviewActions(t), h = await harness(t, { editor: true });
 	await h.say("Make a change", [call("read", "read", { path: "a.txt" })], [call("write", "write", { path: "a.txt", content: "finished change\n" })], handback("ready", "Finished the change."));
 	const requests = h.state.contracts.length, side = () => lanes(h).side;
 	await h.changes(); assert.match(side(), /1\/1  <  >[\s\S]*▌~ a\.txt\s+\+1 −1/);
 	assert.doesNotMatch(side(), /Note reviewed|View here|a\.txt[^\n]*✓/);
-	h.key(KEY.enter); await h.turn(); assert.equal(h.state.views.filter(([method]) => method === "diff").at(-1)![1].focus, undefined, "showing a diff keeps focus in Pair for r / Enter");
+	await review("diff", () => h.key(KEY.enter)); assert.equal(h.state.views.filter(([method]) => method === "diff").at(-1)![1].focus, undefined, "showing a diff keeps focus in Pair for r / Enter");
 	const previewEvents = () => h.state.views.filter(([method]) => method === "diff" || method === "diff_close").length, opened = previewEvents();
 	h.key(KEY.enter); await h.turn(); assert.equal(previewEvents(), opened, "Enter on the open diff neither closes nor reopens it");
-	assert.match(side(), /~ a\.txt\s+\+1 −1 ✓/, "displaying the diff marks it without another action"); h.key(KEY.esc);
+	assert.match(side(), /~ a\.txt\s+\+1 −1 ✓/, "displaying the diff marks it without another action"); await review("diff_close", () => h.key(KEY.esc));
 	assert.ok(!h.record().completedTasks?.includes("1"), "a review mark is not acceptance");
 	// A blocked handback with no changes still closes an interval of its own, and says it is empty.
 	await h.say("Continue but hit a blocker", [call("blocked", "pair_report", { status: "blocked", summary: "Need a decision", checks: "Waiting for a decision" })]);
@@ -287,8 +297,7 @@ for (const kind of ["outlined", "linked"] as const) test(`${kind} Work offers pa
 	const h = await harness(t);
 	const id = kind === "linked" ? h.workId : await h.edit(async (s) => {
 		const profile = h.record().profile, work = (await s.createWork({ title: "Outlined delivery", profile: { ...profile, learning: { ...profile.learning, enabled: true } } })).value;
-		await s.draftRoute(work.id, { basis: "Two small build tasks", goals: [], targets: [], tasks: ["One", "Two"].map((name, i) => ({ taskId: String(i + 1), name, text: `Deliver ${name}`, focus: "build" as const, targets: [] })) });
-		await s.settleRoute({ workId: work.id, revision: s.inspect()!.works[work.id].revision }, { status: "accepted", focus: { "1": "build", "2": "build" } });
+		await seedOutline(s, work.id, ["One", "Two"].map((name, i) => ({ id: String(i + 1), name, text: `Deliver ${name}` })));
 		await s.updateWork({ workId: work.id, revision: s.inspect()!.works[work.id].revision }, { profile }); return work.id;
 	});
 	if (kind === "outlined") { await h.command(`/pair:start --session ${JSON.stringify({ id })}`); h.key("w"); }

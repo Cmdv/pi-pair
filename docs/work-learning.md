@@ -5,28 +5,28 @@ implementation driver and with or without a Plan.
 
 ## Choose an approach
 
-- **Guided walkthrough:** short explanations, code examples and source highlights.
+- **Explain with examples:** short explanations, code examples and source highlights.
   No required quizzes or exercises; ask for practice if you want it.
-- **Guided practice:** explanations plus questions or small coding exercises,
+- **Practice with feedback:** explanations plus questions or small coding exercises,
   with feedback on your reasoning and saved changes.
 
-**You drive** means you write the code with guidance. With **Model drives**,
+With **Code writer: Human**, you write the code with guidance. With **Model**,
 practice normally asks you to explain or predict what the model's code does;
 you can offer to write an exercise yourself. Learning never silently changes
 the driver or authorizes implementation: ask separately for code changes.
 
-The Help setting controls how answers begin: **Hints**, **Examples** or
-**Solution**. You can still ask for a clearer explanation or more help.
+When you write the code, **Help level** controls how answers begin: **Hints**,
+**Examples** or **Solution**. Switching to Model keeps that preference but does not use it. You can still ask for a clearer explanation or more help.
 
-## Review the learning setup
+## Start with the task or goal
 
-Pair first clarifies what you want to learn. Review the proposed goals and,
-where there are tasks, which ones should **Learn** and which should **Build**.
-Accept the setup when it matches your intent, or use **Edit learning** to change it.
+With Learning on, each task opens on its Lessons. A standalone goal can have
+Lessons without a task list. Pair uses your goal and the task brief, and asks
+what you want to learn if the outcome is unclear. There is no setup to accept.
 
-A standalone goal can have Lessons without a task list. If you want an outline,
-ask for one. A linked Work uses its Plan's tasks; learning setup does not rewrite
-the shared Plan.
+Choose **Turn learning off for this task** to open its normal chat. This sends
+nothing, leaves sibling tasks alone and does not change who writes the code.
+Turn learning back on to resume your saved lessons and checks.
 
 ## Read a Lesson
 
@@ -54,6 +54,19 @@ answer and feedback remain visible afterwards.
 Either outcome finishes that Question. A wrong answer does not automatically
 insert a review Lesson or advance you; ask about the feedback if it is unclear.
 
+## Watch or try a coding Step
+
+Choose **Show me this step** beneath a native Try to see a worked example and an
+explanation instead of writing the change. The button follows short text and
+stays visible at the bottom when the text scrolls. **Let me try this step**
+restores the exercise. On the task overview, the current Lesson and task have
+broader handoffs. A task choice also applies to Tries in newly taught Lessons;
+a Step choice does not change its siblings. Past Lessons remain read-only.
+
+Pair can prepare a missing example for an older native Try. The Try stops
+blocking Next only once the example is available. Showing never changes your
+files, submits a check, or counts as a pass. Questions keep their own checks.
+
 ## Complete a Try
 
 1. Read the guidance and open the named file. You write the requested change.
@@ -78,7 +91,7 @@ understand the subject.
 ## Move on when ready
 
 **Next lesson** is your action. It becomes available after every Question has an
-answer and every Try has a valid pass; Read and Code Steps need no submission.
+answer and every Try has a valid pass or is set to a prepared worked example; Read and Code Steps need no submission.
 It does not finish the Work task or make a Git commit.
 
 Changing the learning preference does not remove checks from an existing Lesson.

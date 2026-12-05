@@ -1,191 +1,203 @@
-# Pi Pair for VS Code — preview
+<h1 align="center">
+  <img src="https://raw.githubusercontent.com/Cmdv/pi-pair/main/docs/images/pair-logo.png" alt="pi-pair" width="312">
+</h1>
 
-Keep Pi's terminal UI beside the source editor. The companion launches Pi and
-provides a source-and-diff bridge; it is not a second Pair frontend. Plans,
-Work, cards and their conversations, learning controls, questions and permissions
-live in Pi. There is no locations webview, native comment-thread interface or
-editor reply composer.
+<p align="center"> 
+Have you had enough of the "agentic" life, repeatedly just pressing ENTER then this is for you!!
+</p>
+<p align="center">
+The bassis of Pi-Pair is to make LLM's/models be a great tool to help the developer not the whole solution.
+</p>
+<p align="center">
+As a developer I fear my lack of understanding of the code that is being created by models.
+Yes we have an answer/result but I have near zero clue how it got there, thus I have no domain knowledge. So often we're not learning anything new other than finessing prompts in the hopes of getting slightly better results.
+</p>
+<p align="center">
+So what is Pi-Pair, well you can plan, pair and learn all within pi-pair. It goes a lot more indepth than that and I will soon make a video to demo it's capabilities.
+</p>
 
-## Requirements
 
-- Local desktop VS Code **1.140+**. Native Linux/Windows and minimum-version
-  compatibility remain live acceptance work, not verified support.
-  SSH, WSL, dev containers, browser and virtual workspaces are unsupported.
-- A trusted workspace with a local folder.
-- An external [Pi installation](https://pi.dev/docs/latest/quickstart) and the
-  Pair backend installed/enabled separately. This checkout targets Pi **1.7.0**;
-  the companion bundles no agent, credentials, permission package or installer.
-- On macOS, `terminal.integrated.macOptionIsMeta` enables Pi's Alt shortcuts.
-  **Pi Pair: Start** offers to enable it; nothing changes without your consent.
-  The launcher also offers native diff display settings separately, without
-  delaying launch or changing them silently.
+<table>
+  <tr>
+    <td width="50%">
+      <a href="https://raw.githubusercontent.com/Cmdv/pi-pair/main/docs/images/home-pi-pair.png">
+        <img src="https://raw.githubusercontent.com/Cmdv/pi-pair/main/docs/images/home-pi-pair.png" alt="Pi Pair home screen" width="100%">
+      </a>
+    </td>
+    <td width="50%">
+      <a href="https://raw.githubusercontent.com/Cmdv/pi-pair/main/docs/images/plan-pi-pair.png">
+        <img src="https://raw.githubusercontent.com/Cmdv/pi-pair/main/docs/images/plan-pi-pair.png" alt="Pi Pair plan screen" width="100%">
+      </a>
+    </td>
+  </tr>
+</table>
 
-## Install from the Marketplace
+[Install](#install) · [Editor setup](#editor-setup) · [Keys](#keys) · [User guide](docs/README.md)
 
-You do not need a local Pair checkout or build tools to use a published release.
-See [GitHub Releases](https://github.com/Cmdv/pi-pair/releases) for versions and
-compatibility notes. Maintainers publish through the
-[tag release workflow](../../docs/releasing.md#vs-code-account-checklist).
+## Install
 
-Install the backend directly from GitHub:
+### 1. Install Pi
+
+You need **Node.js 22.19+** and [Pi](https://pi.dev). This checkout targets **Pi 1.7.0**.
+
+```sh
+curl -fsSL https://pi.dev/install.sh | sh
+pi
+```
+
+In Pi, use `/login` to connect your model provider, then exit before continuing.
+
+### 2. Recommended Pi packages
+
+These are optional, installed separately from Pair:
+
+- [pi-web-access](https://github.com/nicobailon/pi-web-access) — web search and page retrieval for research.
+- [billion-context](https://github.com/ranxianglei/billion-context) — reversible context compression for long sessions.
+
+```sh
+pi install npm:pi-web-access
+pi install npm:billion-context
+```
+
+Use only one billion-context integration; don't also enable its legacy
+`billion-context-pi` extension. Pair includes its own tool-permission controls;
+no extra permissions package is needed.
+
+### 3. Install pi-pair
+
+Install the backend directly from GitHub—no npm publisher account or manual
+checkout is needed.
 
 ```sh
 pi install git:github.com/Cmdv/pi-pair
 ```
+**Do not use `npm:pi-pair`**: it is an unrelated package.
 
-Then install **Pi Pair** by **cmdv** from VS Code's Extensions view, or use:
+## Editor setup
+
+Pair can work in a standalone terminal. But it's strongly recomended to use an editor, as it adds source highlights, read-only diffs and unsaved-buffer checks; the prompt and Pair UI stay in Pi.
+
+The bridges for each editor are unlikely to change often as they are just a communication layer between pair and it.
+
+### VS Code
+
+Requires **local desktop VS Code 1.140+** and a trusted workspace.
+SSH, WSL, dev containers and browser workspaces are not supported.
+
+Install **Pi Pair** by **cmdv** from VS Code's Extensions view, or run:
 
 ```sh
 code --install-extension cmdv.pi-pair-vscode
 ```
 
-Pi manages the backend checkout and runtime dependencies. The VS Code extension
-is a separate installation and does not install the backend for you. Restart Pi
-after backend installation or updates, and reload VS Code if prompted.
+Reload VS Code if prompted. No local Pair checkout or build is required.
+The companion does not install the Pi backend; install it separately above.
+Update the companion through VS Code's Extensions view.
 
-Keep the backend and companion on matching release versions. The unversioned
-GitHub source follows the repository's default branch. For a published release,
-use `pi install git:github.com/Cmdv/pi-pair@vX.Y.Z`, replacing `vX.Y.Z` with that
-release's tag. Updating a pinned source does not select a newer tag: install the
-new tag explicitly. For an unpinned backend, use
-`pi update git:github.com/Cmdv/pi-pair`. Update the companion through VS Code's
-Extensions view, then deliberately start a fresh Pair terminal.
+Open your project and run **Pi Pair: Start**. Use **Pi Pair: Focus Pair** to
+return from source to Pair (**Cmd+Alt+P** on macOS, **Ctrl+Alt+P** elsewhere).
+On macOS, the launcher offers to enable Option-as-Meta for Pi's Alt shortcuts.
 
-## Start, focus and stop
+[Full VS Code setup and limitations →](editors/vscode/README.md)
 
-Open/trust the project and choose **Pi Pair: Start**. Multi-root windows ask which
-folder to use. Pi opens in a native editor terminal to the right of the source,
-not in the bottom terminal panel. Its title shows the resolved Pi version, not a
-compatibility guarantee. The launcher passes `--pair`; it never types a command
-or prompt into a terminal draft, parses terminal output or starts a second agent.
+### Emacs / Doom
 
-Pair opens in navigation. **i** enters the prompt; **Esc / Shift+Esc** returns
-to navigation without losing the draft. In navigation, Escape goes back
-without aborting the model; **Ctrl+C** stops active work and returns to the
-prompt without clearing its draft or exiting Pair. Modal/text-selection controls
-keep their own handling. The modified Escape binding applies only to this
-companion's terminals; stopped/hidden Pair and other terminals retain native keys.
+Requires **Emacs 29.1+** with dynamic modules and **[Ghostel](https://github.com/dakra/ghostel) 0.59.0+**.
+Install Ghostel separately, then install the companion from GitHub with your
+Emacs package manager. No local Pair path or MELPA publication is needed.
 
-From Pair Home, **Switch project…** lists saved projects and lets you filter by
-path. Confirming closes the current Pi session and opens a fresh Pair session in
-the destination; it does not resume the old conversation. The session must be
-idle, with no pending requests or prompt draft. The editor launches only after
-the old terminal exits. A destination outside the current workspace opens in a
-new VS Code window; its workspace must be trusted before Pair can start there.
-If launch fails, the editor shows the destination and offers a retry. This action
-requires matching, updated Pair backend and companion versions.
+For **Doom**, add to `$DOOMDIR/packages.el`:
 
-Passive source opening, highlights and diff previews preserve terminal focus.
-Explicit navigation with Enter from Pi's Cards uses `open_location` to focus and
-keep the file at the requested range. Automatic code-card previews are temporary:
-leaving the card restores the previous editor, or an empty read-only source pane
-if there was none. The split stays open; pinned tabs and unsaved buffers are never
-closed. The source remains a native editor, not copied
-code in a webview.
-
-Use `/pair:stop` to stop Pair and its bridge; `/pair:start` starts it again. Closing
-a terminal or unloading the companion disposes that launch's connection and owned
-presentations, not other sessions. Reload never closes terminals or discards their
-drafts. After a reload, disconnect or update, deliberately launch a fresh session
-with **Pi Pair: Start**; automatic reconnection and authority replay are unsupported.
-
-### Pi is missing or cannot run
-
-The launcher finds Pi on VS Code's PATH and probes `--version` before opening a
-terminal. On failure, choose **Select executable…**, **Retry** or
-**Installation guide**. An executable selection affects that launch, not a global
-setting. No downloader or installer runs.
-
-Probe and launch use the same explicit environment. Shell startup files and
-`terminal.integrated.env.*` overrides are not used. The launcher sets
-`TERM_PROGRAM=vscode` and `COLORTERM=truecolor` so Pi detects the integrated
-terminal's colour support and renders smooth gradients. Explicit Pi capability
-overrides remain available. Put Pi and its interpreter on VS Code's PATH; reload
-VS Code after environment changes if needed.
-
-A separate warning appears after 15 seconds without a Pair handshake. Check that
-the backend is installed and enabled. **Retry** opens a fresh terminal after setup
-is repaired; it never types into or closes the existing session. A missing backend
-cannot cause literal `/pair:start` text to be sent to a model.
-
-## Source, diffs and safety
-
-The current negotiated methods are `open`, `open_location`, `buffer_state`,
-`diff`, `diff_close`, `show` and `clear`. This list reflects the current shared
-contract; Emacs's `pair_focus` navigation-leader state is not a VS Code focus
-command. VS Code source focus uses `open_location`.
-
-- Each launch has its own authenticated connection, project root and terminal.
-  Tokens are passed only to that terminal, never global terminal settings or
-  discovery files. Do not copy tokens between terminals or include them in logs.
-- Source presentation is project-confined, including resolved aliases and
-  symlinks/junctions. Existing external buffers can be checked, not opened through
-  the companion. Dirty and hidden buffers are preserved, never saved or reverted.
-- Buffer checks never open documents. Dirty or uncheckable buffers block guarded
-  writes; a failed configured editor does not silently become editor-free.
-  Normal source reads still use saved files, not unsaved editor text.
-- Native read-only diffs display the exact supplied snapshots under opaque,
-  launch-owned URIs. They never apply changes, save source or grant permission.
-  Closing or disconnecting one owner's review does not close another's.
-  Pair's file navigator replaces one selected review preview instead of opening
-  every file. Moving through files preserves terminal focus; Enter in Pair
-  explicitly focuses the diff. Comparisons use separate native tabs so they do
-  not replace an existing source preview. Closing review closes only its owned
-  comparisons, leaving the original source tab and split intact. Pinning a
-  comparison beyond the review's lifetime is not supported.
-- `show` atomically replaces that owner's temporary highlights after validating
-  the complete batch. Invalid later ranges retain the previous batch. Source
-  insertions move anchors; edited or unavailable code loses verified highlighting.
-  Reopening rechecks the project boundary, range and captured context.
-- `clear` requires `{ "all": true }` and clears only its owner's highlights and
-  unkept automatic source previews.
-  Use **Pi Pair: Dismiss Temporary Highlights**, the editor context menu or source
-  **Escape** when no selection, completion, find, hover, snippet or rename UI owns
-  Escape. If several sessions have highlights there, choose the owner. Clearing
-  or disconnecting releases only that session's clean automatic previews. Kept,
-  pre-existing and dirty source tabs are left alone; no source is saved or edited.
-- Cancelled, superseded and disconnected requests cannot install late highlights
-  or restore disposed presentations. Trust, ownership and source guards remain
-  independent of UI removal. Opening or closing a view is never approval.
-
-**Pi Pair: Focus Pair** (`Cmd+Alt+P` / `Ctrl+Alt+P` outside a terminal) moves
-focus back to the newest Pair terminal after you save, so Enter there runs Check
-my changes. It sends Pair nothing; the bridge stays one-way.
-
-Cards, checks, Done/Dismiss, discussion drafts and personal path progression belong
-to Pi's Work-owned Cards/Learning panels and Pair-owned history. Learning works
-under either driver; browsing a Plan/task never starts implementation. No editor-side history store or
-comment/reply interface is needed. Source presentation failures fall back to
-textual locations in Pi; they do not manufacture fresh-read proof or permission.
-
-## Contributor checks and acceptance
-
-From the repository root:
-
-```sh
-npm run check
-npm test
-npm --prefix editors/vscode run check
-npm --prefix editors/vscode run build
-npm --prefix editors/vscode run package
+```elisp
+(package! pi-pair-terminal
+  :recipe (:host github :repo "Cmdv/pi-pair"
+           :files ("editors/emacs/*.el" "editors/emacs/vendor")))
 ```
 
-Inspect the fresh VSIX as well as the source manifest: stale generated navigator,
-reply and media files must be absent. Deterministic tests exercise actual
-activation with a mocked host and the retained methods through a real bridge
-client; they do not establish native editor acceptance.
+Add to `$DOOMDIR/config.el`:
 
-For an isolated native source/diff smoke test, set `VSCODE_EXECUTABLE` to the
-application executable (not the CLI wrapper) and run `check:editor` or `check:vsix`
-under `editors/vscode`. The latter installs the freshly packaged VSIX in a temporary
-profile. These use a credential-free Pi stub, not a real-model workflow.
+```elisp
+(use-package! pi-pair-terminal
+  :commands (pi-pair pi-pair-switch pi-pair-toggle))
+;; If GUI Emacs cannot find Pi on PATH:
+;; (setq pi-pair-command "/absolute/path/to/pi")
+```
 
-The locations/comment/reply frontend, its assets and native UI runners, and the
-unused shared reply protocol have been removed. The old permission acceptance
-runner also depended on a removed backend and external permission-package
-assumptions, so it is not retained as a misleading acceptance command.
+Run `doom sync`, restart Emacs, then run **`M-x pi-pair`** from your project.
+For vanilla Emacs, use the [straight.el recipe](editors/emacs/README.md#emacs-with-straightel).
+Both recipes include all four Lisp libraries and their bundled dependencies.
+If Ghostel's native module is missing, follow its first-launch download/build prompt.
 
-Source/diff smoke and package inspection do not establish a full live
-Pi/editor/model or permission walkthrough. Release verification must also cover
-launch, source navigation, diffs and unsaved buffers in the supported editor.
-See the [release checks](../../docs/releasing.md#checks-and-artifacts).
+In Doom, **`SPC π e`** returns from Pair navigation to your source editor;
+**`SPC π s`** switches back to an existing Pair terminal. The leader is inactive
+while you type in Pi. Refined two-file diffs use bundled vdiff; no separate
+vdiff/Hydra or `pi.el` installation is needed.
+
+[Full Emacs setup and configuration →](editors/emacs/README.md)
+
+### Neovim
+
+Requires **Neovim 0.10+ on macOS or Linux**. Add this plugin to your lazy.nvim spec:
+
+```lua
+{ "Cmdv/pi-pair", cmd = "Pair" }
+```
+
+Your plugin manager downloads the companion from GitHub; no local checkout is
+needed. Install the Pi backend separately above, then run **`:Pair`** from your
+project, or **`:Pair /path/to/project`**. For a published release, add
+`tag = "vX.Y.Z"` to the spec using the same tag as the backend.
+Update both installations together; see the guide below.
+
+Use **`Ctrl-\ Ctrl-n`** to leave terminal mode, then normal **`Ctrl-w`** window
+commands to return to source. Enter the Pair window and press **`i`** to send
+keys to its terminal again; Pair's own prompt/navigation keys are below.
+
+[Other plugin managers and Neovim configuration →](editors/neovim/README.md)
+
+**Zed:** no companion yet. You can run `pi --pair` in its terminal, without
+editor-buffer checks, source highlights or editor diffs.
+
+## Keys
+
+Pair opens in **navigation**. The essential loop is **`i` → type a prompt →
+`Esc` → browse Pair**. (vim-esk key bindings). Your unsent draft stays intact.
+
+| Key | Action |
+| --- | --- |
+| **`i`** | Move from Pair navigation into Pi's prompt. |
+| **Esc / Shift+Esc** | Return from the prompt to Pair navigation, keeping your draft. |
+| **Ctrl+C** | Stop the running request and return to the prompt; don't clear the draft or exit Pair. |
+| Esc in navigation | Go back, not stop the model. |
+| `h` / `p` / `w` | Home / Plan / Work. A marked Plan or Work tab opens its waiting reply or question. |
+| Alt+P / `π` | Open native Pi chat. |
+| `r` | Open the destination named in a new-reply notice. |
+| `s` | Settings. |
+| Alt+H | Help for the current screen. |
+| Ctrl+Alt+/ | Hide/show Pair without stopping it or disabling its permissions. |
+
+Red letters on actions are shortcuts **while navigating**, not while typing.
+Arrows/Tab move between controls; Page Up/Down scroll. Dialogs and text selections
+have their own Escape/Ctrl+C handling. If prompt completion is open, Escape closes
+it first; press Escape again to return to navigation.
+
+To stop Pair itself and restore ordinary Pi, enter **`/pair:stop`** in the prompt.
+It stops this instance's running/queued requests and disconnects its editor bridge;
+your saved Plans and Works remain. `/pair:start` enables Pair again.
+
+## User guide
+
+- [Plans and Work](docs/work-ui.md) · [Learning](docs/work-learning.md)
+- [Permissions and file safety](docs/permissions.md)
+- [Saved data and backups](docs/workspace-storage.md) · [Learning memory](docs/learning-memory.md)
+
+See the [guide index](docs/README.md) for troubleshooting and editor-specific help.
+
+## Development and releases
+
+Maintainers: see [release preparation](docs/releasing.md) for development checks,
+packaging and automatic GitHub/Marketplace publication.
+
+## Licence
+
+GPL-3.0-or-later; see [LICENSE](LICENSE).

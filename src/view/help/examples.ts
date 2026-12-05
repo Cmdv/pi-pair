@@ -1,5 +1,6 @@
 /** Tiny, inert illustrations. Use the same control painters as Pair, never live components or actions. */
 import type { HelpContext } from "./content.ts";
+import { approachLabel } from "../../core/learning/approach.ts";
 import { effectiveRun } from "../../core/work/profile.ts";
 import type { Label } from "../../core/work/status.ts";
 import { filledChip } from "../components/chip.ts";
@@ -55,9 +56,9 @@ export function helpExamples(c: HelpContext, id: string): readonly HelpExample[]
 		case "pi-chat": return example([label("Home", "home"), label("Plan", "plans"), label("Work", "work"), label("π", "pi")]);
 		case "settings-profile": case "setup-profile":
 			if (!p) return [];
-			return [{ after: 0, rows: [[dropdown("Driving", p.driver === "user" ? "You drive" : "Model drives"), dropdown("Learning", p.learning.enabled ? "On" : "Off")],
-				...(p.learning.enabled ? [[dropdown("Approach", p.learning.approach === "checked" ? "Guided practice" : "Guided walkthrough")]] : [])] },
-				{ after: 2, rows: [[dropdown("Help", { hints: "Hints", examples: "Examples", solution: "Solution" }[p.help])], [dropdown("Model pauses", p.pauses === "small" ? "After a small change" : "After the task")]] }];
+			return [{ after: 0, rows: [[dropdown("Code writer", p.driver === "user" ? "Human" : "Model"), dropdown("Learning", p.learning.enabled ? "On" : "Off")],
+				...(p.learning.enabled ? [[dropdown("Approach", approachLabel(p.learning.approach))]] : [])] },
+				{ after: 2, rows: [...(p.driver === "user" ? [[dropdown("Help level", { hints: "Hints", examples: "Examples", solution: "Solution" }[p.help])]] : []), [dropdown("Model pauses", p.pauses === "small" ? "After a small change" : "After the task")]] }];
 		case "settings-tests": return p ? example([dropdown("Test style", { asked: "Only when asked", with: "With changes", tdd: "Tests first (TDD)" }[p.create])], [dropdown("Run tests", run(effectiveRun(p)), p.create === "tdd")]) : [];
 		case "settings-permissions": {
 			const f = c.dialog?.permissions;
@@ -87,11 +88,10 @@ export function helpExamples(c: HelpContext, id: string): readonly HelpExample[]
 		case "work-activity": return example([status("Running"), status("Interrupted"), button("View")]);
 		case "work-result": return example([status("Ready for review"), button(c.work?.taskId || c.work?.tasks ? "Complete task" : "Finish Work")]);
 		case "work-cards": return example([label("Code", undefined, "dim"), label("Change", undefined, "dim"), label("You write", undefined, "dim")], [button("See cards")]);
-		case "work-role": return p ? example([dropdown("Driving", p.driver === "user" ? "You drive" : "Model drives"), dropdown("Learning", p.learning.enabled ? "On" : "Off")]) : [];
+		case "work-role": return p ? example([dropdown("Code writer", p.driver === "user" ? "Human" : "Model"), dropdown("Learning", p.learning.enabled ? "On" : "Off")]) : [];
 		case "learn-lessons": return example(steps());
 		case "learn-step": return example(c.work?.lesson?.kind ? [{ kind: "step", step: c.work.lesson.kind }] : steps());
-		case "learn-approach": return p ? example([dropdown(p.learning.enabled ? "Approach" : "Learning", p.learning.enabled ? p.learning.approach === "checked" ? "Guided practice" : "Guided walkthrough" : "Off")]) : [];
-		case "learn-route": return example([button("Learn", { selected: c.work?.focus === "learn" }), button("Build", { selected: c.work?.focus === "build" })]);
+		case "learn-approach": return p ? example([dropdown(p.learning.enabled ? "Approach" : "Learning", p.learning.enabled ? approachLabel(p.learning.approach) : "Off")]) : [];
 		case "learn-chat": return example([label("Lesson chat", "learning"), label("Step chat", "learning")]);
 		default: return [];
 	}

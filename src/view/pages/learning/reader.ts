@@ -2,6 +2,7 @@
 import { Sheet } from "../../components/sheet.ts";
 import { gradedQuestionPane } from "../../components/question-pane.ts";
 import { checkNotice, savedChangesFor } from "../../components/saved-changes.ts";
+import { exampleShown } from "../../../core/learning/lesson-model.ts";
 import { lessonReadKey } from "../../../core/storage/model.ts";
 import { centreHeading, workspaceList, type ListRow } from "../../components/workspace-layout.ts";
 import type { Content } from "../../components/task-layout.ts";
@@ -10,8 +11,9 @@ import { paletteFor } from "../../theme/palette.ts";
 import type { Ctx, Nav } from "../../shell/state.ts";
 import { actualShell } from "../../shell/presentation.ts";
 import { cardBody, markdown, spot, type lessonOf } from "./cards.ts";
+import { handoffButton } from "./handoff.ts";
 import { lessonOverview } from "./overview.ts";
-import { readingOf, stepGlyph, stepKind, stepListKey, stepTextKey } from "./steps.ts";
+import { readingOf, readingTextKey, stepGlyph, stepKind, stepListKey } from "./steps.ts";
 
 const stepCount = (count: number) => `${count} ${count === 1 ? "step" : "steps"}`;
 export function stepsRail(c: Ctx, nav: Nav, folded: boolean) {
@@ -31,21 +33,22 @@ export function readerContent(c: Ctx, nav: Nav, note: string): Content {
 		list: (into, folded) => stepsRail(into, nav, folded), body(left, sheet) {
 			const { p, w, s } = left, list = new Sheet(), text = new Sheet(), focused = !s.listFocus && !s.chatFocus && !s.modal;
 			const listFocus = focused && !/^(reading-|qopt:|qresult:)/.test(s.sel.learn ?? "");
-			list.scrollKey = stepListKey(key); text.scrollKey = selected ? stepTextKey(key, selected.id) : `${stepTextKey(key, "empty")}`;
+			list.scrollKey = stepListKey(key); text.scrollKey = readingTextKey(key, selected);
 			const counts = `${stepCount(steps.length)} · ${summary?.remaining ?? 0} to do · ${summary?.fresh ?? 0} new`, state = current ? "Current" : "Read-only";
 			list.sticky = [centreHeading(left, counts, w, listFocus, W(counts) + W(state) + 4 <= w ? p.fg("dim", state) : "")];
 			for (const [i, step] of steps.entries()) {
 				const chosen = step === selected, id = `read-step:${step.id}`, lead = chosen ? p.fg(listFocus ? "controlFocus" : "muted", "▌") : " ";
-				const check = step.kind === "try" || step.kind === "question", status = `${stepKind[step.kind]}${check ? step.done ? " · done ✓" : " · to do" : ""}`;
+				const check = step.kind === "try" || step.kind === "question", shown = step.saved && exampleShown(step.saved), status = shown ? "Example · shown" : `${stepKind[step.kind]}${check ? step.done ? " · done ✓" : " · to do" : ""}`;
 				const chip = step.fresh ? `${p.surface(p.fg("text", " new "), 5, paletteFor(c.t).notice)} ` : "";
-				const badge = `${chip}${p.fg(check && !step.done ? "warning" : "dim", status)}`, right = W(badge) + 8 < w ? badge : p.fg("dim", stepKind[step.kind]);
+				const badge = `${chip}${p.fg(check && !step.done && !shown ? "warning" : "dim", status)}`, right = W(badge) + 8 < w ? badge : p.fg("dim", shown ? "Shown" : stepKind[step.kind]);
 				const row = `${fitTo(`${lead}${p.fg("dim", `${i + 1}`)} ${p.fg("muted", stepGlyph[step.kind])} ${safeText(step.title)}`, Math.max(1, w - W(right) - 1))} ${right}`;
 				list.add([chosen && p.active ? p.surface(row, w, paletteFor(c.t).focus) : row], id, () => pick(step.id)); list.rects.at(-1)!.current = chosen;
 			}
 			if (!steps.length) list.add([` ${p.fg("muted", "Not taught yet")}`]);
 			if (selected) {
 				const check = selected.kind === "try" || selected.kind === "question";
-				text.sticky = [centreHeading(left, `${stepGlyph[selected.kind]} ${stepKind[selected.kind]}`, w, focused && !listFocus, !current ? p.fg("dim", "Read-only") : check ? p.fg(selected.done ? "success" : "warning", selected.done ? "done ✓" : "to do") : ""), ""];
+				const watching = selected.saved?.kind === "try" && selected.saved.show, shown = selected.saved && exampleShown(selected.saved);
+				text.sticky = [centreHeading(left, watching ? "‹› Worked example" : `${stepGlyph[selected.kind]} ${stepKind[selected.kind]}`, w, focused && !listFocus, !current ? p.fg("dim", "Read-only") : shown ? p.fg("muted", "shown") : check ? p.fg(selected.done ? "success" : "warning", selected.done ? "done ✓" : "to do") : ""), ""];
 				text.stickyRects = [{ id: "reading-heading", x: 0, y: 0, w, h: 1, region: "page", act: () => {}, reading: true }];
 				if (selected.legacy) cardBody(left, text, selected.legacy, open.legacy.cards, open.legacy.step!, work, nav);
 				else if (selected.saved) {
@@ -54,8 +57,9 @@ export function readerContent(c: Ctx, nav: Nav, note: string): Content {
 						const pane = gradedQuestionPane(left, step.question, w, (id) => nav.lessonChoice?.(id), current, s.lessonSubmission?.question === step.question.id);
 						text.take(pane, 0, text.lines.length, w); text.add(pane.lines);
 					} else {
-						text.add(markdown(step.body, w - 2).map((line) => ` ${line}`));
-						if (step.kind === "try") {
+						const body = step.kind === "try" && step.show ? step.example ?? "No worked example saved yet. If preparation stopped, choose Let me try, then Show me to retry." : step.body;
+						text.add(markdown(body, w - 2).map((line) => ` ${line}`));
+						if (step.kind === "try" && !step.show) {
 							const a = step.check.attempts.at(-1), card = work.cards[step.check.card], notice = checkNotice(c, a);
 							if (notice) text.add(["", ...wrap(p.fg("warning", notice), w - 2).map((line) => ` ${line}`)]);
 							else if (a?.state === "checking") text.add(["", p.fg("muted", "Checking your saved changes…")]);
@@ -73,6 +77,7 @@ export function readerContent(c: Ctx, nav: Nav, note: string): Content {
 				}
 				if (selected.at) { const unavailable = actualShell(c.shell).editor.unavailable("show"); if (unavailable) text.add(["", ...wrap(p.fg("muted", "Editor preview unavailable. Connect a supporting editor; Enter opens the real file when supported."), w - 2).map((line) => ` ${line}`)]); }
 				if (note) text.add(["", ...wrap(p.fg("muted", note), w - 2).map((line) => ` ${line}`)]);
+				if (current && open.path && selected.kind === "try") text.tailAction = handoffButton(left, nav, open.path, "step", selected.id);
 				text.rects.unshift({ id: "reading-text", x: 0, y: 0, w, h: Math.max(1, text.lines.length), region: "page", reading: true, act: () => {} });
 				if (open.path) text.cardDetail = { id: lessonReadKey({ workId: open.path.workId, contextId: open.path.contextId, pathId: open.path.id, lesson: lesson!.id, step: selected.id }), first: 0, rows: Math.max(1, text.lines.length) };
 				else if (selected.legacy && !selected.id.startsWith("prose:")) text.cardDetail = { id: selected.id, first: 0, rows: Math.max(1, text.lines.length) };

@@ -8,6 +8,8 @@ import { centreHeading, centreFocused } from "../../components/workspace-layout.
 import type { Ctx } from "../../shell/state.ts";
 import { paletteFor } from "../../theme/palette.ts";
 import { fitTo, safeText, spread, W, wrap } from "../../theme/paint.ts";
+import { handoffButton } from "./handoff.ts";
+import type { Nav } from "../../shell/state.ts";
 import { savedCardsOf, markdown } from "./cards.ts";
 
 export type LessonSummary = { id: string; title: string; taught: boolean; state: "Done" | "Current" | "Later"; steps: number; remaining: number; fresh: number; kinds: Record<"read" | "code" | "try" | "question", number> };
@@ -33,7 +35,7 @@ export const overviewRow = (overview: Overview, id: string) => `${overview.nativ
 export function highlightedLesson(c: Pick<Ctx, "s">, overview: Overview) {
 	return overview.rows.find((row) => c.s.sel.learn === overviewRow(overview, row.id)) ?? overview.rows.find((row) => row.id === c.s.stepRow) ?? overview.rows[overview.position] ?? overview.rows.at(-1);
 }
-export function overviewBody(c: Ctx, sheet: Sheet, overview: Overview, brief: string | undefined, enter: (row: LessonSummary) => void) {
+export function overviewBody(c: Ctx, sheet: Sheet, overview: Overview, brief: string | undefined, enter: (row: LessonSummary) => void, nav?: Nav) {
 	const { p, w, s } = c, hi = highlightedLesson(c, overview);
 	if (brief) {
 		sheet.add(markdown(brief, w - 2).map(line => ` ${line}`), "learning-brief");
@@ -43,6 +45,7 @@ export function overviewBody(c: Ctx, sheet: Sheet, overview: Overview, brief: st
 	if (!overview.saved) { sheet.add(wrap(p.fg("muted", "Start learning on the page bar, or write about what you want to learn."), w - 2).map((line) => ` ${line}`)); return; }
 	const meter = `${overview.position}/${overview.rows.length} done · ${stepCount(overview.totalSteps)}`, inline = W(meter) + W("Lessons") + 4 <= w;
 	sheet.add([centreHeading(c, "Lessons", w, centreFocused(c) && overview.rows.some(row => s.sel.learn === overviewRow(overview, row.id)), inline ? p.fg("muted", meter) : ""), ...(!inline ? [` ${p.fg("muted", meter)}`] : []), ""]);
+	const path = overview.native && nav ? c.shell.work(c.ctx.cwd).lessonPath : undefined;
 	for (const [i, row] of overview.rows.entries()) {
 		const id = overviewRow(overview, row.id), selected = row === hi, focused = s.sel.learn === id && !s.chatFocus && !s.listFocus && !s.modal;
 		const state = !row.taught ? "Later" : row.state, tone = state === "Done" ? "taskGreen" : state === "Current" ? "pageAccent" : "dim";
@@ -56,8 +59,14 @@ export function overviewBody(c: Ctx, sheet: Sheet, overview: Overview, brief: st
 			const painted = `${focused ? p.fg("controlFocus", "▌") : " "} ${line}`;
 			return selected && p.active ? p.surface(painted, w, paletteFor(c.t).focus) : fitTo(painted, w);
 		}), id, () => { s.stepRow = row.id; enter(row); });
-		sheet.rects.at(-1)!.current = selected; sheet.add([""]);
+		sheet.rects.at(-1)!.current = selected;
+		if (path && nav && selected && i === path.position) {
+			const button = handoffButton(c, nav, path, "lesson");
+			if (button) { sheet.take(button, 0, sheet.lines.length, w); sheet.add(button.lines); }
+		}
+		sheet.add([""]);
 	}
+	if (path && nav && c.shell.selectedTask(c.ctx.cwd)) sheet.tailAction = handoffButton(c, nav, path, "task");
 }
 /** Resolve a native entry by stable identity; a goal skips the Task overview. */
 export function nativeLessonOf(c: Pick<Ctx, "s" | "shell" | "ctx">) {

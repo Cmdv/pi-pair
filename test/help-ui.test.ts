@@ -74,7 +74,7 @@ test("Help returns to a form's exact draft, caret, focus and scroll without disp
 });
 
 test("nested Settings choices keep their unsaved selection and parent scroll after Help", async t => {
-	const h = await harness(t); h.key("s"); h.click("Model drives"); h.key(KEY.up);
+	const h = await harness(t); h.key("s"); h.click("[ Model"); h.key(KEY.up);
 	const dropdown = h.text(), saved = h.snapshot();
 	clickHelp(h); assert.match(h.text(), /Help · Settings/); h.key(KEY.esc);
 	assert.equal(h.text(), dropdown); assert.deepEqual(h.snapshot(), saved);

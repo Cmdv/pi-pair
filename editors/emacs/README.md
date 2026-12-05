@@ -202,7 +202,8 @@ side window without restarting its process.
   is highlighted in your buffer; any other file is shown as a light read-only
   preview named `file · Pair`, with its mode's colours but none of its hooks,
   so no LSP server, linter or git gutter starts for every card you pass. Each
-  highlight takes the previous preview's window and the old preview closes.
+  highlight takes the previous preview's window, or reuses an available source
+  pane instead of adding a split. The old preview closes; Pair keeps focus.
   When the highlight ends (leaving the card), a window Pair opened for the
   preview closes, and a window of yours goes back to what it showed before,
   never to a second copy of the Pair terminal.

@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { call, harness, KEY, textOf, until } from "./fixtures/shell.ts";
 import * as store from "../src/app/workspace.ts";
 import { savePlan } from "./fixtures/records.ts";
+import { reviewActions, shellAction } from "./fixtures/ui-completion.ts";
 import { planToken } from "./workspace-fixtures.ts";
 import { answerQuestions, approved, findTask, writeTask } from "../src/core/plans/plan.ts";
 import { painter } from "../src/view/theme/paint.ts";
@@ -20,7 +21,7 @@ const said = (text: string) => ({ type: "text", text });
 const report = (id = "report") => call(id, "pair_report", { status: "implemented", summary: "Finished the change.", checks: "npm test passed", commitMessage: "fix: finish the requested change", changes: [{ path: "a.txt", why: "The requested change" }] });
 
 test("a real work request uses guarded edits, records progress, and presents the actual read-only editor diff", async (t) => {
-	const h = await harness(t, { editor: true });
+	const review = reviewActions(t), h = await harness(t, { editor: true });
 	await h.say("Make the change", [call("read", "read", { path: "a.txt" })], [call("edit", "edit", { path: "a.txt", oldText: "before", newText: "after" })], [report()]);
 	assert.ok(h.state.contracts.every((contract) => contract.split("\n\n")[1] === UNCERTAINTY_GUIDANCE), "the ask-first rule is in the fresh brief throughout the tool loop, not only the standing rules");
 	assert.equal(h.read("a.txt"), "after\n");
@@ -28,11 +29,11 @@ test("a real work request uses guarded edits, records progress, and presents the
 	assert.equal(h.work().progress["1"].outcome, "ready");
 	assert.match(h.text(), /Handed back|Ready for review/);
 	// A click on the file opens the diff recorded for this interval.
-	await h.changes(); h.click("~ a.txt"); await h.turn();
+	await h.changes(); await review("diff", () => h.click("~ a.txt"));
 	const diff = h.state.views.find(([method]) => method === "diff")![1];
 	assert.equal(diff.files[0].before, "before\n"); assert.equal(diff.files[0].after, "after\n");
 	assert.equal(diff.files[0].why, "The requested change");
-	h.key(KEY.esc); await h.turn();
+	await review("diff_close", () => h.key(KEY.esc));
 	assert.equal(h.state.views.at(-1)![0], "diff_close");
 	h.key("a"); assert.ok(!h.record().completedTasks?.includes("1"));
 	h.key("c"); await h.turn();
@@ -372,18 +373,18 @@ test("Work cards select real editor highlights; You write cards check, mark done
 	await h.say("Guide me", [call("read", "read", { path: "a.txt" })], [call("note", "pair_card", { path: "a.txt", start_line: 1, text: "Change before to after.", kind: "guidance" })]);
 	const note = Object.values(h.work().cards)[0];
 	assert.equal(h.state.views.some(([method]) => method === "show"), false, "new notes do not steal editor focus");
-	h.key(KEY.right); h.key(KEY.right); h.key(KEY.enter); h.draw(); await until(() => h.state.views.some(([method]) => method === "show"), "selected card highlight");
+	await shellAction(t, "showRange", () => { h.key(KEY.right); h.key(KEY.right); h.key(KEY.enter); h.draw(); });
 	assert.deepEqual(h.state.views.find(([method]) => method === "show")![1].ranges, [{ path: "a.txt", start_line: 1, end_line: 1 }]);
-	h.key("c"); await h.turn(); assert.match(h.text(), /Save a change to a\.txt first\./);
+	h.key("c"); await until(() => h.text().includes("Save a change to a.txt first."), "unchanged-file explanation");
 	h.write("a.txt", "after\n"); h.state.dirty = true; await until(() => h.text().includes("Saved change found in a.txt."));
-	await h.pick("Check my changes", true); assert.match(h.text(), /Save this file/); h.key(KEY.esc);
+	h.click("Check my changes", true); await until(() => h.text().includes("Save this file"), "unsaved-file refusal"); h.key(KEY.esc);
 	h.state.dirty = false;
 	h.state.script = [[call("assess", "pair_card", { id: note.id, path: "a.txt", start_line: 1, text: "The change now matches." })]];
-	await h.pick("Check my changes", true); assert.equal(h.result("assess").isError, false);
+	await h.settledRequest("card assessment", () => h.click("Check my changes", true)); assert.equal(h.result("assess").isError, false);
 	assert.notEqual(h.work().cards[note.id].baselines!["a.txt"], note.baselines!["a.txt"]);
-	h.draw(); h.key("d"); await h.turn(); assert.ok(h.work().cards[note.id].done);
-	await h.pick("Continue writing", true); assert.ok(!h.work().cards[note.id].done);
-	await h.pick("Done writing", true); h.key(KEY.esc);
+	h.draw(); await shellAction(t, "markDone", () => h.key("d")); assert.ok(h.work().cards[note.id].done);
+	await shellAction(t, "markDone", () => h.click("Continue writing", true)); assert.ok(!h.work().cards[note.id].done);
+	await shellAction(t, "markDone", () => h.click("Done writing", true)); await shellAction(t, "clearHighlight", () => h.key(KEY.esc));
 	assert.match(h.text(), /✓ 1 card · all done[\s\S]*✓ You write · a\.txt:1/, "the request's box turns done once its last card is");
 	assert.deepEqual(h.errors, []);
 });

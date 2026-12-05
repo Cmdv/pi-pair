@@ -13,7 +13,7 @@ import type { Snapshot } from "../learning/precheck.ts";
 import { lessonsOf } from "../learning/lesson.ts";
 import { checkLessonReadReceipt, type LessonPath, type LessonReadReceipt } from "../learning/lesson-model.ts";
 import type { SavedReview } from "../work/reviews.ts";
-import { contextPath, lessonReadKey, checkWorkspace, emptyWorkspace, fingerprint, nextRevision, type Focus, type Goal, type LocalContext, type Route, type PlanRecord, type PlanTalk, type ScopedEvidence, type ScopedHistory, type ScopedJourney, type ScopedCard, type WorkRecord, type Workspace } from "./model.ts";
+import { contextPath, lessonReadKey, checkWorkspace, emptyWorkspace, fingerprint, nextRevision, type Focus, type Goal, type LocalContext, type PlanRecord, type PlanTalk, type ScopedEvidence, type ScopedHistory, type ScopedJourney, type ScopedCard, type WorkRecord, type Workspace } from "./model.ts";
 import { openWorkspaceReader, openWorkspaceWriter, type WorkspaceSqliteWriter } from "./sqlite/connection.ts";
 import { inspectSqliteWorkspace, readSqliteWorkspace } from "./sqlite/snapshot.ts";
 import { publishSqliteWorkspace } from "./sqlite/publish.ts";
@@ -52,6 +52,13 @@ function presentationVersion(file: string): string {
 		try { const s = lstatSync(file + suffix, { bigint: true }); return `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`; }
 		catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing"; throw error; }
 	}).join("|");
+}
+
+function taskContext(work: WorkRecord, taskId: string): LocalContext {
+	const existing = Object.values(work.contexts).find(c => c.binding.kind !== "work" && c.binding.taskId === taskId);
+	if (existing) return existing;
+	const id = randomUUID();
+	return work.contexts[id] = { id, binding: work.planId ? { kind: "plan-task", planId: work.planId, taskId } : { kind: "work-task", taskId }, participates: false, progress: "idle", targets: [] };
 }
 
 export class StaleWorkspaceWrite extends Error {
@@ -198,6 +205,8 @@ function preserveLessons(previous: LessonPath, next: LessonPath, cards: WorkReco
 			}
 			if (step.kind === "try") {
 				preserve(current.kind === "try"); if (current.kind !== "try") continue;
+				preserve(step.example === undefined || step.example === current.example);
+				preserve(index >= previous.position || step.show === current.show);
 				const { attempts, ...key } = step.check, { attempts: now, ...nextKey } = current.check;
 				preserve(isDeepStrictEqual(key, nextKey));
 				for (const [j, attempt] of attempts.entries()) {
@@ -607,8 +616,7 @@ export class WorkspaceStore {
 		return this.mutate((state) => {
 			const work = workAt(state, captured), plan = capturedPlan ? planAt(state, capturedPlan) : undefined;
 			if (work.planId ? work.planId !== plan?.id || !plan.tasks.some((task) => task.id === taskId) : !work.outline?.some((task) => task.id === taskId)) throw new Error("Select a task of this Work's current task source.");
-			let context = Object.values(work.contexts).find((context) => (context.binding.kind === "plan-task" || context.binding.kind === "work-task") && context.binding.taskId === taskId);
-			if (!context) { const id = randomUUID(); context = { id, binding: plan ? { kind: "plan-task", planId: plan.id, taskId } : { kind: "work-task", taskId }, participates: false, progress: "idle", targets: [] }; work.contexts[id] = context; }
+			const context = taskContext(work, taskId);
 			if (work.selectedContextId !== context.id) { work.selectedContextId = context.id; changeEpoch(work); } return work;
 		});
 	}
@@ -629,51 +637,15 @@ export class WorkspaceStore {
 			changeEpoch(work); return work;
 		});
 	}
-	/** A proposed route is only a draft: it changes no goal, context or authority until the user accepts it. */
-	draftRoute(workId: string, draft: Omit<Route, "status" | "planRevision">): Promise<Commit<WorkRecord>> {
-		const frozen = clone(draft);
-		return this.mutate((state) => {
-			const work = state.works[workId], plan = work?.planId ? state.plans[work.planId] : undefined;
-			if (!work || !work.profile.learning.enabled) throw new Error("A learning route needs this Work with Learning On.");
-			if (plan && (frozen.tasks.some((task) => !plan.tasks.some((item) => item.id === task.taskId) || task.name !== undefined || task.text !== undefined) || frozen.targets.length)) throw new Error("Route the Plan's own tasks; put what the user writes on each task.");
-			if (!plan) {
-				if (frozen.tasks.length && frozen.targets.length) throw new Error("Put what the user writes on each standalone task, not the whole Work.");
-				for (const task of frozen.tasks) {
-					const existing = work.outline?.find((item) => item.id === task.taskId);
-					if (!existing && (!task.name?.trim() || !task.text?.trim())) throw new Error("New standalone tasks need a name and a concrete learning or build outcome.");
-					if (!existing) task.name = taskTitle(task.name!);
-					if (existing && (task.name !== undefined && task.name !== existing.name || task.text !== undefined && task.text !== existing.text)) throw new Error("An existing task's definition cannot be rewritten by a route proposal.");
-				}
-				if (work.outline?.some((task) => !frozen.tasks.some((item) => item.taskId === task.id))) throw new Error("Keep the existing task outline and its progress when proposing a new route.");
-			}
-			work.route = { status: "draft", ...frozen, ...(plan ? { planRevision: plan.revision } : {}) }; return work;
-		});
-	}
-	/** Accepting copies the route into the Work's goals and per-task contexts; skipping keeps learning task by task. */
-	settleRoute(token: WorkToken, decision: { status: "accepted"; focus: Record<string, Focus> } | { status: "skipped" }): Promise<Commit<WorkRecord>> {
-		const captured = clone(token), frozen = clone(decision);
+	/** Set the displayed task's preference without selecting it, starting it or changing its saved lessons. */
+	setTaskFocus(token: WorkToken, taskId: string, focus: Focus): Promise<Commit<WorkRecord>> {
+		const captured = clone(token);
 		return this.mutate((state) => {
 			const work = workAt(state, captured), plan = work.planId ? state.plans[work.planId] : undefined;
-			if (frozen.status === "skipped") { work.route = { status: "skipped", basis: "", goals: [], targets: [], tasks: [] }; return work; }
-			const route = work.route;
-			if (route?.status !== "draft") throw new Error("There is no proposed route to accept.");
-			if (plan && route.planRevision !== plan.revision) throw new Error("The Plan changed since this route was proposed. Ask again for a fresh route.");
-			if (!plan && route.tasks.length) work.outline = route.tasks.map((item) => work.outline?.find((task) => task.id === item.taskId) ?? { id: item.taskId, name: item.name!, text: item.text! });
-			for (const item of route.tasks) {
-				item.focus = frozen.focus[item.taskId] ?? item.focus;
-				let context = Object.values(work.contexts).find((context) => (context.binding.kind === "plan-task" || context.binding.kind === "work-task") && context.binding.taskId === item.taskId);
-				if (!context) { const id = randomUUID(); context = { id, binding: plan ? { kind: "plan-task", planId: plan.id, taskId: item.taskId } : { kind: "work-task", taskId: item.taskId }, participates: false, progress: "idle", targets: [] }; work.contexts[id] = context; }
-				if (context.focus !== item.focus && (context.participates || contextPath(context))) throw new Error("A started task keeps its learning/build choice; use the task's existing learning controls.");
-				context.focus = item.focus; context.targets = item.focus === "learn" ? item.targets : [];
-			}
-			if (!plan) {
-				const goal = Object.values(work.contexts).find((context) => context.binding.kind === "work")!;
-				goal.targets = route.targets;
-				if (!route.tasks.length) goal.focus = "learn";
-			}
-			const known = new Set(work.learningGoals.filter((goal) => goal.status === "active").map((goal) => goal.text.trim().toLowerCase()));
-			for (const text of route.goals) if (!known.has(text.trim().toLowerCase())) work.learningGoals.push({ id: randomUUID(), text: text.trim(), origin: "explicit", status: "active", evidenceIds: [] });
-			route.status = "accepted"; changeEpoch(work); return work;
+			if (!work.profile.learning.enabled || work.status !== "open" || !(plan?.tasks ?? work.outline)?.some(task => task.id === taskId)) throw new Error("Choose a task in an open Work with Learning on.");
+			const context = taskContext(work, taskId);
+			if (context.focus !== focus) { context.focus = focus; changeEpoch(work); }
+			return work;
 		});
 	}
 	updateTargets(token: WorkToken, contextId: string, targets: string[]): Promise<Commit<WorkRecord>> {

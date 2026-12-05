@@ -12,16 +12,18 @@ small change.
 1. Open Pair in your project with `pi --pair` or your editor's launcher.
 2. On **Home**, choose **New work** (`Shift+W`). Give it a name and choose
    **Without a plan**, or select an accepted Plan.
-3. Choose your profile:
-   - **You drive:** you write the code; the model guides and reviews.
-   - **Model drives:** the model implements what you request; you review it.
-   - **Learning:** turn on walkthroughs or practice alongside either driver.
-   - **Help**, **Model pauses** and **Tests:** choose how much help you want,
-     when the model should pause, and when checks should run.
+3. In **Work profile**, choose a **Code writer**: **Human** if you want to write
+   the code with guidance, or **Model** if you want Pair to implement changes
+   for you to review. **Help level** applies only to Human and is kept if you
+   switch back. **Model pauses** sets when Pair hands its work back.
+   Turn **Learning** on for **Explain with examples** or **Practice with feedback**.
+   Choose **Tests** in the section list to change when tests are written or run.
+   These are draft choices until you start the Work.
 4. For standalone Work, enter a Goal if you have one. Choose **Start work**.
 
-Start work saves the Work and can send its first request: learning setup when
-Learning is on, the first eligible Plan task, or your standalone Goal. With
+Start work saves the Work. With Learning on, it starts a walkthrough or practice
+on the first eligible Plan task or your standalone Goal. With Learning off, it
+starts the first eligible task or sends your Goal. With
 Learning off and no Goal or Plan, it opens the prompt without sending anything.
 If Pair asks **Which Pi session?**, choose the session to use. Cancelling sends
 nothing; an already saved Work remains available on Home.
@@ -59,9 +61,10 @@ and returns to the prompt; it does not exit Pair. Esc while navigating goes back
 | Page Up / Page Down | Scroll the focused content. |
 | `+` / Alt+H | Help for the current page or dialog. |
 
-Home lists Plans, their Works and Works without a Plan. Use its search and View
-filter to find older or finished items. Opening rows, switching tabs and selecting
-tasks only browses: it does not start a request or cancel one already running.
+Home lists Plans, their Works and Works without a Plan. **Tab** moves between
+populated groups and controls; **Shift+Tab** moves backwards. Use search and View
+to find older or finished items. Opening rows, switching tabs and selecting tasks
+only browses: it does not start a request or cancel one already running.
 Use **Begin task** or send a prompt when you want to work.
 
 Before sending, check the prompt's **Send to** or **Queue to** line. It names the

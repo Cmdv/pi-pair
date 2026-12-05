@@ -7,7 +7,7 @@ import * as workspace from "../../src/app/workspace.ts";
 import { lessonHistoryId, lessonQuestionAnswer, lessonQuestionFeedback, lessonTryFeedback } from "../../src/core/storage/lesson-history.ts";
 import { defaultProfile } from "../../src/core/work/profile.ts";
 import type { NextLesson } from "../../src/core/learning/lesson.ts";
-import { fixture, scope, task } from "../workspace-fixtures.ts";
+import { fixture, scope, seedOutline, task } from "../workspace-fixtures.ts";
 import { savedLessons } from "../saved-lesson-fixtures.ts";
 
 export async function nativeGate(t: TestContext, owner: "goal" | "outline" | "plan" = "goal", complete = false, reading = false) {
@@ -15,10 +15,7 @@ export async function nativeGate(t: TestContext, owner: "goal" | "outline" | "pl
 	const profile = { ...defaultProfile(), learning: { enabled: true, approach: "explain" as const } };
 	const plan = owner === "plan" ? (await store.createPlan({ title: "Plan", goal: "Bindings", tasks: [task()] })).value : undefined;
 	let work = (await store.createWork({ title: "Bindings", profile, ...(plan ? { plan: { planId: plan.id, revision: plan.revision } } : {}) })).value;
-	if (owner === "outline") {
-		await store.draftRoute(work.id, { basis: "Use the requested local outline", goals: ["Bindings"], targets: [], tasks: [{ taskId: "1", name: "Bindings", text: "Understand which binding changes on reassignment.", focus: "learn", targets: [] }] });
-		work = (await store.settleRoute({ workId: work.id, revision: store.inspect()!.works[work.id].revision }, { status: "accepted", focus: { "1": "learn" } })).value;
-	}
+	if (owner === "outline") work = await seedOutline(store, work.id, [{ id: "1", name: "Bindings", text: "Understand which binding changes on reassignment." }]);
 	if (owner !== "goal") work = (await store.selectTask({ workId: work.id, revision: work.revision }, plan ? { planId: plan.id, revision: store.inspect()!.plans[plan.id].revision } : undefined, "1")).value;
 	const delta = savedLessons(work, complete), path = delta.lessonPath!;
 	for (const step of path.lessons[0].steps) if (step.kind === "try" && step.check.attempts.at(-1)?.state === "checking") delete step.check.attempts.at(-1)!.result;

@@ -63,12 +63,10 @@ export function buildGallery(root: string) {
 		((state.reviews ??= {})[w.id] ??= []).push({ id: randomUUID(), contextId: c.id, request, partial: !delivered, ...(blocked || delivered ? { reportId } : {}), cards,
 			recorded: delivered ? [pins.test.at.path] : [], files: delivered ? [{ path: pins.test.at.path, before: pins.beforeTest, after: pins.test.source, requests: [request] }] : [] });
 	}
-	function route(w: WorkRecord, hasTasks: boolean, draft = false) {
+	function learningContexts(w: WorkRecord, hasTasks: boolean) {
 		const targets = w.profile.driver === "user" && w.profile.learning.approach === "checked" ? ["A regression assertion for the saved test cadence"] : [];
 		const definitions = w.planId ? state.plans[w.planId].tasks : [trace, cover];
 		const tasks = hasTasks ? definitions.map((d, i) => ({ taskId: String(i + 1), focus: i === 0 ? "learn" as const : "build" as const, targets: i === 0 ? targets : [], ...(!w.planId ? { name: d.name, text: d.text! } : {}) })) : [];
-		w.route = { status: draft ? "draft" : "accepted", basis: "Trace the rule before testing its effect.", goals: [goal], targets: hasTasks ? [] : targets, tasks, ...(w.planId ? { planRevision: state.plans[w.planId].revision } : {}) };
-		if (draft) return;
 		w.learningGoals.push({ id: randomUUID(), origin: "explicit", status: "active", text: goal, evidenceIds: [] });
 		if (!w.planId && tasks.length) w.outline = tasks.map(t => ({ id: t.taskId, name: t.name!, text: t.text! }));
 		for (const t of tasks) { const c = taskContext(w, t.taskId); c.focus = t.focus; c.targets = t.targets; if (t.taskId === "1") w.selectedContextId = c.id; }
@@ -90,7 +88,7 @@ export function buildGallery(root: string) {
 			build(w, c, key === "3A" ? "acceptance" : driver === "model" ? "deliver" : "guide");
 			if (key === "3B") build(w, c, "blocked");
 		} else {
-			route(w, linked || key === "4B");
+			learningContexts(w, linked || key === "4B");
 			const s = scene(w, w.contexts[w.selectedContextId], p); lesson(s, pins, example); s.save();
 			if (key === "2C") {
 				w.completedTasks = ["1"]; const sibling = Object.values(w.contexts).find(c => c.focus === "build")!;
@@ -100,14 +98,14 @@ export function buildGallery(root: string) {
 	}
 	work("5A", "No goal yet", defaultProfile());
 	const learning: Profile = { ...defaultProfile(), learning: { enabled: true, approach: "explain" } };
-	route(work("5B", "Review setup", learning, goal), true, true);
-	const skipped = work("5C", "Skipped setup", learning, goal, closed); closed.closed = true;
-	skipped.route = { status: "skipped", basis: "", goals: [], targets: [], tasks: [] };
+	work("5B", "Ready for first lesson", learning, goal);
+	const ordinary = work("5C", "Learning off for one task", learning, goal, closed), first = taskContext(ordinary, "1");
+	first.focus = "build"; ordinary.selectedContextId = first.id; closed.closed = true;
 	const archive = work("5D", "Finished · saved lessons", structuredClone(learning), goal);
-	route(archive, false); const s = scene(archive, archive.contexts[archive.selectedContextId]); lesson(s, pins, "read to end"); s.save();
+	learningContexts(archive, false); const s = scene(archive, archive.contexts[archive.selectedContextId]); lesson(s, pins, "read to end"); s.save();
 	archive.profile.learning.enabled = false; archive.status = "finished";
 	const failed = work("5E", "Code check needs changes", { ...learning, driver: "user", learning: { enabled: true, approach: "checked" } }, goal);
-	route(failed, false); const exercise = scene(failed, failed.contexts[failed.selectedContextId]); lesson(exercise, pins, "needs changes"); exercise.save();
+	learningContexts(failed, false); const exercise = scene(failed, failed.contexts[failed.selectedContextId]); lesson(exercise, pins, "needs changes"); exercise.save();
 	// Drop optional engine fields with undefined values just as a normal persisted delta would.
 	return checkWorkspace(JSON.parse(JSON.stringify(state)));
 }

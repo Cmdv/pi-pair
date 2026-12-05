@@ -1,7 +1,7 @@
 /** Where a message goes, as PAIR-IN-PI.md's Agreed 30 sets it out: its home (fixed when it is sent, from where Pair is), what the
  * label above the prompt says, the queue of requests waiting for the model, and the places with a reply not yet seen. Pure. */
 export type Place = "home" | "plan" | "task" | "work" | "learn" | "tasks" | "talk" | "settings";
-/** A message's home: where its reply shows. KEY is talk, plan, work, learn, route or task:<id>. */
+/** A message's home: where its reply shows. KEY is talk, plan, work, learn or task:<id>. */
 export type Home = { key: string; label: string; place: Place; subject?: string; contextId?: string; pathId?: string; /** Exact captured card context; replies stay in this card's chat. */ card?: string; /** Runtime-only step thread identity; card still captures the exact code/context. */ step?: number;
 	/** The learning step this was sent from, by its stable id: its conversation unless a lesson or card is named. */ stepId?: string;
 	/** The lesson this was sent from, by its stable id: its conversation unless a card is named, and the lesson a card it adds joins. */ lesson?: string; reference?: true; overview?: true };
@@ -10,7 +10,7 @@ export type Route = { kind: "plan"; planId: string; taskId?: string } | { kind: 
 export const TALK: Home = { key: "talk", label: "Pi", place: "talk" };
 
 /** Presentation identity: the page, its selected task and the item being browsed. */
-export type At = { place: Place; task?: { id: string; name: string }; subject?: { id?: string; title: string; kind: "plan" | "work"; onPlan: boolean; open?: boolean; learning?: boolean }; contextId?: string; pathId?: string; preview?: boolean; setup?: boolean; step?: number; card?: { id: string; label: string };
+export type At = { place: Place; task?: { id: string; name: string }; subject?: { id?: string; title: string; kind: "plan" | "work"; onPlan: boolean; open?: boolean; learning?: boolean }; contextId?: string; pathId?: string; preview?: boolean; step?: number; card?: { id: string; label: string };
 	/** Stable ids of the open learning step and lesson, captured with what is sent from them. */ stepId?: string; lesson?: string; lessonLabel?: string; reference?: true };
 
 /** A task's page sends to the task; Work to the work (or the card open there); Learn to the lesson; the plan's page to the plan. Anywhere else
@@ -23,7 +23,6 @@ export function homeOf(at: At): Home {
 	if (!subject) return TALK;
 	const topic = at.task ? `Task ${at.task.id} · ${at.task.name}` : subject.title;
 	if (at.place === "tasks" && subject.kind === "work") return { key: "work", label: "Task-list changes", place: "tasks", ...owner };
-	if (at.place === "work" && subject.kind === "work" && at.setup) return { key: "route", label: "Learning setup", place: "work", ...owner };
 	if (at.place === "work" && subject.kind === "work") return { key: "work", label: at.card ? `Ask about ${at.card.label}` : `Work · ${topic}`, place: "work", ...owner, ...(at.card ? { card: at.card.id } : {}) };
 	if (at.place === "learn" && subject.kind === "work" && subject.learning) return { key: "learn", label: at.card?.label ?? at.lessonLabel ?? (at.step ? `Step ${at.step}` : `Learning · ${topic}`), place: "learn", ...owner, ...(at.step ? { step: at.step } : {}),
 		...(!at.step ? { overview: true as const } : {}), ...(at.reference ? { reference: true as const } : {}), ...(at.stepId ? { stepId: at.stepId } : {}), ...(at.lesson ? { lesson: at.lesson } : {}), ...(at.card ? { card: at.card.id } : {}) };
@@ -39,12 +38,12 @@ export function sendsTo(at: At, text: string, pending?: string): string {
 }
 /** The page on screen, as a home's key. */
 export const pageKey = (place: Place, task?: string) => place === "task" ? `task:${task}` : place === "tasks" ? "work" : place;
-/** Setup belongs to its Work; task/step replies retain their captured context and thread identity. */
-export const unreadKey = (home: Pick<Home, "key" | "subject" | "contextId" | "card" | "step" | "lesson" | "stepId" | "pathId">) => [home.key, home.subject ?? "", home.key === "route" ? "" : home.contextId ?? "", home.card ?? (home.pathId && home.lesson ? JSON.stringify([home.pathId, home.lesson, home.stepId ?? null]) : home.lesson ? `lesson:${home.lesson}${home.stepId ? `:step:${home.stepId}` : ""}` : home.stepId || home.step ? `step:${home.stepId ?? home.step}` : "")].join("\0");
+/** Task/step replies retain their captured context and thread identity. */
+export const unreadKey = (home: Pick<Home, "key" | "subject" | "contextId" | "card" | "step" | "lesson" | "stepId" | "pathId">) => [home.key, home.subject ?? "", home.contextId ?? "", home.card ?? (home.pathId && home.lesson ? JSON.stringify([home.pathId, home.lesson, home.stepId ?? null]) : home.lesson ? `lesson:${home.lesson}${home.stepId ? `:step:${home.stepId}` : ""}` : home.stepId || home.step ? `step:${home.stepId ?? home.step}` : "")].join("\0");
 /** Highlight the parent tab too: Plan for task replies, Work for Learning replies. */
 export const unreadPlace = (unread: ReadonlySet<string>, place: Place) => [...unread].some((key) => {
 	const page = key.split("\0", 1)[0];
-	return page === place || place === "plan" && page.startsWith("task:") || place === "work" && (page === "learn" || page === "route");
+	return page === place || place === "plan" && page.startsWith("task:") || place === "work" && page === "learn";
 });
 
 /** Requests waiting for the model while it works: each keeps its own home, and they run in turn. */

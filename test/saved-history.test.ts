@@ -23,7 +23,7 @@ test("a brief shows the latest messages and says how to read back; pair_read pag
 	assert.match(page(said(3)), /^#1 User: message 1\n#2 Model: message 2\n#3 User: message 3\nThat is the start of this conversation\.$/);
 });
 
-test("Setup history spans its Work's contexts without mixing task conversations", async (t) => {
+test("Historical setup messages do not leak into task conversations", async (t) => {
 	const h = await harness(t), original = h.record(), first = original.selectedContextId, second = "second-context";
 	const message = (id: string, contextId: string, channel: "route" | "work", text: string, time: number) => ({ id, contextId, channel, text, time, workId: h.workId, kind: "message" as const, who: "Model" as const });
 	const record = { ...original, contexts: { ...original.contexts, [second]: { ...original.contexts[first], id: second, binding: { kind: "plan-task" as const, planId: h.planId, taskId: "2" } } }, history: [
@@ -32,7 +32,7 @@ test("Setup history spans its Work's contexts without mixing task conversations"
 	] };
 	for (const [context, taskText] of [[first, "Only the first task"], [second, "Only the second task"]]) {
 		const view = projectWork(record, context, h.snapshot().plans[h.planId]);
-		assert.deepEqual(savedWorkChat(view, "route").map((item) => item.text), ["First setup discussion", "Later setup discussion"]);
+		assert.deepEqual(savedWorkChat(view, "learn"), []);
 		assert.deepEqual(savedWorkChat(view, "work").map((item) => item.text), [taskText]);
 	}
 	assert.deepEqual(h.record(), original); assert.equal(h.state.contracts.length, 0);

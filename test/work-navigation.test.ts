@@ -8,24 +8,25 @@ import type { Rect, State } from "../src/view/shell/state.ts";
 
 const report = { status: "implemented", summary: "Delivery is implemented, not accepted.", checks: "Fixture check only", commitMessage: "feat: deliver task one" };
 
-test("linked Learning Work creation retains canonical Plan identity and starts only route setup", async (t) => {
+test("linked Learning Work creation retains canonical Plan identity and starts learning on the first task", async (t) => {
 	const h = await harness(t, { place: "plan" }), original = h.plan();
 	h.state.editorText = "Keep this unsent draft"; h.click("New work");
 	assert.match(h.text(), /New work/); assert.match(h.text(), /Work name/); await h.pick("Continue to profile");
-	for (const label of ["Driving", "Learning", "Help", "Model pauses", "Test style", "Run tests"]) assert.match(h.text(), new RegExp(label));
-	for (const [current, next] of [["Model drives", "You drive"], ["Off", "On"], ["Only when asked", "With changes"]]) { h.click(`[ ${current}`); h.click(`○ ${next}`); }
+	for (const label of ["Code writer", "Learning", "Model pauses", "Tests"]) assert.match(h.text(), new RegExp(label));
+	for (const [current, next] of [["Model", "Human"], ["Off", "On"]]) { h.click(`[ ${current}`); h.click(`○ ${next}`); }
+	h.click("Tests"); h.click("[ Only when asked"); h.click("○ With changes");
 	await h.pick("Continue to start");
 	const gate = h.block("release", [{ type: "text", text: "Setup reviewed." }]); h.state.script = [gate.step]; h.click("Start work");
-	await until(() => h.text().includes("Which Pi session"), "conflicting route setup"); h.click("Keep current session");
-	try { await gate.entered; assert.match(h.text(), /Working out your learning setup/); assert.doesNotMatch(h.text(), /Set up learning|0 of 0 tasks/); }
+	await until(() => h.text().includes("Which Pi session"), "session choice before teaching"); h.click("Keep current session");
+	try { await gate.entered; assert.match(h.text(), /Start learning|Learning/); assert.doesNotMatch(h.text(), /Set up learning|0 of 0 tasks/); }
 	finally { gate.release(); await h.turn(); }
 	const state = h.snapshot(), works = Object.values(state.works);
 	assert.equal(works.length, 1); assert.notEqual(works[0].id, h.planId); assert.equal(works[0].planId, h.planId); assert.equal(works[0].title, original.title);
-	assert.ok(!works[0].history.some((entry) => entry.kind === "message" && entry.who === "You"), "automatic setup does not impersonate the user");
+	assert.ok(!works[0].history.some((entry) => entry.kind === "message" && entry.who === "You"), "automatic learning does not impersonate the user");
 	assert.equal(works[0].profile.driver, "user"); assert.equal(works[0].profile.learning.enabled, true); assert.equal(works[0].profile.create, "with"); assert.deepEqual(works[0].learningGoals, []);
 	assert.deepEqual(h.plan().tasks, original.tasks); assert.equal(!!h.plan().closed, false);
-	assert.equal(h.state.contracts.length, 1); assert.match(h.state.contracts[0], /Work out my learning route/);
-	assert.ok(Object.values(works[0].contexts).every((context) => !context.participates && context.progress === "idle" && !context.path));
+	assert.equal(h.state.contracts.length, 1); assert.match(h.state.contracts[0], /Begin a Guided walkthrough/);
+	assert.equal(works[0].route, undefined); assert.ok(works[0].history.some(entry => entry.channel === "learn" && entry.contextId === works[0].selectedContextId));
 	assert.equal(h.state.editorText, "Keep this unsent draft"); assert.deepEqual(h.errors, []);
 });
 

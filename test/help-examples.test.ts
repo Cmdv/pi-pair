@@ -29,7 +29,8 @@ test("examples are local and use viewed/draft choices, effective TDD and permiss
 			const before = structuredClone(c), sections = helpSections(c), first = sections[0];
 			assert.equal(first.id, draft ? "setup-profile" : "settings-profile");
 			const elements = first.examples!.flatMap(e => e.rows.flat()), controls = elements.filter(e => e.kind === "dropdown");
-			assert.ok(controls.some(e => e.label === "Driving" && e.value === (driver === "user" ? "You drive" : "Model drives")));
+			assert.ok(controls.some(e => e.label === "Code writer" && e.value === (driver === "user" ? "Human" : "Model")));
+			assert.equal(controls.some(e => e.label === "Help level"), driver === "user");
 			assert.ok(controls.some(e => e.label === "Learning" && e.value === (enabled ? "On" : "Off")));
 			assert.equal(controls.some(e => e.label === "Approach"), enabled);
 			const tests = helpExamples(c, "settings-tests").flatMap(e => e.rows.flat());
@@ -101,8 +102,8 @@ test("painted example rows participate in scrolling and stable geometry but crea
 
 test("clicking illustrated settings cannot apply the undecided menu choice", async t => {
 	const h = await harness(t); h.resize(48); h.state.editorText = "native draft stays here";
-	h.key("s"); h.click("Model drives"); h.key(KEY.up); const before = snapshot(h);
-	h.key(F1); assert.match(h.text(), /Example · not interactive/); h.click("[ Model drives"); h.key(KEY.enter); h.key("u"); h.key(KEY.esc);
+	h.key("s"); h.click("[ Model"); h.key(KEY.up); const before = snapshot(h);
+	h.key(F1); assert.match(h.text(), /Example · not interactive/); h.click("[ Model"); h.key(KEY.enter); h.key("u"); h.key(KEY.esc);
 	assert.deepEqual(snapshot(h), before, "the original open dropdown and its unsaved highlighted row are intact"); h.key(KEY.esc); h.key(KEY.esc);
 	assert.deepEqual(h.errors, []);
 });

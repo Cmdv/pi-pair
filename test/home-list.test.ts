@@ -125,16 +125,37 @@ for (const [width, height] of SIZES) {
 	});
 }
 
-test("reaching Filter by arrows or Tab puts the cursor in it, as f does", async (t) => {
-	const { h } = await home(t, 40), before = h.snapshot(), toolbar = () => plain(h, 120)[4];
+test("Tab visits Home's populated groups and controls while Filter keeps normal text input", async (t) => {
+	const { h } = await home(t, 40);
+	await h.edit(async (s) => {
+		const work = (await s.createWork({ title: "Archived work" })).value;
+		await s.updateWork({ workId: work.id, revision: work.revision }, { status: "finished" });
+	});
+	const before = h.snapshot(), file = h.session.sessionFile, toolbar = () => plain(h, 120)[4];
+	const focused = (title: string) => assert.ok(plain(h, 120).some((row) => row.includes("▌") && row.includes(title)), `Focused ${title}`);
 	h.key(KEY.up); assert.match(toolbar(), /^ Filter \[/); assert.doesNotMatch(toolbar(), /▌/, "the field's own focus shows; no ▌ beside it");
 	h.key("s"); h.key("k"); assert.match(toolbar(), /Filter \[ sk\s+\] {2}3 shown/, "letters are typed, not page shortcuts");
 	// Esc clears and keeps the cursor; Esc in an empty filter returns to the list.
 	h.key(KEY.esc); assert.match(toolbar(), /Filter \[ name, goal or task/); h.key("x"); assert.match(toolbar(), /Filter \[ x\s+\]/);
 	h.key(KEY.esc); h.key(KEY.esc); assert.match(plain(h, 120).find((row) => row.includes("▌")) ?? "", /Unused plan/);
-	// Tab round from the list, and ← from View, land in the field the same way.
+	// A nested Work belongs to its Plan's section, not a separate Tab stop.
+	h.key(KEY.down); h.key(KEY.right); focused("Finished work");
+	h.key(KEY.tab); focused("Study Work");
+	h.key(KEY.tab); focused("Archived work");
+	h.key("\x1b[Z"); focused("Study Work");
+	h.key("\x1b[Z"); focused("Unused plan");
+	h.key(KEY.tab); focused("Study Work"); h.key(KEY.tab); focused("Archived work");
+	// The page actions, Filter and View stay reachable after the last group.
 	h.key(KEY.tab); h.key(KEY.tab); h.key("z"); assert.match(toolbar(), /Filter \[ z\s+\]/);
 	h.key(KEY.tab); h.key(KEY.left); h.key("q"); assert.match(toolbar(), /Filter \[ zq\s+\]/);
+	// With no matching groups, Tab skips the list without opening a form or item.
+	h.key(KEY.tab); h.key(KEY.tab); h.key(KEY.tab); h.key("j"); assert.match(toolbar(), /Filter \[ zqj\s+\]/);
+	// View-hidden groups are skipped too; Shift+Tab returns from the page actions.
+	h.key(KEY.esc); h.key(KEY.enter); h.key("v"); h.key(KEY.down); h.key(KEY.enter);
+	for (let i = 0; i < 3; i++) h.key(KEY.down);
+	h.key(KEY.enter); h.key(KEY.esc);
+	h.key(KEY.tab); focused("Unused plan"); h.key(KEY.tab); h.key("\x1b[Z"); focused("Unused plan");
+	assert.equal(h.session.sessionFile, file); assert.equal(h.record().id, h.workId);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.snapshot(), before); assert.deepEqual(h.errors, []);
 });
 

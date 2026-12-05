@@ -1,6 +1,6 @@
 /** Short-lived process-owned maintenance/memory lease. Runtime sessions never hold this lock. */
 import { randomUUID } from "node:crypto";
-import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { constants, closeSync, existsSync, fstatSync, linkSync, lstatSync, openSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 
@@ -43,17 +43,22 @@ export class WorkspaceWriterLease {
 		this.directories(true);
 		const shared = leases.get(this.dir);
 		if (shared) { this.current = shared; shared.owners.add(this); try { this.assert(); } catch (error) { shared.owners.delete(this); this.current = undefined; throw error; } return; }
-		const nonce = randomUUID(); let fd: number;
-		try { fd = openSync(this.lockFile, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600); }
-		catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-			this.takeOver();
-			try { fd = openSync(this.lockFile, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600); }
-			catch (again) { if ((again as NodeJS.ErrnoException).code === "EEXIST") throw new WorkspaceLeaseError(busy(undefined)); throw again; }
-		}
+		// Publish complete owner metadata without replacing an existing writer. A crash before
+		// link leaves only a private temp file; after link, takeover can identify the owner.
+		const nonce = randomUUID(), staged = join(this.dir, `writer.${nonce}.tmp`);
+		const fd = openSync(staged, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
 		let lockIdentity: string;
-		try { lockIdentity = identity(fstatSync(fd)); writeFileSync(fd, JSON.stringify({ nonce, pid: process.pid, host: hostname() })); }
-		finally { closeSync(fd); }
+		try {
+			try { lockIdentity = identity(fstatSync(fd)); writeFileSync(fd, JSON.stringify({ nonce, pid: process.pid, host: hostname() })); }
+			finally { closeSync(fd); }
+			try { linkSync(staged, this.lockFile); }
+			catch (error) {
+				if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+				this.takeOver();
+				try { linkSync(staged, this.lockFile); }
+				catch (again) { if ((again as NodeJS.ErrnoException).code === "EEXIST") throw new WorkspaceLeaseError(busy(undefined)); throw again; }
+			}
+		} finally { unlinkSync(staged); }
 		const lockFile = this.lockFile, exit = () => {
 			try { if (JSON.parse(readRegular(lockFile) ?? "{}").nonce === nonce && identity(lstatSync(lockFile)) === lockIdentity) unlinkSync(lockFile); } catch { /* leave it for recovery */ }
 		};
@@ -64,7 +69,24 @@ export class WorkspaceWriterLease {
 	/** Only recover an unchanged lock from a stopped process on this machine. */
 	private takeOver(): void {
 		let held: { pid?: unknown; host?: unknown }, before: string;
-		try { before = identity(lstatSync(this.lockFile)); held = JSON.parse(readRegular(this.lockFile) ?? ""); }
+		try {
+			const stat = lstatSync(this.lockFile); before = identity(stat);
+			// A writer killed between link and unlink left two names for its private inode.
+			// Don't read arbitrary multi-linked files or disturb a live publisher.
+			if (stat.isFile() && stat.nlink === 2) {
+				const name = readdirSync(this.dir).find((name) => /^writer\.[0-9a-f-]{36}\.tmp$/.test(name) && identity(lstatSync(join(this.dir, name))) === before);
+				if (name) {
+					const staged = join(this.dir, name), fd = openSync(staged, constants.O_RDONLY | constants.O_NOFOLLOW);
+					try {
+						if (identity(fstatSync(fd)) !== before) throw new WorkspaceLeaseError(busy(undefined));
+						const owner = JSON.parse(readFileSync(fd, "utf8"));
+						if (name !== `writer.${owner.nonce}.tmp` || owner.host !== hostname() || !Number.isSafeInteger(owner.pid) || owner.pid <= 0 || running(owner.pid)) throw new WorkspaceLeaseError(busy(owner.pid));
+						if (identity(lstatSync(staged)) === before) unlinkSync(staged);
+					} finally { closeSync(fd); }
+				}
+			}
+			held = JSON.parse(readRegular(this.lockFile) ?? "");
+		}
 		catch (error) { if (missing(error)) return; throw new WorkspaceLeaseError(busy(undefined)); }
 		const pid = held?.pid, host = held?.host;
 		if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0 || pid === process.pid || host !== undefined && host !== hostname() || running(pid)) throw new WorkspaceLeaseError(busy(pid));

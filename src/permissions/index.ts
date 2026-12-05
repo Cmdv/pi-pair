@@ -103,6 +103,7 @@ export class Permissions {
     if (!this.loadout || loadout.length !== this.loadout.length) { this.loadout = loadout; shell.tools = loadout; shell.persist(); }
     if (!run || nativeChat(run)) { pi.setActiveTools(this.loadout!); return; }
     // Check my changes sees only its own few messages, so context tools have nothing to fold: they would only add a silent turn.
+    if (run.examples) { pi.setActiveTools([...READ_TOOLS, "pair_lesson"]); return; }
     const check = !!run.codeCheck && run.purpose === "feedback";
     const wanted = [...READ_TOOLS, ...this.loadout!.filter((name) => ![...READ_TOOLS, "edit", "write", ...(check ? CONTEXT_TOOLS : [])].includes(name))], purpose = run.purpose;
     if (purpose !== "progress") wanted.push("pair_ask");
@@ -112,7 +113,6 @@ export class Permissions {
     if (purpose === "plan" && run.scope.step !== "append" && run.scope.step !== "reorder") wanted.push("pair_plan_write");
     if (purpose === "plan" && run.scope.step === "reorder" && !run.scope.task) wanted.push("pair_plan_reorder");
     if (run.append && run.binding?.operation === "append") wanted.push("pair_add_tasks");
-    if (run.scope.route) { pi.setActiveTools([...new Set([...wanted, "pair_route"])]); return; }
     if (["work", "guide", "feedback"].includes(purpose) || run?.scope.workCard) wanted.push("pair_card");
     if (run.lesson && shell.canTeach(ctx.cwd, run)) wanted.push("pair_lesson");
     if (purpose === "work" && shell.settings(ctx.cwd).driver === "model") wanted.push("edit", "write", "pair_report");

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // Start clean: removed frontend modules must not survive tsc in a later VSIX.
@@ -15,3 +15,5 @@ if (result.error || result.status !== 0) {
 // VS Code loads the entry point with require; shared Node test sources remain ESM.
 writeFileSync(new URL("./package.json", dist), '{"type":"commonjs"}\n');
 copyFileSync(new URL("../../LICENSE", root), new URL("./LICENSE", root));
+// Decode the checked-in icon without needing an image tool on the build runner.
+writeFileSync(new URL("./pair-icon.png", dist), Buffer.from(readFileSync(new URL("./images/pair-icon.png.base64", root), "utf8"), "base64"));

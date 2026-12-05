@@ -18,7 +18,7 @@ export const WIDE = 96;
 export type Thread = string | null | readonly string[];
 /** A Cards reader: the chosen card's place among the collection's numbered titles, and that card's own chat. */
 export type Reader = { at: number; total: number; pick: (index: number) => void; chat: { title: string; card: string; label: string } };
-export type Content = { title?: string; sub?: string; meter?: string; headingFocused?: boolean; body: (left: Ctx, sheet: Sheet) => void; card?: string | null; learningThread?: ChatNotes["thread"]; chat?: string; setup?: boolean; listed?: boolean; list?: (into: Ctx, folded: boolean) => Sheet; reader?: Reader };
+export type Content = { title?: string; sub?: string; meter?: string; headingFocused?: boolean; body: (left: Ctx, sheet: Sheet) => void; card?: string | null; learningThread?: ChatNotes["thread"]; chat?: string; listed?: boolean; list?: (into: Ctx, folded: boolean) => Sheet; reader?: Reader };
 export const panels = (c: Pick<Ctx, "s" | "w">, talk = c.s.learnChat ?? true) => {
 	const cols = workspaceColumns(c, true, talk, c.s.foldCards);
 	return { list: cols.list, card: true, talk: cols.side, listW: cols.listW, talkW: cols.sideW };
@@ -53,13 +53,11 @@ export function workTaskRows(c: Ctx, nav: Nav): ListRow[] {
 		const label = taskCompleted(record, task.id) ? "Done" : shell.label(ctx.cwd, task) ?? "Not started", mark = stateMark(isLabel(label) ? label : "Not started", s.frame);
 		return { id: `work-task:${task.id}`, name: `${task.id} ${shortTaskName(task.name)}`, glyph: mark.glyph, status: label, tone: mark.tone, current: !!s.workTask && selected === task.id, act: () => nav.workTask(task.id) };
 	});
-	const accepted = record.route?.status === "accepted";
-	if (record.profile.learning.enabled) rows.unshift({ id: "work-setup", name: "Learning setup", glyph: accepted ? "✓" : "○", status: accepted ? "Accepted" : "Review setup", tone: accepted ? "success" : "dim", current: !s.workTask, act: () => nav.work("Learning setup") });
 	return rows;
 }
 export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actions, content?: Content): Sheet {
 	const { p, w, s, shell, ctx } = c, entry = subjectOf(c)!, task = shell.selectedTask(ctx.cwd), reader = content?.reader, listed = !reader && (content?.listed ?? (!!content?.list || hasTaskWorkflow(c)));
-	const cols = workspaceColumns(c, !content?.setup, mode === "learn" ? s.learnChat ?? true : reader ? s.readerChat ?? true : s.workPanel ?? true, content?.list ? s.foldCards : s.foldTasks, listed);
+	const cols = workspaceColumns(c, true, mode === "learn" ? s.learnChat ?? true : reader ? s.readerChat ?? true : s.workPanel ?? true, content?.list ? s.foldCards : s.foldTasks, listed);
 	// Compact pages keep their panel controls; a list control appears only where there is a list.
 	const controls = p.fg("key", [...(listed ? ["["] : []), mode === "learn" || reader ? "Chat ]" : "Interval ]"].join("   "));
 	const sheet = new Sheet(), homes = mode === "learn" && (content?.learningThread?.card || content?.learningThread?.lesson || content?.learningThread?.stepId) ? ["learn"] : ["work", "learn"];
@@ -93,7 +91,7 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 		const inset = listed ? "" : " ";
 		sheet.sticky = [`${inset}${centreHeading(c, title, cols.centre - inset.length, content?.headingFocused ?? centreFocused(c), mark ? p.bold(p.fg(mark.tone, mark.word)) : "")}`, ...(content?.sub ? [` ${p.fg("muted", safeText(content.sub))}`] : []), ""];
 	}
-	const labels = [...new Set([...step.labels, ...footer.labels.filter((label) => label !== "Learning" || !content?.setup)])];
+	const labels = [...new Set([...step.labels, ...footer.labels])];
 	const display = actionLabel;
 	const keys = Object.fromEntries(Object.entries({ ...footer.keys, ...step.keys }).map(([label, key]) => [display(label), display(label) === label ? key : display(label)[0].toLowerCase()]));
 	if (mode === "work" && !s.workCards && labels.includes("Check my changes")) keys["Check my changes"] = "k";
@@ -110,7 +108,7 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	if (mode === "learn" || content) {
 		if (content) {
 			content.body({ ...c, w: cols.centre }, sheet);
-			if (mode === "work" && !content.setup && step.lines.length) sheet.add(["", ...wrap(step.lines.join(" "), cols.centre - 2).map((line) => ` ${line}`)]);
+			if (mode === "work" && step.lines.length) sheet.add(["", ...wrap(step.lines.join(" "), cols.centre - 2).map((line) => ` ${line}`)]);
 		}
 		else sheet.add(wrap(p.fg("muted", "Start learning on the page bar, or send a prompt about this task."), cols.centre - 1).map((line) => ` ${line}`));
 	} else {
@@ -143,6 +141,6 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	}
 	if (!s.sel[s.place]) s.sel[s.place] = content?.card ? `${mode === "learn" ? "card" : "wcard"}:${content.card}` : s.listFocus ? workTaskRows(c, nav).find((row) => row.current)?.id : sheet.rects.find((rect) => !rect.mouseOnly)?.id;
 	// Progress is live-only; unresolved failures use a compact notice at their own destination.
-	mountActivity(c, sheet, nav, mode === "work" && !content?.setup ? { scope: task?.name ?? "Work" } : undefined);
+	mountActivity(c, sheet, nav, mode === "work" ? { scope: task?.name ?? "Work" } : undefined);
 	return sheet;
 }

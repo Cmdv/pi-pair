@@ -14,7 +14,7 @@ import { highlightedLesson, lessonOverview, nativeLessonOf, overviewBody, type L
 import { readerContent, stepsRail } from "./reader.ts";
 import { readingOf, readingQuestion } from "./steps.ts";
 import { taskView, workTaskRows, type Actions, type Content, type Mode, type Step } from "../../components/task-layout.ts";
-import { canStartElsewhere, learningControls, manage } from "../work/page.ts";
+import { canStartElsewhere, manage, workBusy } from "../work/page.ts";
 import { ownsView, showsItem, subjectOf, type Ctx, type Nav } from "../../shell/state.ts";
 
 export function learnPage(c: Ctx, nav: Nav): Sheet {
@@ -36,11 +36,11 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	if (native.path && native.lesson) {
 		const lesson = native.lesson, current = native.index === native.path.position, reading = readingOf(c), question = readingQuestion(reading);
 		const tryStep = reading.selected?.saved?.kind === "try" ? reading.selected.saved : undefined, guide = tryStep && work.cards[tryStep.check.card];
-		const changes = current && guide && !guide.done && guide.baselines ? savedChangesFor(c, guide, tryStep!.check.attempts, tryStep!.id) : undefined;
+		const changes = current && !tryStep?.show && guide && !guide.done && guide.baselines ? savedChangesFor(c, guide, tryStep!.check.attempts, tryStep!.id) : undefined;
 		const preparing = lesson.state === "untaught" || native.path.approach === "checked" && !lesson.steps.some((step) => step.kind === "try" || step.kind === "question");
 		const remaining = reading.summary?.remaining ?? 0;
 		const nextReason = preparing ? lesson.state === "untaught" ? "Choose Write lesson to prepare its Steps." : "Choose Write lesson to prepare a Try or Question." : remaining ? `${remaining} check${remaining === 1 ? "" : "s"} remaining.` : undefined;
-		const labels = [...(!goal ? ["Lessons"] : []), ...(current ? ["Next lesson", ...(preparing ? ["Write lesson"] : [])] : []), ...(def && !taskCompleted(work, def.id) ? ["Complete task"] : []), ...(current && question && !question.attempt ? ["Choose answer"] : []), ...(changes ? ["Check my changes"] : [])];
+		const labels = [...(!goal ? ["Lessons"] : []), ...(current ? ["Next lesson", ...(preparing ? ["Write lesson"] : [])] : []), ...(current && question && !question.attempt ? ["Choose answer"] : []), ...(changes ? ["Check my changes"] : [])];
 		return { step: { ...base, labels, reasons: { "Next lesson": nextReason, "Check my changes": changes?.reason ?? (changes?.active ? undefined : changes?.hint) }, disabled: labels.filter((label) => !can && !canStartElsewhere(c) && label !== "Lessons" || label === "Check my changes" && (!changes?.active || !!changes.reason || actualShell(shell).checking) || label === "Next lesson" && !!nextReason), act(label) {
 			if (label === "Lessons") return nav.lesson();
 			if (label === "Complete task") return nav.work(label);
@@ -72,7 +72,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 			else if (isPresentation(shell)) nav.learningAction?.(label);
 			else beginLearning(c);
 		} }, content: { ...(def ? {} : { title: "Lessons" }), ...(overview.rows.length ? { headingFocused: centreFocused(c) && s.sel.learn === "learning-brief" } : {}), chat: def ? "Task chat" : "Goal chat", learningThread: {}, ...(goal ? { listed: false, ...(!native.path ? { list: (into: Ctx, folded: boolean) => stepsRail(into, nav, folded) } : {}) } : {}),
-			body(left, sheet) { overviewBody(left, sheet, overview, def?.text || work.lesson?.goal || record.intent, enter); } } };
+			body(left, sheet) { overviewBody(left, sheet, overview, def?.text || work.lesson?.goal || record.intent, enter, nav); } } };
 	}
 	const isCurrent = current === step, last = step.code?.attempts.at(-1), guide = step.code && work.cards[step.code.card];
 	const ready = taught(step) && (step.expectation !== "answer" || !!step.check) && (step.expectation !== "code" || !!step.code);
@@ -117,21 +117,27 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	return { ...(goal && eligible && can && !card ? { continueGoal: () => void advance().catch(nav.error) } : {}), step: { ...base, labels, disabled, nextSteps, reasons: { "Next lesson": nextReason, "Check my changes": reason }, act }, content: readerContent(c, nav, ready ? "" : writing && isCurrent ? "Pair is writing this lesson…" : taught(step) ? `Write lesson will finish the ${step.expectation === "code" ? "code guidance" : "question"}.` : "This lesson has no teaching yet. Choose Write lesson to begin.") };
 }
 
+export const LEARNING_OFF = "Turn learning off for this task", LEARNING_ON = "Turn learning on for this task";
 export function taskFooter(c: Ctx, nav: Nav, mode: Mode): Actions {
 	const entry = subjectOf(c)!, reading = mode === "learn" ? readingOf(c) : undefined, task = mode === "learn" || c.s.workTask ? c.shell.selectedTask(c.ctx.cwd) : undefined;
-	const labels = reading?.lesson ? [...(!task ? ["Goal chat"] : []), "Manage Work"] : [...(mode === "work" && entry.profile?.learning.enabled ? ["Learning"] : []), ...learningControls(c), ...(task ? ["Task info"] : []), "Manage Work"];
+	const local = c.shell.work(c.ctx.cwd).origin, off = local && local.record.contexts[local.contextId].focus === "build";
+	const nativeReader = !!reading?.native && !!reading.lesson;
+	const toggle = !reading?.native && task && entry.open && entry.profile?.learning.enabled ? [off ? LEARNING_ON : LEARNING_OFF] : [];
+	const labels = [...(reading?.lesson ? !task ? ["Goal chat"] : [] : [...(mode === "work" && entry.profile?.learning.enabled && !off ? ["Learning"] : []), ...(task ? ["Task info"] : [])]), ...toggle, ...(nativeReader ? [] : ["Manage Work"])];
 	// Switching siblings preserves this Lesson's selected Step and reading position.
 	if (reading?.lesson && task && c.shell.load(c.ctx.cwd).tasks.length > 1) labels.push("Tasks");
-	return { labels, keys: { "Task info": "t", "Goal chat": "g", ...(reading?.lesson ? { Tasks: "t" } : {}), "Edit learning": "e", "Manage Work": "m" }, disabled: !c.ctx.isIdle() || actualShell(c.shell).runs.serving?.open ? ["Edit learning"] : [], act(label) {
+	return { labels, keys: { "Task info": "t", "Goal chat": "g", ...(reading?.lesson ? { Tasks: "t" } : {}), [LEARNING_OFF]: "e", [LEARNING_ON]: "e", "Manage Work": "m" }, disabled: workBusy({ ...c, shell: actualShell(c.shell) }) ? toggle : [], act(label) {
 		if (label === "Goal chat") nav.lesson();
 		else if (label === "Tasks") nav.modal({ kind: "choice", helpTopic: "dialog:work-tasks", title: "Tasks", text: "", options: workTaskRows(c, nav).filter((row) => row.id.startsWith("work-task:")).map((row) => [row.name, row.act]) });
 		else if (label === "Task info" && task) nav.modal({ kind: "choice", helpTopic: "dialog:work-tasks", title: `Task info · ${task.id}`, text: `${safeText(task.name)}\n\n${safeText(task.text) || "No description yet."}`, reading: true, options: [["Close", () => {}]] });
 		else if (label === "Learning") nav.go("learn"); else if (label === "Manage Work") manage(c, nav); else nav.work(label);
 	} };
 }
-/** Start is explicit even when a reviewed standalone route needs no tasks. */
+export const learningStartPrompt = (approach: "checked" | "explain") => approach === "checked"
+	? "Begin Guided practice using my Work goal and task brief. If the learning goal is unclear, ask what I want to learn. Use relevant ungraded probes before saving a small path."
+	: "Begin a Guided walkthrough using my Work goal and task brief. If the goal is unclear, ask what I want to learn. Otherwise save a short path and teach its first Lesson with Read/Code Steps, without a quiz.";
 export function beginLearning(c: Pick<Ctx, "shell" | "ctx">, label = "Start learning") {
 	const { shell, ctx } = c, work = shell.work(ctx.cwd), task = shell.selectedTask(ctx.cwd), journey = journeyFor(work, task?.id);
-	shell.dispatch(ctx, work.lessonPath || journey ? "Continue the current saved Lesson without advancing or claiming a check pass." : work.origin!.record.profile.learning.approach === "checked" ? "Begin Guided practice from my current reasoning. Use relevant ungraded probes before saving a small path; reuse the Work's intent, objectives and task brief." : "Begin a Guided walkthrough of my requested topic using the Work's intent, objectives and task brief. Save a short native path with ordered lessons and teach its current Lesson with direct Read/Code Steps. If the topic is unclear, clarify it without testing my knowledge.",
+	shell.dispatch(ctx, work.lessonPath || journey ? "Continue the current saved Lesson without advancing or claiming a check pass." : learningStartPrompt(work.origin!.record.profile.learning.approach),
 		{ key: "learn", place: "learn", label: task?.name ?? "Learning", overview: true }, "guide", { subject: shell.subject, task: task?.id }, label);
 }

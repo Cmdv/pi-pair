@@ -27,7 +27,7 @@ export function dialogContext(c: Context, dialog: Modal | undefined): Pick<HelpC
 		profile = dialog.profile;
 		setup = { step: dialog.step, editing: dialog.editing, mode: dialog.mode, hasPlan: !!dialog.plan, hasGoal: !!dialog.intent?.getExpandedText().trim(),
 			...(dialog.plans ? { plansAvailable: !!dialog.plans.length } : {}) };
-		Object.assign(facts, { profileSource: "draft" });
+		Object.assign(facts, { profileSource: "draft", settingsSection: dialog.section ?? 1 });
 	}
 	const settings = dialog.kind === "settings" ? dialog : c.s.modal?.returnSettings;
 	if ((settings?.section === 3 || dialog.kind === "rules") && c.permissions) {

@@ -11,11 +11,11 @@ export { approachLabel };
 export function profileSections(c: Ctx, profile: Profile, update: (change: Partial<Profile>) => void, nav: Nav): { pairing: Sheet; tests: Sheet } {
 	const pairing = new Sheet(), tests = new Sheet();
 	const row = (sheet: Sheet, label: string, id: string, values: string[], chosen: number, set: (i: number) => void, unavailable?: string) => dropdownSetting(c, nav, sheet, label, id, values, chosen, set, undefined, unavailable);
-	row(pairing, "Driving", "who", ["You drive", "Model drives"], profile.driver === "user" ? 0 : 1, (i) => update({ driver: i ? "model" : "user" }));
+	row(pairing, "Code writer", "who", ["Human", "Model"], profile.driver === "user" ? 0 : 1, (i) => update({ driver: i ? "model" : "user" }));
 	row(pairing, "Learning", "learning", ["Off", "On"], profile.learning.enabled ? 1 : 0, (i) => update({ learning: { ...profile.learning, enabled: !!i } }));
 	if (profile.learning.enabled) row(pairing, "Approach", "approach", [approachLabel("explain"), approachLabel("checked")], profile.learning.approach === "checked" ? 1 : 0, (i) => update({ learning: { ...profile.learning, approach: i ? "checked" : "explain" } }));
 	const helps: Profile["help"][] = ["hints", "examples", "solution"], creates: Profile["create"][] = ["asked", "with", "tdd"], runs: Profile["run"][] = ["asked", "handback", "each"];
-	row(pairing, "Help", "help", ["Hints", "Examples", "Solution"], helps.indexOf(profile.help), (i) => update({ help: helps[i] }));
+	if (profile.driver === "user") row(pairing, "Help level", "help", ["Hints", "Examples", "Solution"], helps.indexOf(profile.help), (i) => update({ help: helps[i] }));
 	row(pairing, "Model pauses", "pauses", ["After a small change", "After the task"], profile.pauses === "small" ? 0 : 1, (i) => update({ pauses: i ? "task" : "small" }));
 	row(tests, "Test style", "create", ["Only when asked", "With changes", "Tests first (TDD)"], creates.indexOf(profile.create), (i) => update({ create: creates[i] }));
 	row(tests, "Run tests", "run", ["Only when asked", "Before task hand-back", "After each change"], runs.indexOf(effectiveRun(profile)), (i) => update({ run: runs[i] }), profile.create === "tdd" ? "Fixed by Tests first (TDD)." : undefined);
@@ -65,7 +65,7 @@ export function pickSetting(c: Ctx, sheet: Sheet, label: string, id: string, val
 	const preview = items.findIndex((item) => item.focused); noteBelow(c, sheet, at, typeof note === "string" ? note : note?.[preview < 0 ? chosen : preview]);
 }
 export function profileSummary(profile: Profile): string[] {
-	return [profile.driver === "user" ? `You drive · ${profile.help}` : `Model drives · pauses after ${profile.pauses === "small" ? "a small change" : "the task"}`,
-		`Learning: ${profile.learning.enabled ? approachLabel(profile.learning.approach) : "Off"}`, ...(!profile.learning.enabled ? [`Saved approach: ${approachLabel(profile.learning.approach)}`] : []), `Help: ${profile.help}`, `Test style: ${profile.create === "asked" ? "only when asked" : profile.create === "with" ? "with changes" : "Tests first (TDD)"}`,
+	return [profile.driver === "user" ? `Code writer: Human · Help level: ${profile.help}` : `Code writer: Model · pauses after ${profile.pauses === "small" ? "a small change" : "the task"}`,
+		`Learning: ${profile.learning.enabled ? approachLabel(profile.learning.approach) : "Off"}`, ...(!profile.learning.enabled ? [`Saved approach: ${approachLabel(profile.learning.approach)}`] : []), `Test style: ${profile.create === "asked" ? "only when asked" : profile.create === "with" ? "with changes" : "Tests first (TDD)"}`,
 		`Run tests: ${effectiveRun(profile) === "asked" ? "only when asked" : effectiveRun(profile) === "handback" ? "before task hand-back" : "after each change"}`];
 }

@@ -126,7 +126,7 @@ test("mode cues use the viewed Work for both drivers and Learning on or off, nev
 		const c = context(h, { place: "work", routes: { work: { kind: "work", workId: viewed.id, contextId: viewed.selectedContextId, panel: "conversation" } } });
 		assert.deepEqual(c.profile, profile); assert.equal(c.preview, true);
 		const expected = new RegExp(`${driver === "user" ? "You drive" : "Model drives"} · Learning ${enabled ? "on" : "off"}`);
-		const overview = article(c, enabled ? "learn-route" : "work-chat");
+		const overview = article(c, "work-chat");
 		assert.match(overview, expected);
 		assert.doesNotMatch(overview, new RegExp(driver === "user" ? "Model drives" : "You drive"));
 		h.key("h"); await h.pick(viewed.title); readAndReturn(h, expected);

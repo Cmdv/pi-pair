@@ -12,10 +12,8 @@ import { foreignWork, ownsView, subjectOf } from "../../shell/state.ts";
 import { presentWork } from "../../shell/presentation.ts";
 import type { PageActionHost } from "../../shell/action-host.ts";
 import { beginLearning } from "../learning/page.ts";
-import { nextUp, openTaskWarning, routeState, taskStates, workBusy } from "./page.ts";
+import { nextUp, openTaskWarning, taskStates, workBusy } from "./page.ts";
 import type { createReviewActions } from "./review-actions.ts";
-
-export const learningSetupPrompt = "Work out my learning route from the saved Work goal and any earlier answers. Ask questions where needed to clarify the outcome, scope and relevant reasoning. Reuse Plan or existing local tasks. Without either, propose learning directly on the goal unless I asked for an outline. Then use the shared Learn/Build learning setup review; do not start implementation.";
 
 type WorkNavigation = Pick<ReturnType<typeof createReviewActions>, "review"> & {
 	pick(item: store.Entry): void;
@@ -54,7 +52,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		catch (error) { throw new Error(`This Plan's generated Markdown file is unavailable: ${(error as Error).message}`); }
 		return askModal({ kind: "choice", title: `Plan file · ${plan.title}`, text: `${file}\n\n${markdown}`, reading: true, options: [["Close", () => {}]] });
 	}
-	async function work(action: string, adjustment?: string) {
+	async function work(action: string) {
 		const visible = subjectOf(c());
 		if (!visible) throw new Error("This item is no longer here.");
 		if (action === "View task plan") {
@@ -78,7 +76,7 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		if (foreignWork(c())) throw new Error("Switch to this Work's project first.");
 		if (action === "Delete work") return deleteItem(visible);
 		const owned = ownsView(c());
-		if (!owned && !["Write first prompt", "Back", "Accept setup", "Skip setup", "Leave", "Reopen work", "Finish Work", "Complete task", "Reopen task"].includes(action)) throw new Error("Start this Work before sending a request.");
+		if (!owned && !["Write first prompt", "Back", "Leave", "Reopen work", "Finish Work", "Complete task", "Reopen task"].includes(action)) throw new Error("Start this Work before sending a request.");
 		const view = owned ? c() : presentWork(c());
 		const entry = view.shell.entry(host.ctx.cwd);
 		const task = entry?.kind === "work" ? view.shell.selectedTask(host.ctx.cwd) : undefined;
@@ -87,24 +85,6 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		if (!entry) throw new Error("Choose a plan or start a work first.");
 		if (["Leave", "Reopen work", "Finish Work", "Complete task", "Reopen task"].includes(action) && workBusy(c())) throw new Error(busyMessage());
 		if (action === "Leave") return leaveWork(entry.id);
-		if (["Set up learning", "Ask again", "Try again", "Edit learning"].includes(action)) {
-			if (action === "Edit learning" && !adjustment?.trim()) throw new Error("Say what you want to change before sending the request.");
-			host.state.routeFocus = undefined;
-			const text = action === "Edit learning"
-				? `Adjust my learning setup. Here is what I want to change:\n\n${adjustment!.trim()}\n\nKeep existing task definitions, progress, paths and evidence. Clarify where needed, then propose revised learning goals and Learn/Build choices for review. Do not start implementation or teaching; nothing changes until I accept the setup.`
-				: action === "Try again" ? `Continue my learning setup from the saved goal and setup chat, keeping my earlier answers. ${learningSetupPrompt}` : learningSetupPrompt;
-			const failure = action === "Try again" ? routeState(view)?.failure : undefined;
-			const sent = shell.dispatch(host.ctx, text, { key: "route", place: "work", label: "Learning setup" }, "guide", { subject: entry.id, route: true }, action === "Set up learning" ? "Working out your learning setup…" : action, action === "Set up learning");
-			if (sent && failure) shell.conversation.inspectFailure(failure.id, failure.scope, host.ctx.cwd)?.dismiss();
-			return;
-		}
-		if (action === "Accept setup" || action === "Skip setup") {
-			const record = store.workRecord(host.ctx.cwd, entry!.id);
-			await shell.runtime(host.ctx.cwd).settleRoute({ workId: record.id, revision: record.revision }, action === "Skip setup" ? { status: "skipped" } : { status: "accepted", focus: host.state.routeFocus ?? {} });
-			host.state.routeFocus = undefined;
-			if (action === "Accept setup" && !record.planId && !record.route?.tasks.length && !record.outline?.length) go("learn");
-			shell.changed(); return;
-		}
 		if (action === "Start task" || action === "Start learning") {
 			// From the overview this is the Next card's task; on a task's page it is that task (it may have been skipped ahead to).
 			const onTask = host.state.place === "learn" || host.state.place === "work" && !!host.state.workTask, next = onTask ? undefined : nextUp(view);

@@ -16,8 +16,7 @@ function visibleKeys(c: Ctx): string[] {
 	if (s.place === "task") return subjectOf(c)?.kind === "plan" ? wholePlan(c) ? ["plan"] : [pageKey(s.place, s.task)] : [];
 	if (!showsItem(c)) return [];
 	if (s.place === "plan") return ["plan"];
-	// A Work task shows both conversations; the overview also hosts learning setup.
-	return s.place === "work" && !workDetail(c) ? ["route", "work", "learn"] : ["work", "learn"];
+	return ["work", "learn"];
 }
 function destination(c: Ctx): Scope | undefined {
 	if (foreignWork(c) || c.s.previewProject || !visibleKeys(c).length) return;

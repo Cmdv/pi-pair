@@ -1,6 +1,7 @@
 {
   "name": "pi-pair-vscode",
   "displayName": "Pi Pair",
+  "icon": "dist/pair-icon.png",
   "description": "Source-and-diff bridge for Pi Pair's terminal workflow",
   "version": "0.1.0",
   "publisher": "cmdv",

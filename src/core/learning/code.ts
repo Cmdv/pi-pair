@@ -43,12 +43,12 @@ function update(work: Work, task: string | undefined, journey: Journey, step: st
 function history(work: Work, task: string | undefined, step: string, card: string, check: string, suffix: string, text: string, user = false): Work {
 	return appendHistory(work, { id: `${check}:${suffix}`, time: Date.now(), channel: "learn", task, step, workCard: card, check, kind: "message", who: user ? "You" : "Model", ...(user ? { action: true as const } : {}), text });
 }
-export function linkCode(work: Work, task: string | undefined, revision: number, step: string, card: string, expect?: string[], start?: Record<string, string | null>): Work {
+export function linkCode(work: Work, task: string | undefined, revision: number, step: string, card: string, expect?: string[], start?: Record<string, string | null>, startTree?: string): Work {
 	const { journey, current } = at(work, task, revision, step);
 	codeGuidance(work, task, card);
 	if (current.code && work.cards[current.code.card]) throw new Error("This step already has guidance; revise its existing card instead.");
 	if (Object.values(work.lesson!.paths ?? {}).some((path) => path.steps.some((item) => item.id !== step && item.code?.card === card))) throw new Error("Guidance belongs to one code step only.");
-	return update(work, task, journey, step, { card, attempts: [], ...(expect ? { expect } : {}), ...(start ? { start } : {}) });
+	return update(work, task, journey, step, { card, attempts: [], ...(expect ? { expect } : {}), ...(start ? { start } : {}), ...(startTree ? { startTree } : {}) });
 }
 export function checkCodeEvidence(work: Work) {
 	for (const [taskKey, journey] of Object.entries(work.lesson?.paths ?? {})) for (const step of journey.steps) {

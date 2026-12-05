@@ -48,10 +48,10 @@ test("every Settings section is local, with saved live profiles and all test pre
 		const c = context(h, { modal: settings(1) }), copy = words(c);
 		assert.equal(c.dialog?.profileSource, "saved"); assert.deepEqual(c.profile, profile); assert.notEqual(c.profile, h.record().profile);
 		assert.deepEqual(helpSections(c).map(s => s.id), ["settings-profile"]);
-		assert.match(copy, new RegExp(`Saved settings: ${driver === "user" ? "You drive" : "Model drives"} · Learning ${enabled ? "on" : "off"}`));
+		assert.match(copy, new RegExp(`Saved settings: Code writer: ${driver === "user" ? "Human" : "Model"} · Learning ${enabled ? "on" : "off"}`));
 		assert.match(copy, /chooses who writes code/); assert.match(copy, /without changing who writes code/);
-		assert.match(copy, approach === "checked" ? /Approach: Guided practice|Saved approach: Guided practice/ : /Approach: Guided walkthrough|Saved approach: Guided walkthrough/);
-		assert.match(copy, /Help: (Examples|Solution)/); assert.match(copy, /After the task/); assert.doesNotMatch(copy, /Save to:|Import|Submit answer/);
+		assert.match(copy, approach === "checked" ? /[Aa]pproach: Practice with feedback/ : /[Aa]pproach: Explain with examples/);
+		assert.equal(/Help level: (Examples|Solution)/.test(copy), driver === "user"); assert.match(copy, /After the task/); assert.doesNotMatch(copy, /Save to:|Import|Submit answer/);
 	}
 	for (const create of ["asked", "with", "tdd"] as const) for (const run of ["asked", "handback", "each"] as const) {
 		const profile = { ...defaultProfile(), create, run };
@@ -69,8 +69,8 @@ test("every Settings section is local, with saved live profiles and all test pre
 
 test("Settings Help preserves nested menu focus, changes no preferences, and follows each rail section", async t => {
 	privateMemory(t); const h = await harness(t); h.resize(60); h.state.editorText = "native draft";
-	h.key("s"); await readOnly(h, /Saved settings: Model drives/);
-	h.click("Model drives"); h.key(KEY.up); await readOnly(h, /Saved settings: Model drives/); h.key(KEY.esc);
+	h.key("s"); await readOnly(h, /Saved settings: Code writer: Model/);
+	h.click("[ Model"); h.key(KEY.up); await readOnly(h, /Saved settings: Code writer: Model/); h.key(KEY.esc);
 	await h.pick("Tests"); await readOnly(h, /Test style: Only when asked/);
 	await h.pick("Permissions"); const config = join(h.agentDir, "extensions/pi-pair/config.json"), disk = readFileSync(config, "utf8");
 	await readOnly(h, /Permissions decide whether/); assert.equal(readFileSync(config, "utf8"), disk);
@@ -85,10 +85,10 @@ test("New Work Help covers all four steps, nested draft choices, text/caret and 
 	h.state.editorText = "unsent native draft"; const initialMemory = env.memory.snapshot();
 	h.click("New work"); type(h, "Tiny model"); h.key(KEY.left);
 	await readOnly(h, /No eligible Plan yet/); h.key("!"); assert.match(h.text(), /Tiny mode!l/);
-	h.click("Continue to profile"); await readOnly(h, /Draft choices: Model drives · Learning off/);
-	h.click("Model drives"); h.key(KEY.up); await readOnly(h, /Draft choices: Model drives · Learning off/); h.key(KEY.esc);
-	dropdown(h, "Model drives", "You drive"); dropdown(h, "[ Off", "On"); dropdown(h, "Only when asked", "Tests first (TDD)");
-	await readOnly(h, /Draft choices: You drive · Learning on/, () => { h.key("2"); assert.match(modalWords(h.text()), /Tests first/); });
+	h.click("Continue to profile"); await readOnly(h, /Draft choices: Code writer: Model · Learning off/);
+	h.click("[ Model"); h.key(KEY.up); await readOnly(h, /Draft choices: Code writer: Model · Learning off/); h.key(KEY.esc);
+	dropdown(h, "[ Model", "Human"); dropdown(h, "[ Off", "On"); await readOnly(h, /Draft choices: Code writer: Human · Learning on/);
+	h.click("Tests"); dropdown(h, "Only when asked", "Tests first (TDD)"); await readOnly(h, /Draft Test style: Tests first/);
 	h.click("Continue to goal"); type(h, "First line"); h.key("\x1b[13;2u"); type(h, "Second line"); h.key(KEY.left);
 	await readOnly(h, /Describe what you want to work on/); h.key("!"); assert.match(h.text(), /Second lin!e/);
 	h.click("Continue to start"); await readOnly(h, /used automatically/);
@@ -106,7 +106,10 @@ test("Plan-linked drafts and Edit goals use draft rather than saved profile; Sta
 	for (const step of ["details", "profile", "goal", "start"] as const) {
 		const modal = { kind: "work-setup", step, mode: "plan", plan: store.entryOf(h.cwd, h.planId), plans: [store.entryOf(h.cwd, h.planId)], editing: true, profile: p } as Extract<Modal, { kind: "work-setup" }>;
 		const c = context(h, { modal }); assert.equal(c.dialog?.profileSource, "draft"); assert.deepEqual(c.profile, p); assert.notDeepEqual(c.profile, base.profile);
-		if (step === "profile") { assert.match(words(c), /Save Work settings/); assert.match(words(c), /saved run preference is Only when asked/); }
+		if (step === "profile") {
+			assert.match(words(c), /Save Work settings/);
+			assert.match(words(context(h, { modal: { ...modal, section: 2 } })), /saved run preference is Only when asked/);
+		}
 	}
 	h.key("s"); h.click("Edit goals"); await readOnly(h, /Save Work settings applies this draft/); h.click("Cancel"); h.key(KEY.esc);
 	h.key("h"); h.click("New work"); await readOnly(h, /Choose a Plan in the dropdown/); h.click("Without a plan"); type(h, "Fresh goal"); h.click("Continue to profile"); h.click("Continue to goal"); type(h, "Explain this goal"); h.click("Continue to start");
@@ -160,7 +163,7 @@ test("Settings profiles use a foreign viewed Work, never a stale route or foreig
 	assert.deepEqual(viewed.profile, profile); assert.equal(viewed.dialog?.foreignProfile, true); assert.match(words(viewed), /Switch to its project/);
 	const unavailable = [context(h, { modal: settings(1), routes: { work: { kind: "work", workId: "missing", contextId: "missing", panel: "conversation" } } }),
 		context(h, { place: "plan", modal: settings(1), previewProject: { projectId: location.projectId, entryId: planId, kind: "plan" } })];
-	for (const c of unavailable) { assert.equal(c.profile, undefined); assert.equal(c.dialog?.profileSource, "unavailable"); assert.match(words(c), /No current Work/); assert.doesNotMatch(words(c), /Saved settings: Model drives/); }
+	for (const c of unavailable) { assert.equal(c.profile, undefined); assert.equal(c.dialog?.profileSource, "unavailable"); assert.match(words(c), /No current Work/); assert.doesNotMatch(words(c), /Saved settings: Code writer: Model/); }
 	assert.deepEqual(owner(h), binding); assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0);
 });
 

@@ -33,9 +33,9 @@ test("You-driven approved implementation, checked learning and a differently pro
 	const e = await learning(t, { driver: "user", approach: "checked" }), { h } = e;
 	const b = await sibling(e, "model");
 	await h.edit((s) => s.updateWork({ workId: b.id, revision: s.inspect()!.works[b.id].revision }, { profile: { ...b.profile, learning: { enabled: true, approach: "explain" } } }));
-	const other = structuredClone(h.snapshot().works[b.id]); await prepare(e); h.state.script = [[said("Step 2's notes.")], []]; await submit(e); await until(() => !h.session.isStreaming); await h.turn();
+	const other = structuredClone(h.snapshot().works[b.id]); await prepare(e); await submit(e);
 	assert.equal(e.path()!.position, 0, "submitting an answer does not advance");
-	h.click("Next lesson", true); await h.turn();
+	h.state.script = [[said("Step 2's notes.")], []]; await h.settledRequest("next lesson teaching", () => h.click("Next lesson", true));
 	const path = structuredClone(e.path()); assert.equal(path!.position, 1);
 	h.state.script = [[call("no-user-write", "write", { path: "a.txt", content: "not mine" })], []];
 	await h.command(`/pair:start --activate ${JSON.stringify({ id: e.id, task: e.task, contextId: e.record().selectedContextId, place: "work", input: { text: "Guide my implementation" } })}`);
@@ -45,8 +45,8 @@ test("You-driven approved implementation, checked learning and a differently pro
 	h.key(KEY.enter); await h.turn(); assert.ok(e.record().completedTasks?.includes("1"));
 	assert.equal(e.record().status, "open"); assert.equal(h.plan().closed, undefined); assert.deepEqual(e.path(), path);
 	// Learning stays open on the accepted task: the next step can still be written.
-	h.click("Explain the re"); h.state.script = [[said("Learning may continue after delivery acceptance.")], []]; h.click("Write lesson", true);
-	await until(() => h.state.contracts.length > 0 && !h.session.isStreaming); await h.turn(); assert.match(h.state.contracts.at(-1)!, /Write step 2/); assert.equal(e.path()!.position, 1);
+	h.click("Explain the re"); h.state.script = [[said("Learning may continue after delivery acceptance.")], []]; await h.settledRequest("write lesson", () => h.click("Write lesson", true));
+	assert.match(h.state.contracts.at(-1)!, /Write step 2/); assert.equal(e.path()!.position, 1);
 	assert.deepEqual(h.snapshot().works[b.id], other); assert.equal(h.plan().closed, undefined);
 	assert.equal(Object.values(e.record().evidence).filter((item) => item.kind === "code").length, 0); assert.deepEqual(h.errors, []);
 });
@@ -55,8 +55,8 @@ for (const driver of ["user", "model"] as const) test(`${driver}: no-plan/no-cod
 	const e = await learning(t, { driver, approach: "explain", linked: false }), { h } = e;
 	await h.say("Discuss assignment without creating a mandatory path", [said("Assignment rebinds the left-hand name.")]);
 	assert.equal(e.path(), undefined); assert.equal(e.memory.snapshot().enabled, true); assert.deepEqual(e.memory.snapshot().observations, []); assert.equal(e.record().planId, undefined);
-	await prepare(e); await submit(e); await until(() => !h.session.isStreaming); await h.turn();
-	assert.equal(e.path()!.position, 0); h.click("Next lesson", true); await h.turn(); const contexts = structuredClone(e.record().contexts), evidence = structuredClone(e.record().evidence);
+	await prepare(e); await submit(e);
+	assert.equal(e.path()!.position, 0); await h.settledRequest("next lesson teaching", () => h.click("Next lesson", true)); assert.equal(e.path()?.position, 1); const contexts = structuredClone(e.record().contexts), evidence = structuredClone(e.record().evidence);
 	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.record().profile, learning: { enabled: false, approach: "explain" } } }));
 	h.click("Predict assign"); e.answer(); assert.match(h.text(), /KEY_RIGHT/); assert.deepEqual(e.record().contexts, contexts); assert.deepEqual(e.record().evidence, evidence);
 	await h.edit((s) => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.record().profile, learning: { enabled: true, approach: "explain" } } }));

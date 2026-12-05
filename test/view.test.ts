@@ -5,6 +5,7 @@ import { backgroundAnsi, stripTerminalSequences, visibleWidth } from "@earendil-
 import { paletteFor } from "../src/view/theme/palette.ts";
 import { painter } from "../src/view/theme/paint.ts";
 import { reviewText } from "../src/view/components/review/text.ts";
+import { reviewActions, shellAction } from "./fixtures/ui-completion.ts";
 import { WorkspaceStore } from "../src/core/storage/workspace-store.ts";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 import * as store from "../src/app/workspace.ts";
@@ -243,9 +244,9 @@ test("profile settings show the current Work, preserve the native draft and neve
 	const rail = h.draw(); h.key(KEY.right); const firstScope = h.draw(); h.key(KEY.left); assert.deepEqual(h.draw(), rail, "Left returns to Sections without editing");
 	h.key(KEY.enter); h.key(KEY.tab); const nextScope = h.draw(); h.key("\x1b[Z"); assert.deepEqual(h.draw(), firstScope);
 	h.key(KEY.down); assert.deepEqual(h.draw(), nextScope); assert.match(h.text(), /▌Learning\s+\[/);
-	h.key(KEY.up); assert.deepEqual(h.draw(), firstScope); h.key(KEY.enter); assert.match(h.text(), /▌Driving\s+\[ .*▾ \]/);
+	h.key(KEY.up); assert.deepEqual(h.draw(), firstScope); h.key(KEY.enter); assert.match(h.text(), /▌Code writer\s+\[ .*▾ \]/);
 	const highlight = backgroundAnsi(paletteFor(h.theme).control.text, h.theme.getColorMode());
-	h.key(KEY.up); assert.ok(h.draw().some((line) => stripTerminalSequences(line).includes("○ You drive") && line.includes(highlight)), "Up highlights an option without choosing it"); h.key(KEY.esc); assert.deepEqual(h.draw(), firstScope); h.key(KEY.esc);
+	h.key(KEY.up); assert.ok(h.draw().some((line) => stripTerminalSequences(line).includes("○ Human") && line.includes(highlight)), "Up highlights an option without choosing it"); h.key(KEY.esc); assert.deepEqual(h.draw(), firstScope); h.key(KEY.esc);
 	assert.equal(h.state.editorText, "keep these words"); assert.deepEqual(h.record(), original); assert.equal(h.state.contracts.length, 0);
 	await h.command("/pair:settings"); h.key("2"); h.key(KEY.enter); await h.pick("Tests first (TDD)");
 	assert.equal(h.record().profile.create, "tdd"); assert.equal(h.record().profile.run, "handback"); assert.match(h.text(), /Fixed by Tests first/);
@@ -256,7 +257,12 @@ test("profile settings show the current Work, preserve the native draft and neve
 
 test("Interval opens one frozen comparison per file, with one editor preview or a terminal fallback", async (t) => {
 	for (const failed of [false, true]) await t.test(failed ? "failed preview" : "editor preview", async (t) => {
-		const h = await harness(t, { editor: true }); h.write("b.ts", "const b = 1;\n");
+		const review = reviewActions(t), h = await harness(t, { editor: true }); h.write("b.ts", "const b = 1;\n");
+		const preview = async (gesture: () => void, localText: string) => {
+			// A failed open must retire its editor tab before presenting the terminal fallback.
+			await review(failed ? "diff_close" : "diff", gesture);
+			if (failed) await until(() => h.text().includes(localText), "local fallback contents");
+		};
 		await h.say("Replace both", [call("review-read", "read", { path: "a.txt" }), call("review-read-b", "read", { path: "b.ts" })],
 			[call("review-write", "write", { path: "a.txt", content: "UNIQUE_REVIEW_AFTER\n" })], [call("review-write-b", "write", { path: "b.ts", content: "const b = 2;\n" })]);
 		assert.equal(h.result("review-write-b").isError, false);
@@ -284,14 +290,15 @@ test("Interval opens one frozen comparison per file, with one editor preview or 
 		const previews = () => h.state.views.filter(([method]) => method === "diff").map(([, value]) => value as any);
 		assert.equal(previews().length, 0, "selection never opens a diff");
 		h.key("n"); assert.doesNotMatch(h.text(), /a\.txt[^\n]*✓/, "selection is not a view");
-		h.key(KEY.enter); await h.turn(); assert.equal(previews().length, 1); assert.equal(previews()[0].files.length, 1);
+		await preview(() => h.key(KEY.enter), "SECOND_MODEL_VERSION"); assert.equal(previews().length, 1); assert.equal(previews()[0].files.length, 1);
 		assert.equal(previews()[0].focus, undefined); assert.equal(previews()[0].files[0].before, "before\n"); assert.equal(previews()[0].files[0].after, "SECOND_MODEL_VERSION\n");
 		if (failed) { assert.match(h.text(), /SECOND_MODEL_VERSION/); assert.doesNotMatch(h.text(), /UNIQUE_REVIEW_AFTER|My intervening edit|const b/); outlined(); }
 		else { h.key("s"); assert.match(h.text(), /Sections/); h.key(KEY.esc); }
 		h.key(" "); h.key(KEY.enter); await h.turn();
 		assert.equal(previews().length, 1, "repeated Enter keeps the same editor preview or local reader open");
 		if (failed) assert.match(h.text(), /SECOND_MODEL_VERSION/);
-		h.key(KEY.esc); await h.turn(); assert.match(h.text(), /~ a\.txt[^\n]*✓/); assert.doesNotMatch(h.text(), /SECOND_MODEL_VERSION/); assert.equal(h.state.views.at(-1)![0], "diff_close");
+		if (failed) h.key(KEY.esc); else await review("diff_close", () => h.key(KEY.esc));
+		assert.match(h.text(), /~ a\.txt[^\n]*✓/); assert.doesNotMatch(h.text(), /SECOND_MODEL_VERSION/); assert.equal(h.state.views.at(-1)![0], "diff_close");
 		h.key("j"); await h.turn(); assert.match(h.text(), /▌~ b\.ts/); assert.equal(previews().length, 1, "next-file navigation stays closed");
 		h.key("/"); h.key("a.txt"); h.key(KEY.enter); await h.turn(); assert.match(h.text(), /▌~ a\.txt[^\n]*✓/);
 		h.key("/"); h.key(KEY.esc); h.key("u"); await h.turn(); assert.match(h.text(), /▌~ b\.ts/); assert.doesNotMatch(h.text(), /~ a\.txt/);
@@ -300,27 +307,27 @@ test("Interval opens one frozen comparison per file, with one editor preview or 
 		}
 		h.resize(48); h.draw(130);
 		// The side panel folds automatically at narrow widths; explicitly return to its file.
-		await h.changes(); h.key("u"); assert.match(h.text(), /~ a\.txt/); h.click("~ b.ts"); await h.turn();
+		await h.changes(); h.key("u"); assert.match(h.text(), /~ a\.txt/); await preview(() => h.click("~ b.ts"), "const b = 2");
 		if (!failed) {
 			const prior = previews().at(-1); assert.equal(prior.files[0].path, "b.ts");
 			h.key(KEY.up); assert.match(h.text(), /▌~ a\.txt[^\n]*✓/); assert.doesNotMatch(h.text(), /Open:/, "the removed banner stays absent when selection leaves the open diff");
-			h.key(KEY.enter); await h.turn();
+			await review("diff", () => h.key(KEY.enter));
 			assert.equal(previews().at(-1).files[0].path, "a.txt", "one Enter switches to the newly selected diff");
 			const closeAt = h.state.views.findIndex(([method, args]) => method === "diff_close" && args.id === prior.id);
 			assert.ok(closeAt >= 0 && closeAt < h.state.views.findIndex(([method, args]) => method === "diff" && args.id === previews().at(-1).id), "the old preview retires before the replacement opens");
 			const count = previews().length; h.key(KEY.enter); await h.turn(); assert.equal(previews().length, count);
-			h.key(KEY.esc); h.key(KEY.down); await h.turn();
+			await review("diff_close", () => h.key(KEY.esc)); h.key(KEY.down);
 		}
 		if (failed) {
 			assert.match(h.text(), /const b = 2/); h.key(KEY.esc);
 			h.key(KEY.toggle); await h.turn(); assert.equal(h.shown(), false);
 			h.key(KEY.toggle); assert.doesNotMatch(h.text(), /Review changes/);
 			await h.changes(); assert.match(h.text(), /~ b\.ts[^\n]*✓/, "the exact viewed file stays marked in this session");
-			h.click("~ b.ts"); await h.turn(); h.key(KEY.esc);
+			await preview(() => h.click("~ b.ts"), "const b = 2"); h.key(KEY.esc);
 		}
-		h.draw(130); h.key(KEY.down); h.key(KEY.enter); await h.turn();
+		h.draw(130); h.key(KEY.down); await shellAction(t, "showRange", () => h.key(KEY.enter));
 		assert.match(h.text(), /Cards [─━]+[\s\S]*A card alongside the Changes list/, "Down reaches the interval's cards after its files");
-		h.key(KEY.esc); await h.turn();
+		await shellAction(t, "clearHighlight", () => h.key(KEY.esc));
 		assert.ok(h.state.views.some(([method]) => method === "diff_close"));
 		assert.equal(h.state.contracts.length, requests); assert.equal(h.state.editorText, "Unsent draft"); assert.deepEqual(h.errors, []);
 	});

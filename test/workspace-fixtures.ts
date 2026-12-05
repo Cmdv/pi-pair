@@ -1,4 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { publishSqliteWorkspace } from "../src/core/storage/sqlite/publish.ts";
+import { publishGlobalWorkspace } from "../src/core/storage/global/publish.ts";
+import { listGlobalProjects } from "../src/core/storage/global/catalog.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +20,23 @@ export function fixture(t: TestContext, options: StoreOptions = {}) {
 	const root = mkdtempSync(join(tmpdir(), "pair-workspace-")), store = new WorkspaceStore(root, options);
 	t.after(async () => { try { await store.release(); } finally { rmSync(root, { recursive: true, force: true }); } });
 	return { root, store };
+}
+/** Load the shape of a previously saved standalone Work into a test database.
+ * Current Work creation deliberately has no outline-authoring operation. */
+export function seedOutline(store: WorkspaceStore, id: string, outline: NonNullable<WorkRecord["outline"]>): WorkRecord {
+	const before = store.inspect()!, state = structuredClone(before), work = state.works[id];
+	if (work.planId || work.outline) throw new Error("Expected a fresh standalone fixture Work.");
+	work.outline = outline; work.revision++; state.revision++;
+	const db = new DatabaseSync(store.stateFile);
+	try {
+		db.exec("PRAGMA foreign_keys=ON; BEGIN IMMEDIATE");
+		if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='projects'").get()) {
+			const project = listGlobalProjects(db).find(p => p.root === store.root);
+			if (!project) throw new Error("Missing fixture project.");
+			publishGlobalWorkspace(db, project.id, project, before, state);
+		} else publishSqliteWorkspace(db, before, state);
+		db.exec("COMMIT"); return work;
+	} finally { db.close(); }
 }
 export function task(id = "1"): Task {
 	const value: Task = { id, name: "Keep approval", text: "First paragraph.\n\nSecond paragraph.", questions: [{ id: "Q1", q: "Which source?", options: ["saved"], answer: "saved" }], research: "Use saved source.", brief: "Done when: stored. Start from: here. Checks: reload.", fresh: [1] };

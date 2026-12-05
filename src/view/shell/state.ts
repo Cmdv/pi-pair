@@ -101,7 +101,6 @@ export type State = {
 	error?: { text: string; prompt: boolean; top: number; end: number };
 	highlightError?: string;
 	/** The task page remembers each zone's selection across Tab. */ zones?: Record<string, string>;
-	/** Learn/Build choices made while reviewing a proposed route, kept until it is accepted. */ routeFocus?: Record<string, "learn" | "build">;
 	/** Ephemeral expansion of the current task's saved learning steps, never progress or authority. */
 	nowSteps?: { key: string; open: boolean; page: number };
 	/** Learning's open step and card for a task; presentation intent only. */ lesson?: LessonPlace & { back?: LessonReturn; overview?: LessonReturn };
@@ -127,7 +126,7 @@ export type Nav = {
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void; help?(): void;
 	pick(item: Entry, from?: Place): void; openItem(item: Entry): void;
 	manage(item: Entry, tools?: import("../components/action-panel.ts").PanelItem[]): void; startWork(plan?: Entry): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
-	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; planQuestions?(): Ask | undefined; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void;
+	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; planQuestions?(): Ask | undefined; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void; handoff?(target: import("../../core/learning/handoff.ts").Handoff): void;
 	/** Focus the embedded question, or submit its answer; activate its Work first if needed. */ lessonChoice?(choice?: string): void;
 	/** Opens a Lesson and a saved Step; fresh Next starts at its first Step, reopening restores UI memory. */ lesson(step?: string, card?: string, options?: { native?: true; fresh?: boolean; lesson?: string; collection?: "lesson" | "references"; subject?: "step" | "lesson" }): void;
 	/** Opens a collection of Work cards (an interval's, or the one holding CARD) on CARD or its first; Back returns here. */ cards(group?: string, card?: string): void;

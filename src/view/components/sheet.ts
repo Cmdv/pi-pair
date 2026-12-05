@@ -42,6 +42,8 @@ export class Sheet {
 	activityRects?: Rect[];
 	/** Heading rows pinned above this lane's scrollable content, and any places on them. */
 	sticky: string[] = []; stickyRects: Rect[] = [];
+	/** Local single-row action: after the text if it fits, otherwise anchored below its viewport. */
+	tailAction?: Sheet;
 	/** Rows above the main lane and its rail, as wide as both. */
 	head?: string[]; headRects?: Rect[];
 	/** Card detail rows in this lane; a visible title or a chat overlay is not a detail receipt. */

@@ -13,7 +13,7 @@ import { LearningMemory } from "../../src/core/memory/memory.ts";
 import { addCard, codeChunk } from "../../src/core/work/cards.ts";
 import { defaultProfile, type Profile } from "../../src/core/work/profile.ts";
 import * as store from "../../src/app/workspace.ts";
-import { scope } from "../workspace-fixtures.ts";
+import { scope, seedOutline } from "../workspace-fixtures.ts";
 import { call, harness, KEY, until } from "./shell.ts";
 import { actionLabel } from "../../src/view/components/action-labels.ts";
 export { call, KEY, until };
@@ -39,8 +39,7 @@ export async function learning(t: TestContext, options: { driver?: Profile["driv
 	else { await h.edit((s) => s.updateWork({ workId: id, revision: h.record().revision }, { profile, intent: "Distinguish assignment and mutation" })); h.click("1  First"); }
 	if (options.outline || options.linked === false) {
 		await h.edit(async (s) => {
-			await s.draftRoute(id, { basis: "Use a Work-local task for the same learning flow", goals: ["Distinguish assignment and mutation"], targets: [], tasks: [{ taskId: "1", name: "Bindings", text: "Explain and apply the binding distinction.", focus: "learn", targets: [] }] });
-			await s.settleRoute({ workId: id, revision: s.inspect()!.works[id].revision }, { status: "accepted", focus: { "1": "learn" } });
+			await seedOutline(s, id, [{ id: "1", name: "Bindings", text: "Explain and apply the binding distinction." }]);
 			await s.selectTask({ workId: id, revision: s.inspect()!.works[id].revision }, undefined, "1");
 		});
 		// Fixture preparation changed the selected context; explicitly reopen it before interaction.
@@ -92,10 +91,7 @@ export async function sibling(e: Learning, driver: Profile["driver"] = "model") 
 	return e.h.edit(async (s) => {
 		const plan = e.record().planId ? s.inspect()!.plans[e.record().planId!] : undefined;
 		let b = (await s.createWork({ title: "Delivery B", ...(plan ? { plan: { planId: plan.id, revision: plan.revision } } : {}), profile: { ...e.profile, driver } })).value;
-		if (!plan) {
-			await s.draftRoute(b.id, { basis: "An independent Work owns independent learning", goals: ["Distinguish bindings"], targets: [], tasks: e.record().outline!.map((task) => ({ taskId: task.id, name: task.name, text: task.text, focus: "learn", targets: [] })) });
-			b = (await s.settleRoute({ workId: b.id, revision: s.inspect()!.works[b.id].revision }, { status: "accepted", focus: Object.fromEntries(e.record().outline!.map((task) => [task.id, "learn"])) })).value;
-		}
+		if (!plan) b = await seedOutline(s, b.id, e.record().outline!);
 		return (await s.selectTask({ workId: b.id, revision: b.revision }, plan ? { planId: plan.id, revision: s.inspect()!.plans[plan.id].revision } : undefined, e.task!)).value;
 	});
 }

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { sliceByColumn, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { planPath, questionStep, submitAnswer, teachStep } from "../src/core/learning/lesson.ts";
 import { memoryEvidence } from "../src/core/memory/evidence.ts";
+import { shellAction } from "./fixtures/ui-completion.ts";
 import type { WorkView } from "../src/app/workspace.ts";
 import { learning, prepare, submit, sibling, draft, call, KEY, until } from "./fixtures/learning.ts";
 const chatText = (h: Awaited<ReturnType<typeof learning>>["h"]) => h.text().split("\n").map((row) => row.split("┆").at(-1)).join(" ").replace(/▐/g, "").replace(/\s+/g, " ");
@@ -108,12 +109,16 @@ test("Code selection previews actual ranges; Enter opens each real file and clea
 	const e = await learning(t, { editor: true }), { h } = e; for (const name of ["a.txt", "b.txt"]) h.write(name, `${name} one\n${name} two\n${name} three\n`);
 	const evidence = await e.reason(); await e.save((work) => planPath(work, e.task, 0, "basis", [evidence], [{ title: "Read the path", expectation: "answer" }]) as WorkView);
 	await e.save((work) => teachStep(work, e.task, 1, e.step().id, [0, 1].map((i) => ({ title: `Code ${i + 1}`, body: `Body ${i + 1}`, at: { path: i ? "b.txt" : "a.txt", start_line: i + 1, end_line: i + 2 } }))) as WorkView);
-	await e.save((work) => questionStep(work, e.task, 2, e.step().id, draft) as WorkView); h.key("o");
-	const sent = (method: string) => h.state.views.filter(([name]) => name === method).map(([, args]) => args);
-	await until(() => sent("show").length === 1); h.key(KEY.down); await until(() => sent("show").length === 2);
-	assert.deepEqual(sent("show")[1].ranges, [{ path: "b.txt", start_line: 2, end_line: 3 }]); assert.deepEqual(sent("open_location"), []);
-	h.key(KEY.enter); await until(() => sent("open_location").length === 1); assert.deepEqual(sent("open_location")[0], { path: "b.txt", start_line: 2, end_line: 3 });
-	h.key(KEY.up); await until(() => sent("show").length === 3); h.key(KEY.enter); await until(() => sent("open_location").length === 2); assert.deepEqual(sent("open_location")[1], { path: "a.txt", start_line: 1, end_line: 2 });
+	await e.save((work) => questionStep(work, e.task, 2, e.step().id, draft) as WorkView);
+	const press = (key: string, method: "showRange" | "editAt") => shellAction(t, method, () => h.key(key));
+	const a = { path: "a.txt", start_line: 1, end_line: 2 }, b = { path: "b.txt", start_line: 2, end_line: 3 };
+	const start = h.state.views.length;
+	await press("o", "showRange"); await press(KEY.down, "showRange"); await press(KEY.enter, "editAt");
+	await press(KEY.up, "showRange"); await press(KEY.enter, "editAt");
+	assert.deepEqual(h.state.views.slice(start), [
+		["show", { ranges: [a] }], ["show", { ranges: [b] }], ["open_location", b], ["clear", { all: true }],
+		["show", { ranges: [a] }], ["open_location", a], ["clear", { all: true }],
+	]);
 });
 test("Step list, reading pane and conversation copy only their own visible text", async (t) => {
 	const e = await learning(t), { h } = e, evidence = await e.reason();

@@ -201,16 +201,16 @@ for (const kind of ["lesson", "work"] as const) test(`${kind}: absent editor def
 	assert.match(modalWords(h.text()), /a\.txt/); h.key(KEY.enter); await h.turn(); assert.doesNotMatch(h.text(), /No editor attached/);
 	press(); await until(() => h.text().includes("No editor attached")); h.key(KEY.esc); await h.turn();
 	assert.equal(h.state.contracts.length, turns); assert.deepEqual(h.work().cards[note.id].baselines, initial); if (e) assert.equal(e.step().code!.attempts.length, 0);
-	h.state.script = [e ? assess(false, "disk-pass") : feedback("disk-pass"), []]; press(); await until(() => h.text().includes("No editor attached")); h.click("Check saved files only", true);
-	await until(() => !!h.result("disk-pass") && !h.session.isStreaming, "disk-only check settles"); await h.turn(); assert.equal(h.result("disk-pass")?.isError, false);
+	h.state.script = [e ? assess(false, "disk-pass") : feedback("disk-pass"), []]; press(); await until(() => h.text().includes("No editor attached"));
+	await h.settledRequest("disk-only check", () => h.click("Check saved files only", true)); assert.equal(h.result("disk-pass")?.isError, false);
 	if (e) { assert.equal(e.step().code!.attempts.at(-1)!.state, "failed"); assert.equal(e.path()!.position, 0); }
 	else assert.notDeepEqual(h.work().cards[note.id].baselines, initial);
 	h.write("a.txt", "another saved change\n"); await savedChange(h); press(); await until(() => h.text().includes("No editor attached")); h.key(KEY.esc); await h.turn();
 	if (e) {
 		await h.say("Check it again in chat", assess(true, "no-reused-consent")); assert.equal(h.result("no-reused-consent")?.isError, true); assert.match(h.result("no-reused-consent")?.content?.[0]?.text, /Connect your editor/);
-		h.state.script = [assess(true, "fresh-disk-pass")]; press(); await until(() => h.text().includes("No editor attached")); h.click("Check saved files only", true);
-		await until(() => e.step().code!.attempts.at(-1)?.state === "passed" && !h.session.isStreaming); await h.turn();
-		h.state.script = [[]]; h.click("Next lesson", true); await until(() => e.path()!.position === 1 && !h.session.isStreaming); await h.turn();
+		h.state.script = [assess(true, "fresh-disk-pass")]; press(); await until(() => h.text().includes("No editor attached"));
+		await h.settledRequest("fresh disk-only check", () => h.click("Check saved files only", true)); assert.equal(e.step().code!.attempts.at(-1)?.state, "passed");
+		h.state.script = [[]]; await h.settledRequest("next lesson teaching", () => h.click("Next lesson", true)); assert.equal(e.path()!.position, 1);
 	}
 	assert.deepEqual(h.errors, []);
 });
@@ -238,8 +238,9 @@ for (const kind of ["lesson", "work"] as const) for (const failure of ["dirty", 
 	else if (failure === "disconnect") h.disconnect();
 	else if (failure === "invalid reply") h.state.bufferReply = { ok: true, buffers: [] };
 	else if (failure === "timeout") h.state.bridgeGate = async (method) => { if (method === "buffer_state") throw new Error("Timed out waiting for buffer state."); };
-	press(); await h.turn();
-	assert.equal(h.state.contracts.length, turns); assert.doesNotMatch(h.text(), /Check saved files only|No editor attached/); assert.match(h.text(), failure === "dirty" ? /Save this file/ : /Update|Reconnect|reconnect/);
+	const refusal = failure === "dirty" ? /Save this file/ : /Update|Reconnect|reconnect/;
+	press(); await until(() => refusal.test(h.text()), `${failure} refusal`);
+	assert.equal(h.state.contracts.length, turns); assert.doesNotMatch(h.text(), /Check saved files only|No editor attached/); assert.match(h.text(), refusal);
 	assert.deepEqual(h.work().cards[note.id].baselines, baseline); if (e) assert.equal(e.step().code!.attempts.length, 0); assert.deepEqual(h.errors, []);
 });
 

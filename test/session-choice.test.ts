@@ -41,9 +41,7 @@ for (const occupied of [false, true]) for (const choice of ["Keep current sessio
 	await h.say("Keep this native conversation"); const turns = h.state.seen.length;
 	if (!occupied) await h.runtime.newSession();
 	const previous = h.session.sessionManager.getSessionId(), previousOwner = owner(h);
-	await h.command(`/pair:start ${e.solo}`); await h.pick("Edit learning");
-	assert.match(h.dialogText(), /What would you like to change/); assert.equal(h.state.seen.length, turns);
-	h.key("Focus on conceptual traces rather than writing a parser"); h.key(KEY.enter); await h.turn();
+	await h.command(`/pair:start ${e.solo}`); await h.pick("Start learning", true);
 	assert.match(h.text(), /Which Pi session/); assert.equal(owner(h), previousOwner);
 	assert.equal(h.session.sessionManager.getSessionId(), previous); assert.equal(h.state.seen.length, turns);
 	assert.deepEqual(h.snapshot().works[e.solo], before);
@@ -51,7 +49,7 @@ for (const occupied of [false, true]) for (const choice of ["Keep current sessio
 	assert.equal(owner(h), e.solo); assert.equal(h.state.seen.length, turns + 1);
 	assert.equal(h.session.sessionManager.getSessionId() === previous, choice === "Keep current session");
 	assert.equal(messages(h, "Keep this native conversation").length, occupied && choice === "Keep current session" ? 1 : 0);
-	assert.match(JSON.stringify(h.session.messages), /Focus on conceptual traces rather than writing a parser/, "the submitted adjustment survives session replay");
+	assert.match(JSON.stringify(h.session.messages), /Guided walkthrough|Guided practice/, "the captured learning action survives session replay");
 	assert.deepEqual(h.errors, []);
 });
 

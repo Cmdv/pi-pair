@@ -12,7 +12,7 @@ export function planLessons(path: LessonPath | undefined, expected: Omit<LessonR
 		expectLessonRevision(path, { ...expected, pathId: expected.pathId! }); checkLessonPath(path, links);
 		if (path.revision === Number.MAX_SAFE_INTEGER || drafts.length <= path.position || path.lessons.slice(0, path.position + 1).some((lesson, i) => drafts[i]?.title.trim() !== lesson.title)) throw new Error("Keep visited and current Lessons unchanged; adapt only the untaught future.");
 	} else if (expected.revision !== 0 || expected.pathId) throw new Error("The learning path changed; read it again before planning.");
-	return checkLessonPath({ version: 2, id: path?.id ?? randomUUID(), workId: expected.workId, contextId: expected.contextId,
+	return checkLessonPath({ version: 2, ...(path?.showTries ? { showTries: true } : {}), id: path?.id ?? randomUUID(), workId: expected.workId, contextId: expected.contextId,
 		revision: (path?.revision ?? 0) + 1, approach: path?.approach ?? approach, basis, evidence: [...evidence], position: path?.position ?? 0,
 		lessons: drafts.map((draft, i) => path && i <= path.position ? structuredClone(path.lessons[i])
 			: { id: path?.lessons[i]?.title === draft.title.trim() ? path.lessons[i].id : randomUUID(), title: draft.title.trim(), state: "untaught", steps: [] }),

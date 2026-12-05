@@ -45,7 +45,7 @@ export function presentWork(c: Ctx): Ctx {
 	const task = plan.tasks.find((item) => item.id === work.selection), owner = actualShell(c.shell);
 	const current = !otherProject && owner.subject === entry.id && saved.selectedContextId === route.contextId
 		&& context.id === route.contextId && work.selection === owner.selection;
-	const page = (_cwd: string, key: string): Said[] => key === "work" || key === "learn" || key === "route"
+	const page = (_cwd: string, key: string): Said[] => key === "work" || key === "learn"
 		? current ? owner.page(cwd, key) : savedWorkChat(work, key) : [];
 	const values: Record<PropertyKey, unknown> = {
 		[PRESENTATION_OWNER]: actualShell(c.shell), [PRESENTATION_RECORD]: { work: record, plan: savedPlan }, subject: entry.id, selection: work.selection,

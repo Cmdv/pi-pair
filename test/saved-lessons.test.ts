@@ -1,3 +1,4 @@
+import { seedOutline } from "./workspace-fixtures.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -36,10 +37,7 @@ function capture(store: WorkspaceStore, workId: string, projectId?: string) {
 async function owner(store: WorkspaceStore, kind: "goal" | "outline" | "plan") {
 	const plan = kind === "plan" ? (await store.createPlan({ title: "Shared definitions", goal: "Bindings", tasks: [task(), task("2")] })).value : undefined;
 	let work = (await store.createWork({ title: `${kind} lessons`, profile, ...(plan ? { plan: planToken(plan) } : {}) })).value;
-	if (kind === "outline") {
-		work = (await store.draftRoute(work.id, { basis: "Trace bindings", goals: ["Bindings"], targets: [], tasks: ["1", "2"].map((taskId) => ({ taskId, name: `Bindings ${taskId}`, text: "Trace assignment", focus: "learn", targets: [] })) })).value;
-		work = (await store.settleRoute(workToken(work), { status: "accepted", focus: {} })).value;
-	}
+	if (kind === "outline") work = await seedOutline(store, work.id, ["1", "2"].map(id => ({ id, name: `Bindings ${id}`, text: "Trace assignment" })));
 	if (kind !== "goal") work = (await store.selectTask(workToken(work), plan && planToken(store.inspect()!.plans[plan.id]), "1")).value;
 	return { work, plan };
 }

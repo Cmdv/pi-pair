@@ -34,21 +34,20 @@ for (const linked of [false, true]) for (const driver of ["model", "user"] as co
 		let planId = "";
 		if (linked) planId = (await h.edit(async (storage) => (await storage.createPlan({ title: "Reasoning Plan", goal: "Evaluate an argument", tasks: [task()] })).value)).id;
 		details(h); if (linked) h.click("With a plan"); h.click("Continue to profile");
-		if (driver === "user") dropdown(h, "Model drives", "You drive");
+		if (driver === "user") dropdown(h, "[ Model", "Human");
 		if (learning !== "off") dropdown(h, "[ Off", "On");
-		if (learning === "checked") dropdown(h, "Guided walkthrough", "Guided practice");
-		for (const label of ["Driving", "Learning", "Help", "Model pauses", "Test style", "Run tests"]) assert.match(h.text(), new RegExp(label));
+		if (learning === "checked") dropdown(h, "Explain with examples", "Practice with feedback");
+		assert.equal(h.text().includes("Help level"), driver === "user");
+		for (const label of ["Code writer", "Learning", "Model pauses", "Tests"]) assert.match(h.text(), new RegExp(label));
 		if (learning === "off") assert.doesNotMatch(h.text(), /Approach/); else assert.match(h.text(), /Approach/);
-		assert.doesNotMatch(h.text(), /Starting point|Help level|New lesson|Suggested|Learning goals/);
+		assert.doesNotMatch(h.text(), /Starting point|New lesson|Suggested|Learning goals|Test style/);
+		h.click("Tests"); assert.match(h.text(), /Test style/); assert.match(h.text(), /Run tests/);
 		assert.equal(Object.keys(store.snapshot(h.cwd)?.works ?? {}).length, 0); assert.equal(h.state.contracts.length, 0);
 		await start(h, linked);
 		assert.match(h.text(), /New work · Start/); assert.equal(Object.keys(store.snapshot(h.cwd)?.works ?? {}).length, 0);
 		assert.doesNotMatch(h.text(), /Enable memory|Keep memory off/);
 		assert.equal(memory.snapshot().enabled, true); assert.deepEqual(memory.snapshot().observations, []);
-		if (learning !== "off") h.state.script = [[call("setup-route", "pair_route", {
-			basis: "Use the saved conceptual goal; no prior knowledge assumed.", goals: [linked ? "Evaluate an argument" : "Compare deductive and inductive reasoning"],
-			tasks: [linked ? { id: "1", focus: "learn", writes: [] } : { id: "1", name: "Reasoning", text: "Compare deductive and inductive reasoning conceptually.", focus: "learn", writes: [] }],
-		})], [{ type: "text", text: "Review this conceptual route." }]];
+		if (learning !== "off") h.state.script = [[{ type: "text", text: "Let's look at an argument." }]];
 		const session = h.session; await pick(h, "Start work");
 		const [created] = Object.values(h.snapshot().works);
 		assert.match(h.text(), /Which Pi session/); assert.equal(h.state.contracts.length, 0); assert.equal(owner(h), undefined);
@@ -62,20 +61,19 @@ for (const linked of [false, true]) for (const driver of ["model", "user"] as co
 		assert.equal(work.planId, linked ? planId : undefined); assert.equal(work.status, "open"); assert.deepEqual(work.learningGoals, []); assert.deepEqual(work.evidence, {});
 		if (linked) assert.ok(!work.history.some((entry) => entry.kind === "message" && entry.who === "You"), "generated task/setup starts do not impersonate the user");
 		if (learning !== "off") {
-			assert.equal(h.result("setup-route")?.isError, false); assert.equal(work.route?.status, "draft"); assert.equal(work.outline, undefined);
-			assert.ok(work.history.every((entry) => entry.channel === "route"));
-			assert.ok(Object.values(work.contexts).every((context) => !context.participates && !context.path && !context.targets.length));
-			assert.match(h.text(), /Learning setup|Accept setup/);
+			assert.equal(work.route, undefined); assert.equal(work.outline, undefined);
+			assert.ok(work.history.some((entry) => entry.channel === "learn" && entry.text.includes("argument")));
+			assert.doesNotMatch(h.text(), /Learning setup|Accept setup/);
 		} else {
 			assert.ok(Object.values(work.contexts).some((context) => context.participates), "the initial goal/task starts immediately");
 			assert.ok(work.history.every((entry) => entry.channel === "work"));
 		}
-		const requests = learning === "off" ? 1 : 2;
+		const requests = 1;
 		assert.equal(h.state.contracts.length, requests); assert.equal(h.state.editorText, "Unrelated unsent native draft");
-		assert.match(h.state.contracts[0], linked ? learning === "off" ? /Begin task 1: Keep approval/ : /Work out my learning route/ : /Compare deductive and inductive reasoning/);
+		assert.match(h.state.contracts[0], linked ? learning === "off" ? /Begin task 1: Keep approval/ : /Begin a? ?Guided (?:practice|walkthrough)/ : /Compare deductive and inductive reasoning/);
 		for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 		assert.equal(h.key("x"), false, "Start work returns focus to the native prompt"); h.key(KEY.esc);
-		if (linked) { assert.deepEqual(h.snapshot().plans[planId].tasks, [task()]); if (learning !== "off") await h.pick("Not now"); await h.pick("1  Keep approval"); assert.equal(h.state.contracts.length, requests); }
+		if (linked) { assert.deepEqual(h.snapshot().plans[planId].tasks, [task()]); await h.pick("1  Keep approval"); assert.equal(h.state.contracts.length, requests); }
 		await h.say("Discuss this conceptual example without changing source");
 		const contract = h.state.contracts.at(-1)!;
 		assert.match(contract, new RegExp(`Driving: ${driver === "model" ? "Model drives" : "You drive"}`));
@@ -90,10 +88,11 @@ for (const linked of [false, true]) for (const driver of ["model", "user"] as co
 
 test("dropdown focus and cancellation preserve the draft; setup and Settings share every profile label", async (t) => {
 	const { h } = await setup(t); h.resize(60); preview(h);
-	const before = structuredClone(store.snapshot(h.cwd)); h.click("Model drives");
-	h.key(KEY.up); h.key(KEY.esc); assert.match(h.text(), /Model drives/); assert.doesNotMatch(h.text(), /You drive/);
-	dropdown(h, "Model drives", "You drive"); dropdown(h, "[ Off", "On"); dropdown(h, "Guided walkthrough", "Guided practice");
-	for (const label of ["Driving", "Learning", "Approach", "Help", "Model pauses", "Test style", "Run tests"]) assert.match(h.text(), new RegExp(label));
+	const before = structuredClone(store.snapshot(h.cwd)); h.click("[ Model");
+	h.key(KEY.up); h.key(KEY.esc); assert.match(h.text(), /\[ Model/); assert.doesNotMatch(h.text(), /Help level/);
+	dropdown(h, "[ Model", "Human"); dropdown(h, "[ Off", "On"); dropdown(h, "Explain with examples", "Practice with feedback");
+	for (const label of ["Code writer", "Learning", "Approach", "Help level", "Model pauses"]) assert.match(h.text(), new RegExp(label));
+	h.key("2"); assert.match(h.text(), /Test style/); assert.match(h.text(), /Run tests/);
 	assert.deepEqual(store.snapshot(h.cwd), before); assert.equal(h.state.contracts.length, 0);
 	for (const width of [50, 80, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 	h.key(KEY.esc); assert.deepEqual(store.snapshot(h.cwd), before); assert.deepEqual(h.errors, []);
@@ -109,8 +108,8 @@ test("profile dropdowns retain the dimmed page and explain focused and highlight
 	h.key(KEY.down); assert.match(h.text(), /Add a structured learning path/, "moving within the menu previews that choice");
 	h.key(KEY.esc); assert.match(h.text(), /\[ Off/); assert.doesNotMatch(h.text(), /Approach/, "preview and cancel do not change values");
 	h.click("[ Off"); h.click("○ On"); assert.match(h.text(), /Approach/);
-	h.click("Guided walkthrough"); h.key(KEY.down); assert.match(h.text(), /Learn with practice, checks and feedback/);
-	h.key(KEY.esc); assert.match(h.text(), /Guided walkthrough/, "cancelling keeps the chosen approach");
+	h.click("Explain with examples"); h.key(KEY.down); assert.match(h.text(), /Learn with practice, checks and feedback/);
+	h.key(KEY.esc); assert.match(h.text(), /Explain with examples/, "cancelling keeps the chosen approach");
 	h.resize(24); h.text(80); h.key(KEY.tab); assert.match(h.text(80), /Continue to goal/, "actions stay visible on a short screen");
 	assert.ok(h.draw(80).every((line) => visibleWidth(line) <= 80));
 	assert.equal(Object.keys(store.snapshot(h.cwd)?.works ?? {}).length, 0); assert.deepEqual(h.errors, []);
@@ -118,10 +117,8 @@ test("profile dropdowns retain the dimmed page and explain focused and highlight
 
 test("profile explanations remain above the actions while keyboard focus moves on a short screen", async (t) => {
 	const { h } = await setup(t); preview(h); h.resize(24); h.text(80);
-	// Setup now starts on Driving; reach Continue before traversing the settings backwards.
-	for (let i = 0; i < 6; i++) h.key(KEY.tab);
-	for (const hint of ["Run relevant tests before task hand-back", "Write tests only when asked", "The model stops after a small", "Start with hints", "Work without a structured learning path", "The model implements requested changes"]) {
-		h.key("\x1b[Z"); const view = h.text(80);
+	for (const [key, hint] of [[KEY.right, "The model implements requested changes"], [KEY.tab, "Work without a structured learning path"], [KEY.tab, "The model stops after a small"], ["2", "Write tests only when asked"], [KEY.tab, "Run relevant tests before task hand-back"]]) {
+		h.key(key); const view = h.text(80);
 		assert.ok(view.includes(hint), `shows the explanation for the focused setting: ${hint}`);
 		assert.ok(view.indexOf(hint) < view.indexOf("Continue to goal"), "the explanation sits above the pinned actions");
 	}
@@ -133,7 +130,7 @@ test("all profile preferences and multiline Goal survive backtracking without a 
 	assert.ok(suggestedGoals("", { goal: "Compare two explanations" }).length <= MAX_SETUP_GOALS);
 	assert.ok(suggestedGoals("x".repeat(2000)).every((goal) => goal.text.length < 300 && !goal.evidenceIds.length));
 	const { h, memory } = await setup(t); h.resize(60); preview(h);
-	dropdown(h, "Model drives", "You drive"); dropdown(h, "[ Off", "On"); dropdown(h, "Hints", "Examples"); dropdown(h, "After a small change", "After the task"); dropdown(h, "Only when asked", "Tests first (TDD)");
+	dropdown(h, "[ Model", "Human"); dropdown(h, "[ Off", "On"); dropdown(h, "Hints", "Examples"); dropdown(h, "After a small change", "After the task"); h.click("Tests"); dropdown(h, "Only when asked", "Tests first (TDD)");
 	assert.match(h.text(), /Fixed by Tests first/); await pick(h, "Continue to goal");
 	const intent = Array.from({ length: 24 }, (_, i) => `Reasoning line ${i + 1}`).join("\n");
 	for (const [i, line] of intent.split("\n").entries()) { if (i) h.key(i % 3 === 0 ? "\x1b[13;3u" : i % 3 === 1 ? "\x1b[13;2u" : "\n"); type(h, line); }
@@ -156,7 +153,7 @@ for (const learning of [false, true]) test(`empty Goal with Learning ${learning 
 	if (learning) { assert.match(h.text(), /Which Pi session/); await pick(h, "Keep current session"); }
 	else { assert.doesNotMatch(h.text(), /Which Pi session/); assert.equal(owner(h), undefined); }
 	const [work] = Object.values(h.snapshot().works); assert.equal(work.intent, undefined); assert.deepEqual(work.learningGoals, []);
-	assert.equal(h.state.contracts.length, learning ? 1 : 0); if (learning) assert.match(h.state.contracts[0], /Work out my learning route/);
+	assert.equal(h.state.contracts.length, learning ? 1 : 0); if (learning) assert.match(h.state.contracts[0], /If the goal is unclear, ask what I want to learn/);
 	assert.equal(h.key("x"), false); assert.deepEqual(h.errors, []);
 });
 

@@ -14,7 +14,6 @@ export function workFacts(s: State, record: WorkRecord, plan?: PlanRecord) {
 	const taskId = browse ?? (context && contextTask(context)), tasks = plan?.tasks ?? record.outline ?? [];
 	const planned = plan?.tasks.find(task => task.id === taskId);
 	const stale = !!(record.planId && !plan || taskId && !tasks.some(task => task.id === taskId) || !browse && !context);
-	const route = record.route, choices = route?.tasks.map(task => route.status === "draft" ? s.routeFocus?.[task.taskId] ?? task.focus : task.focus) ?? [];
 	const reading = !stale && s.place === "learn" && context && (context.lessonPath || context.path)
 		? savedReading(projectWork(record, context.id, plan), taskId, s, new Set()) : undefined;
 	const selected = reading?.selected, lesson = reading?.lesson;
@@ -22,13 +21,13 @@ export function workFacts(s: State, record: WorkRecord, plan?: PlanRecord) {
 	const pane = s.workCards ? "cards" : s.inPanel ? key.startsWith("cgroup:") ? "cards" : "files"
 		: key.startsWith("activity:") ? "activity" : s.listFocus && tasks.length ? "tasks" : undefined;
 	return { finished: record.status === "finished", linked: !!record.planId, tasks: tasks.length, stale, taskId,
-		onSetup: s.place === "work" && !s.workTask && record.profile.learning.enabled, pane,
+		pane,
 		acceptedTask: planned ? approved(planned) : undefined,
 		done: taskCompleted(record, taskId), progress: context?.progress, focus: context?.focus,
-		route: route && { status: route.status, stale: !!plan && route.planRevision !== plan.revision, learn: choices.filter(choice => choice === "learn").length, build: choices.filter(choice => choice === "build").length },
 		savedPath: !!reading, lesson: lesson && reading && { current: reading.index === reading.position,
 			remaining: reading.summary?.remaining ?? 0, taught: !!reading.summary?.taught,
 			needsCheck: (context?.lessonPath ?? context?.path)?.approach === "checked" && !reading.steps.some(step => step.kind === "question" || step.kind === "try"),
+			...(reading.native ? { native: true } : {}), ...(selected?.saved?.kind === "try" && selected.saved.show ? { example: selected.saved.example ? "shown" as const : "pending" as const } : {}),
 			kind: selected?.kind, done: selected?.done },
 	};
 }
