@@ -27,7 +27,8 @@ export const questionInput = Type.Object({ title: display.title, context: displa
 export type QuestionInput = { title?: string; context?: string; q: string; options?: string[]; recommended?: number };
 /** Constrain new labels, not the saved schema or the hash of a previously accepted task. */
 export const MAX_TASK_TITLE = 14;
-export const taskTitleInput = Type.String({ minLength: 1, maxLength: MAX_TASK_TITLE, description: "A short task title (up to 14 characters). Put the detail in the description." });
+export const TASK_TITLE_GUIDANCE = `When choosing a task title, name its specific topic or outcome in at most ${MAX_TASK_TITLE} characters, including spaces. Use a complete label like “Stereo frames”, not a clipped phrase like “Understand the”. Put the detail in the task description.`;
+export const taskTitleInput = Type.String({ minLength: 1, maxLength: MAX_TASK_TITLE, description: TASK_TITLE_GUIDANCE });
 export function taskTitle(value: string, previous?: string): string {
 	const name = value.replace(/\s+/g, " ").trim();
 	if (!name) throw new Error("A task needs a name.");

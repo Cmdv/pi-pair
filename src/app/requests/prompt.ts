@@ -1,5 +1,6 @@
 /** Judgment the code cannot supply, plus the context this request needs. Navigation, approvals and write safeguards are code's. */
 import { effectiveRun, type Settings } from "../../core/work/profile.ts";
+import { TASK_TITLE_GUIDANCE } from "../../core/plans/plan.ts";
 import { QUESTION_GUIDANCE, UNCERTAINTY_GUIDANCE } from "../../integrations/pi/ask.ts";
 import { PERMISSION_GUIDANCE } from "../../permissions/authority.ts";
 import { NEXT_GUIDANCE, REPORT_GUIDANCE, type Purpose, type Run } from "./run.ts";
@@ -78,6 +79,7 @@ export function brief(run: Run, settings: Settings, context: Context = {}): stri
 	const job = run.codeCheck && run.purpose === "feedback" ? "Assess only the exact saved source snapshots supplied against the linked lesson guidance. Use pair_lesson action assess with passed and concrete feedback. Optional nextSteps are only for a failed check needing specific repair guidance beyond Pair's app-written retry instructions. Do not revise the guidance, change source or advance. A provisional result is finalized only after this request finishes." : reply ? `Answer the reply about card ${run.scope.workCard}, using the attached current code. Revise that card if its explanation changes.`
 		: run.purpose === "plan" ? PLAN[run.scope.step === "append" ? "append" : run.scope.task ? "discuss" : run.scope.step === "outline" ? "outline" : run.scope.step === "reorder" ? "reorder" : "plan"] : JOB[run.purpose === "work" && user ? "guide" : run.purpose];
 	const lines = [`Pair request ${run.id}: ${job}`, UNCERTAINTY_GUIDANCE];
+	if (run.purpose === "plan" && run.scope.step !== "reorder") lines.push(TASK_TITLE_GUIDANCE);
 	const code = ["work", "guide", "feedback"].includes(run.purpose);
 	if (run.scope.workId) lines.push(`Work profile · Driving: ${settings.driver === "model" ? "Model drives" : "You drive"} · Learning: ${LEARNING[settings.learning]}${code && settings.driver === "user" ? ` · Help level: ${HELP[settings.help]}` : run.purpose === "work" && !reply ? ` · Model pauses: ${settings.pauses === "small" ? "Stop after one coherent, reviewable piece of work. A helper and its callers can be one; a file or a tool call is not the unit. Do not start another task." : "Finish this task before stopping. Do not start another task."}` : ""}`);
 	if (code) lines.push(`Testing policy: ${TESTS[settings.create]} Run checks ${RUN[effectiveRun(settings)]}.`);
