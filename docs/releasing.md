@@ -138,7 +138,7 @@ build or upload release artifacts.
 Only `publish.yml` opts into `build_artifacts` for a `v*` tag release. After the
 checks pass, it validates matching backend/VS Code/Emacs versions and a tag
 equal to `v` plus that version. It builds an npm tarball and VSIX, inspects their
-contents, smoke-tests the installed backend with Pi 1.7.0, exercises the Bash
+contents, smoke-tests the installed backend with the Pi version pinned in `package.json`, exercises the Bash
 WASM parser and starts the installed Neovim bridge. Artifacts are uploaded as
 `pi-pair-packages`, retained for **14 days**.
 
@@ -168,7 +168,7 @@ artifact over a rebuild from a dirty checkout.
 
 The install smoke covers loading and bridge startup, not a live model, editor
 UI, permission flow or upgrading an installation. The runtime target and pinned
-development SDK/TUI are Pi **1.7.0**. Host-provided Pi packages have unrestricted
+development SDK/TUI are Pi **1.8.0**. Host-provided Pi packages have unrestricted
 peer dependencies, following Pi's package guide; this avoids another bundled Pi
 runtime, not a compatibility guarantee for other versions.
 

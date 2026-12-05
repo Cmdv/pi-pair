@@ -229,7 +229,8 @@ for (const kind of ["lesson", "work"] as const) test(`${kind}: disk confirmation
 	await until(() => /Pair error/.test(h.text())); assert.equal(h.state.contracts.length, turns); if (e) assert.equal(e.step().code!.attempts.length, 0); h.key(KEY.esc);
 	press(); await until(() => h.text().includes("No editor attached"));
 	await h.edit(async (s) => { const record = h.snapshot().works[e?.id ?? h.workId]; await s.selectTask({ workId: record.id, revision: record.revision }, { planId: record.planId!, revision: s.inspect()!.plans[record.planId!].revision }, "2"); });
-	h.click("Check saved files only", true); await h.turn(); assert.equal(h.state.contracts.length, turns); assert.deepEqual(h.work().cards[note.id]?.baselines ?? base, base); assert.deepEqual(h.errors, []);
+	h.click("Check saved files only", true); await until(() => /Pair error/.test(h.text()), "stale owner refusal");
+	assert.equal(h.state.contracts.length, turns); assert.deepEqual(h.work().cards[note.id]?.baselines ?? base, base); assert.deepEqual(h.errors, []);
 });
 
 for (const kind of ["lesson", "work"] as const) for (const failure of ["dirty", "missing capability", "disconnect", "invalid reply", "timeout"] as const) test(`${kind}: ${failure} refuses before assessment with no disk shortcut`, async (t) => {
