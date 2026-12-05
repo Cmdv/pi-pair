@@ -329,8 +329,11 @@ export class Conversation {
 			const details = message.details as { card?: { id?: unknown }; note?: { id?: unknown } } | undefined;
 			const card = !message.isError && (message.toolName === "pair_card" || message.toolName === "pair_note") ? details?.card ?? details?.note : undefined;
 			if (call && typeof card?.id === "string") call.workCard = card.id;
-			const report = (message.details as { report?: Report } | undefined)?.report;
-			if (!message.isError && message.toolName === "pair_report" && report) return [{ ...item("said", "Model", `${report.status === "implemented" ? "Handed back" : "Blocked"}: ${report.summary}${report.checks ? `\nChecks: ${report.checks}` : ""}`), report }];
+			const { report, findings } = (message.details ?? {}) as { report?: Report; findings?: string };
+			if (!message.isError && message.toolName === "pair_report" && report) return [
+				...(report.status === "reviewed" && findings ? [item("said", "Model", findings, undefined, `${id}:findings`)] : []),
+				{ ...item("said", "Model", `${report.status === "blocked" ? "Blocked" : "Handed back"}: ${report.summary}${report.checks ? `\nChecks: ${report.checks}` : ""}`), report },
+			];
 			return call ? [] : [{ ...item("tool", "Model", message.toolName, output, message.toolCallId), toolName: message.toolName, toolState: this.state(message.toolCallId, message.isError), ...(typeof card?.id === "string" ? { workCard: card.id } : {}) }];
 		}
 		if (message.role === "bashExecution") return [{ ...item("event", "You", `$ ${message.command}`, message.output), home: TALK }];

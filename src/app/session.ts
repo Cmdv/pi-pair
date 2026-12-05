@@ -895,7 +895,7 @@ export class Shell {
 				}
 				if (run.purpose === "work" || run.purpose === "guide") await this.progress(ctx.cwd, run, (current) => settle(current, end));
 			}
-			if (run.scope.workId && run.scope.contextId && (run.slice?.after.size || run.report && run.home.key === "work" && !run.scope.workCard)) {
+			if (run.scope.workId && run.scope.contextId && (run.slice?.after.size || run.report && run.report.status !== "reviewed" && run.home.key === "work" && !run.scope.workCard)) {
 				const batches = this.reviewBatches(ctx.cwd, run.scope.workId, run.scope.contextId);
 				keepReview(batches, run, end !== "ready");
 				const batch = batches.at(-1)!;

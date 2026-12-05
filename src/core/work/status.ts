@@ -1,3 +1,5 @@
+import type { ReportStatus } from "./history.ts";
+
 /** Persist only observed outcomes. Queued and Running are never restored from storage. */
 export type Progress = { started?: true; outcome?: "ready" | "interrupted" };
 export type Label = "Not started" | "Next" | "Queued" | "Running" | "Waiting for you" | "Interrupted" | "Ready for review" | "Done";
@@ -5,8 +7,8 @@ export type End = "aborted" | "ready" | "blocked" | "checkpoint" | "idle";
 /** Explicit delivery acceptance in one Work, independent of Plan approval or a model outcome. */
 export const taskCompleted = (work: { completedTasks?: readonly string[] }, id?: string) => !!id && !!work.completedTasks?.includes(id);
 
-export function classifyEnd({ aborted, report, changes }: { aborted: boolean; report?: "implemented" | "blocked"; changes: boolean }): End {
-	if (report === "implemented") return "ready";
+export function classifyEnd({ aborted, report, changes }: { aborted: boolean; report?: ReportStatus; changes: boolean }): End {
+	if (report === "implemented" || report === "reviewed") return "ready";
 	if (aborted) return "aborted";
 	return report === "blocked" ? "blocked" : changes ? "checkpoint" : "idle";
 }

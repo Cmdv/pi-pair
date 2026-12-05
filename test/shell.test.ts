@@ -452,7 +452,7 @@ test("Chat retains ordinary Pi writes and its tool loadout after returning from 
 test("browsing a sibling preserves the queued request and its original task", async (t) => {
 	const h = await harness(t), context = h.record().selectedContextId;
 	const block = h.block("release", [said("First response")]);
-	h.state.script = [block.step, [call("queued-report", "pair_report", { status: "implemented", summary: "Still the first task.", checks: "Fixture", commitMessage: "Finish first task" })]];
+	h.state.script = [block.step, [call("queued-report", "pair_report", { status: "reviewed", findings: "Still the first task." })]];
 	const running = h.session.prompt("First request"); await block.entered;
 	try {
 		await h.session.prompt("Queued for the first task", { streamingBehavior: "steer" });
@@ -460,7 +460,7 @@ test("browsing a sibling preserves the queued request and its original task", as
 		assert.equal(h.record().selectedContextId, context); assert.doesNotMatch(h.text(), /Queued for the first task/);
 	} finally { block.release(); await running; await h.turn(); }
 	assert.equal(h.result("queued-report")?.isError, false);
-	assert.equal(h.record().history.find((entry) => entry.report?.summary === "Still the first task.")?.contextId, context);
+	assert.equal(h.record().history.find((entry) => entry.text === "Still the first task.")?.contextId, context);
 	assert.equal(h.record().selectedContextId, context); assert.ok(!h.work().progress["2"]?.started);
 	assert.deepEqual(h.errors, []);
 });

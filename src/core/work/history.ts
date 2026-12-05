@@ -15,6 +15,9 @@ const changeSchema = Type.Object({ tool: Type.Union([Type.Literal("edit"), Type.
 export type ChatChange = Static<typeof changeSchema>;
 export const changeLabel = ({ tool, path }: ChatChange) => `${tool === "edit" ? "Edit" : "Write"} ${path}`;
 
+export const reportStatusSchema = Type.Union([Type.Literal("implemented"), Type.Literal("reviewed"), Type.Literal("blocked")]);
+export type ReportStatus = Static<typeof reportStatusSchema>;
+
 export const historyEntrySchema = Type.Object({
 	id: Type.String({ minLength: 1 }),
 	time: Type.Number({ minimum: 0 }),
@@ -40,10 +43,10 @@ export const historyEntrySchema = Type.Object({
 	/** Ungraded diagnostic question/answer, never an assessment result. */
 	probe: Type.Optional(Type.Literal(true)),
 	report: Type.Optional(Type.Object({
-		status: Type.Union([Type.Literal("implemented"), Type.Literal("blocked")]),
+		status: reportStatusSchema,
 		summary: Type.String(),
 		checks: Type.Optional(Type.String()),
-		/** Blocked reports and older completed reports omit this. */
+		/** Read-only, blocked and older completed reports omit this. */
 		commitMessage: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
 		changes: Type.Array(Type.Object({ path: Type.String(), why: Type.String() }, { additionalProperties: false })),
 		nextSteps: Type.Optional(nextStepsSchema),

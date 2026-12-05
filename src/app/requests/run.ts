@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import type { Settings } from "../../core/work/profile.ts";
 import type { Slice } from "../source-effects.ts";
+import type { HistoryEntry } from "../../core/work/history.ts";
 import type { Card } from "../../core/work/cards.ts";
 import type { Snapshot } from "../../core/learning/precheck.ts";
 import { TALK, type Home } from "./routing.ts";
@@ -17,10 +18,10 @@ export type Scope = { /** Correlates saved and live chat rows; never execution a
 	/** The learning step this conversation is about, by stable id (fixed when sent, never what is on screen at delivery). */ stepId?: string;
 	/** The lesson this conversation is about: its own unless a card is named, and the only lesson a card added in reply may join. */ lesson?: string;
 	/** Writes or finishes a lesson step: Pair hands over the files it builds on. */ write?: true };
-export type Report = { status: "implemented" | "blocked"; summary: string; checks?: string; commitMessage?: string; changes: { path: string; why: string }[]; nextSteps?: string[] };
+export type Report = NonNullable<HistoryEntry["report"]>;
 export const NEXT_GUIDANCE = "Prefer Pair's page-bar actions and short chat guidance. Only if this outcome needs specific user follow-up beyond the available controls, include up to three short nextSteps in this same tool call; otherwise omit them. Describe things to review, try or fix, not the status or what already happened. Use if/or for alternatives and numbers within the text only for ordered instructions. Suggestions are plain chat guidance, never buttons, automatic execution or permission. They disappear on the next prompt; never make an extra model request just to add guidance.";
 /** Model guidance for a terminal handback, shared by the request brief and the report tool. */
-export const REPORT_GUIDANCE = "Use blocked only for a concrete obstacle that prevents further safe progress and cannot be resolved within the request's authority. Explain the obstacle and what is needed next. Difficulty, unfinished work or technical uncertainty alone is not a blocker: investigate and continue. If a user decision is needed, ask and wait instead of reporting blocked; if the question was skipped or cancelled, do not re-ask and wait for fresh instructions. An interim pause is not a handback. " + NEXT_GUIDANCE;
+export const REPORT_GUIDANCE = "For completed read-only work use reviewed: give the user the actual answer in findings, with evidence or an explicit no-issues result and what you reviewed. Pair delivers this as a conversation message before the handback; do not repeat it or supply implementation fields. Use implemented for completed file changes, with checks and a ready-to-use commitMessage. Handback never accepts for the user. Use blocked only for a concrete obstacle that prevents further safe progress and cannot be resolved within the request's authority. Explain the obstacle and what is needed next. Difficulty, unfinished work or technical uncertainty alone is not a blocker: investigate and continue. If a user decision is needed, ask and wait instead of reporting blocked; if the question was skipped or cancelled, do not re-ask and wait for fresh instructions. An interim pause is not a handback. " + NEXT_GUIDANCE;
 /** Successful handbacks need no stock lead-in; blocked outcomes still explain their state. */
 export const reportLead = (status: Report["status"]) => status === "blocked" ? "Work is blocked." : undefined;
 

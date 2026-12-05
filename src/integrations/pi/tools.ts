@@ -13,7 +13,7 @@ import { answerText, askParameters, QUESTION_TITLE, UNCERTAINTY_GUIDANCE } from 
 import { appendBatch } from "../../app/plans/append.ts";
 import { appendSchema } from "../../core/plans/append.ts";
 import { sha256 } from "../../core/files/hash.ts";
-import { appendHistory, nextStepsSchema } from "../../core/work/history.ts";
+import { appendHistory, nextStepsSchema, reportStatusSchema } from "../../core/work/history.ts";
 import { addCards, checkPlanningReasoning, currentStep, expectRevision, findLesson, journeyFor, cardDraftSchema, lessonsOf, planPath, questionDraftSchema, questionStep, reviseCard, reviseLesson, shuffled, stepDraftSchema, stepOfCard, teachLesson, teachStep, type Journey } from "../../core/learning/lesson.ts";
 import { lessonDraftSchema, planLessons } from "../../core/learning/lesson-plan.ts";
 import { conversationStepSchema, editLessonConversation } from "../../core/learning/lesson-conversation.ts";
@@ -329,12 +329,13 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 	registerPairTool({
 		name: "pair_report",
 		label: "Report finished work",
-		description: `Hand back the task/work implementation as complete (implemented) or blocked. A completed report requires a ready-to-use commitMessage and makes explicit user acceptance available; it never marks the task done automatically. ${REPORT_GUIDANCE}`,
+		description: `Hand back completed work or report a blocker. ${REPORT_GUIDANCE}`,
 		parameters: Type.Object({
-			status: Type.Union([Type.Literal("implemented"), Type.Literal("blocked")], { description: "implemented means complete and ready for user acceptance; blocked means a concrete obstacle prevents further safe progress, not just an incomplete task or a question for the user." }),
-			summary: Type.String({ minLength: 1, maxLength: 1000, description: "What was done, or the cause and next safe step if blocked. Keep it concise; use bullets for distinct changes." }),
-			commitMessage: Type.Optional(Type.String({ minLength: 1, maxLength: 4000, description: "Required when implemented; omit when blocked. A ready-to-use git commit message for the completed task, with a concise subject and optional body. This does not create a commit." })),
-			checks: Type.String({ minLength: 1, maxLength: 1000, description: "Tests added or updated, checks actually run with results, and checks not run with reasons. Say which results the user reported. Use separate bullets for results and checks not run." }),
+			status: reportStatusSchema,
+			findings: Type.Optional(Type.String({ minLength: 1, maxLength: 32000, pattern: "\\S", description: "Required for reviewed only. The complete user-facing result, not a status update. Include concrete findings, or what you reviewed and why you found no issues." })),
+			summary: Type.Optional(Type.String({ minLength: 1, maxLength: 1000, description: "For implemented or blocked: what changed, or the obstacle and next safe step." })),
+			commitMessage: Type.Optional(Type.String({ minLength: 1, maxLength: 4000, description: "For implemented only. A ready-to-use git commit message for the completed task, with a concise subject and optional body. This does not create a commit." })),
+			checks: Type.Optional(Type.String({ minLength: 1, maxLength: 1000, description: "For implemented or blocked: checks run and results, and checks not run with reasons. Distinguish results reported by the user." })),
 			changes: Type.Optional(Type.Array(Type.Object({ path: Type.String(), why: Type.String({ minLength: 1, maxLength: 300 }) }, { additionalProperties: false }), { maxItems: 40, description: "Each changed file, with one line on why." })),
 			nextSteps: Type.Optional(nextStepsSchema),
 		}, { additionalProperties: false }),
@@ -343,28 +344,43 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			const run = permissions.requireRun(ctx.cwd, id, "pair_report");
 			signal?.throwIfAborted();
 			if (run.report) throw new Error("This request has already been reported.");
+			const reviewed = params.status === "reviewed", findings = params.findings?.trim();
+			if (reviewed) {
+				if (!findings) throw new Error("Give the actual findings, or what you reviewed and that no issues were found, before handing back read-only work.");
+				if (params.summary !== undefined || params.checks !== undefined || params.commitMessage !== undefined || params.changes !== undefined) throw new Error("For a read-only handback supply findings, not implementation fields.");
+				if (run.slice?.after.size) throw new Error("This request changed files. Report the implementation instead.");
+			} else {
+				if (params.findings !== undefined || !params.summary?.trim() || !params.checks?.trim()) throw new Error("Implementation and blocker reports require summary and checks, not findings.");
+			}
 			const commitMessage = params.commitMessage?.trim();
 			if (params.status === "implemented" && !commitMessage) throw new Error("A completed report requires a nonblank commitMessage.");
 			if (params.status === "blocked" && params.commitMessage !== undefined) throw new Error("An incomplete report cannot include a commitMessage.");
 			if (run.scope.subject && store.entryOf(ctx.cwd, run.scope.subject)?.onPlan && !run.scope.task) throw new Error("There is no approved task selected to report on.");
 			const changes = params.changes ?? [];
 			if (changes.some((change) => !isProjectPath(change.path))) throw new Error("Report changed files by project-relative path.");
+			if (params.status === "implemented" && !changes.length && !run.slice?.after.size) {
+				// A handback may cover earlier edits in the same still-open interval, including after a restart.
+				const batch = shell.reviewBatches(ctx.cwd, run.scope.workId, run.scope.contextId).at(-1);
+				if (!batch || batch.reportId || !(batch.slices.length || batch.saved?.recorded.length || batch.saved?.files.length || batch.saved?.omittedFiles)) throw new Error("No file changes were recorded. For read-only work use reviewed with findings. For unrecorded edits, name the actual changed paths.");
+			}
 			const finish = async () => {
 				if (permissions.requireRun(ctx.cwd, id, "pair_report") !== run) throw new Error("This report request has ended.");
 				signal?.throwIfAborted();
-				const report = { status: params.status, summary: params.summary, checks: params.checks, changes, ...(commitMessage ? { commitMessage } : {}), ...(params.nextSteps ? { nextSteps: params.nextSteps.map((line) => line.trim()) } : {}) };
-				const outcome = [reportLead(report.status), ...(commitMessage ? [`Commit message:\n${commitMessage}`] : [])].filter(Boolean).join("\n\n");
+				const report = { status: params.status, summary: reviewed ? "Findings delivered." : params.summary!, ...(reviewed ? {} : { checks: params.checks }), changes, ...(commitMessage ? { commitMessage } : {}), ...(params.nextSteps ? { nextSteps: params.nextSteps.map((line) => line.trim()) } : {}) };
+				const outcome = [findings, reviewed ? "Handed back for your review." : reportLead(report.status), ...(commitMessage ? [`Commit message:\n${commitMessage}`] : [])].filter(Boolean).join("\n\n");
 				const subject = run.scope.subject, channel = run.home.key;
 				if (subject && (channel === "work" || channel === "learn")) {
-					const work = shell.work(ctx.cwd, subject);
-					const next = appendHistory(work, { id: `${run.historyId}:${id}:report`, time: Date.now(), channel, kind: "message", who: "Model",
-						text: `${report.status === "implemented" ? "Handed back" : "Blocked"}: ${report.summary}\nChecks: ${report.checks}\n${outcome}`, report,
-						...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.workCard ? { workCard: run.scope.workCard } : {}) });
-					if (next !== work) await shell.saveWork(ctx.cwd, { ...next, progress: { ...next.progress, [run.scope.task ?? store.WORK_TASK]: { started: true, outcome: params.status === "implemented" ? "ready" : "interrupted" } } }, subject, run);
+					const work = shell.work(ctx.cwd, subject, run.scope.contextId);
+					const row = { time: Date.now(), channel, kind: "message", who: "Model", ...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.workCard ? { workCard: run.scope.workCard } : {}) } as const;
+					// Publish the answer first and readiness second, in one owner-guarded transaction.
+					const answered = findings ? appendHistory(work, { ...row, id: `${run.historyId}:${id}:findings`, text: findings }) : work;
+					const next = appendHistory(answered, { ...row, id: `${run.historyId}:${id}:report`, report,
+						text: reviewed ? report.summary : `${report.status === "blocked" ? "Blocked" : "Handed back"}: ${report.summary}\nChecks: ${report.checks}\n${outcome}` });
+					if (next !== work) await shell.saveWork(ctx.cwd, { ...next, progress: { ...next.progress, [run.scope.task ?? store.WORK_TASK]: { started: true, outcome: params.status === "blocked" ? "interrupted" : "ready" } } }, subject, run);
 				}
 				run.report = report;
 				run.close(); // Save the outcome under its originating scope before ending this request's writes.
-				return text(outcome, { terminate: true, details: { report } });
+				return text(outcome, { terminate: true, details: { report, ...(findings ? { findings } : {}) } });
 			};
 			return finish();
 		},
