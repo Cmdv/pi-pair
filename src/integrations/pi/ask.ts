@@ -141,9 +141,8 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 					`${theme.fg("muted", `${safeText(label)}:`)} ${answers[i] ? safeText(answers[i].answer) : theme.fg("warning", "skipped")}`), ""];
 				const current = answers[tab];
 				if (tabbed) body.sticky = wrap(`← ${tabs.join(" ")} →`, width - 2);
-				body.add([p.bold(safeText(question?.question ?? "Check user answers")), "",
-					...(question?.context ? [...safeText(question.context).split("\n").map((line) => p.fg("muted", line)), ""] : []),
-					...review].flatMap((line) => wrap(line, inner)).map((line) => ` ${line}`));
+				body.add([...(question?.context ? [...safeText(question.context).split("\n").map((line) => p.fg("muted", line)), ""] : []),
+					p.bold(safeText(question?.question ?? "Check user answers")), "", ...review].flatMap((line) => wrap(line, inner)).map((line) => ` ${line}`));
 				if (typing) body.add([p.fg("muted", "Your answer"), ...inputField(theme, typing, inner, focused, "", { box: true })].map((line) => ` ${line}`));
 				else if (question) for (const [i, text] of rows().entries()) {
 					const own = i === question.options.length, typed = current?.typed && own ? ` ${current.answer}` : "";
