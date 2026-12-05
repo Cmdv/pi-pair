@@ -1,5 +1,5 @@
 ;;; pi-pair-terminal.el --- Pi in Ghostel with code views in Emacs -*- lexical-binding: t; -*-
-;; Version: 0.1.0
+;; Version: 0.1.1
 ;; Package-Requires: ((emacs "29.1") (ghostel "0.59.0"))
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 

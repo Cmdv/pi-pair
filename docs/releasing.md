@@ -100,9 +100,14 @@ Choose a new version and update all of:
 - `editors/vscode/package.json` and `editors/vscode/package-lock.json`.
 - The `;; Version:` header in `editors/emacs/pi-pair-terminal.el`.
 
-Keep compatibility notes current. Commit/merge to `main`, wait for branch
-checks, then create and push a **new** `vX.Y.Z` tag on that release commit. Do not
-move a published tag or try to overwrite an existing Marketplace version.
+In the same PR, add `docs/releases/vX.Y.Z.md`. This file becomes the GitHub
+Release body: lead with what users can now do, list notable fixes, and link to
+the tagged README for setup. Mention compatibility only if it changed. The tag
+workflow checks that the file is present and nonempty before publishing.
+
+Merge the release PR to `main`, wait for checks on that exact commit, then
+create and push a **new** `vX.Y.Z` tag on it. Do not move a published tag or try
+to overwrite an existing Marketplace version.
 
 ### Retrying a failed release
 
@@ -140,8 +145,8 @@ WASM parser and starts the installed Neovim bridge. Artifacts are uploaded as
 For a tag release, the Marketplace job downloads that run's checked VSIX and
 uses pinned **vsce 4.1.1** with `--oidc --packagePath`; it does not rebuild or
 change the version. Only that job receives `id-token: write`. The following
-GitHub Release job alone receives `contents: write`; it adds generated release
-notes, compatibility/install guidance and the backend tarball. VS Code user
+GitHub Release job alone receives `contents: write`; it publishes the release notes from the tagged commit and
+attaches the backend tarball. VS Code user
 installation remains Marketplace-only. GitHub supplies source archives for the
 backend and Emacs/Neovim recipes; they need no registry publication.
 

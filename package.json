@@ -1,6 +1,6 @@
 {
   "name": "pi-pair",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Pairing modes for Pi: choose who drives, and keep the working visible",
   "keywords": ["pi-package", "pi"],
   "license": "GPL-3.0-or-later",

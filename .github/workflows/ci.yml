@@ -62,7 +62,7 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             editors/vscode/package-lock.json
-      - name: Check matching versions and release tag
+      - name: Check matching versions, release tag and notes
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -75,6 +75,7 @@ jobs:
             throw new Error('Release tag must match the package version, including the v prefix.');
           }
           NODE
+          test -s "docs/releases/$GITHUB_REF_NAME.md" || { echo "Missing release notes for $GITHUB_REF_NAME" >&2; exit 1; }
       - run: npm ci
       - run: npm --prefix editors/vscode ci
       - name: Build and inspect backend artifact
