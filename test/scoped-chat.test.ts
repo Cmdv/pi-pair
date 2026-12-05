@@ -47,7 +47,7 @@ test("Task, Lesson and Step chats latch through chat, composer and action-bar fo
 	h.key(KEY.left); assert.match(h.text(), /Lesson chat/);
 	h.mouse({ type: "click", button: "left", x: 110, y: 15 }); assert.match(h.nativeDock(), /(?:Write|Send to).*Lesson 1/);
 	h.key("i"); assert.match(h.nativeDock(), /(?:Write|Send to).*Lesson 1/); h.key(KEY.focus);
-	h.click("Manage Work", true); h.key(KEY.esc);
+	h.click("+ Help", true); assert.match(h.text(), /Close/); h.key(KEY.esc);
 	assert.match(h.nativeDock(), /(?:Write|Send to).*Lesson 1/, "the action bar does not pick a Step");
 	await h.say("Explain the Lesson as a whole", [said("LESSON_ONLY_REPLY")]);
 	let entry = e.record().history.find((entry) => entry.text === "LESSON_ONLY_REPLY")!;
