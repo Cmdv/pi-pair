@@ -42,7 +42,10 @@ export function overviewBody(c: Ctx, sheet: Sheet, overview: Overview, brief: st
 		Object.assign(sheet.rects.at(-1)!, { reading: true, overflowOnly: true });
 		sheet.add([""]);
 	}
-	if (!overview.saved) { sheet.add(wrap(p.fg("muted", "Start learning on the page bar, or write about what you want to learn."), w - 2).map((line) => ` ${line}`)); return; }
+	if (!overview.saved) {
+		const hint = c.shell.selectedTask(c.ctx.cwd) ? "You can also write about this task in the prompt." : "Start learning on the page bar, or write about what you want to learn.";
+		sheet.add(wrap(p.fg("muted", hint), w - 2).map((line) => ` ${line}`)); return;
+	}
 	const meter = `${overview.position}/${overview.rows.length} done · ${stepCount(overview.totalSteps)}`, inline = W(meter) + W("Lessons") + 4 <= w;
 	sheet.add([centreHeading(c, "Lessons", w, centreFocused(c) && overview.rows.some(row => s.sel.learn === overviewRow(overview, row.id)), inline ? p.fg("muted", meter) : ""), ...(!inline ? [` ${p.fg("muted", meter)}`] : []), ""]);
 	const path = overview.native && nav ? c.shell.work(c.ctx.cwd).lessonPath : undefined;

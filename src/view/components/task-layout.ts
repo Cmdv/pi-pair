@@ -95,11 +95,12 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	const display = actionLabel;
 	const keys = Object.fromEntries(Object.entries({ ...footer.keys, ...step.keys }).map(([label, key]) => [display(label), display(label) === label ? key : display(label)[0].toLowerCase()]));
 	if (mode === "work" && !s.workCards && labels.includes("Check my changes")) keys["Check my changes"] = "k";
-	// Offer the existing explicit action where an unstarted Build task is opened, without changing its page-bar shortcut or guards.
-	const start = mode === "work" && !content && step.labels.includes("Start task");
+	// Mirror the task's start action above its brief or chat. Browsing alone never starts it.
+	const start = mode === "work" && !content && step.labels.includes("Start task") ? "Start task"
+		: mode === "learn" && task && entry.open && !taskCompleted(record, task.id) && step.labels.includes("Start learning") ? "Start learning" : undefined;
 	if (start) {
 		const top = new Sheet();
-		chips({ ...c, w: cols.centre }, top, [display("Start task")], () => step.act("Start task"), { id: "task-start", keys, plain: true, disabled: [...step.disabled ?? [], ...footer.disabled ?? []].map(display) });
+		chips({ ...c, w: cols.centre }, top, [display(start)], () => step.act(start), { id: "task-start", keys, plain: true, disabled: [...step.disabled ?? [], ...footer.disabled ?? []].map(display) });
 		const y = sheet.sticky.length;
 		sheet.sticky.push(...top.lines, "");
 		// The page bar owns the shortcut; this is only a second mouse target for the same action.
