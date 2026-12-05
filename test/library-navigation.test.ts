@@ -153,7 +153,7 @@ test("Plan task lists linked Works with their own completion and Enter opens one
 
 for (const ending of ["deliver", "cancel"] as const) test(`browsing and Esc cannot retarget or interrupt a held response (${ending})`, async (t) => {
 	const e = await navigation(t), { h } = e, beta = h.snapshot().works[e.beta], ownerContext = h.record().selectedContextId;
-	const hold = h.block(ending === "cancel" ? "abort" : "release", [call("a-report", "pair_report", { status: "implemented", summary: "A scoped delivery", checks: "Fixture only", commitMessage: "feat: A delivery" })]);
+	const hold = h.block(ending === "cancel" ? "abort" : "release", [call("a-report", "pair_report", { status: "reviewed", findings: "A scoped delivery: the held reply belongs to alpha." })]);
 	h.state.script = [hold.step]; const running = h.session.prompt("Work explicitly on alpha"); await hold.entered;
 	try {
 		h.state.editorText = "Unsent alpha draft 界"; e.list("plan"); e.search("Shimmer"); h.click("Shimmer plugin");

@@ -528,9 +528,11 @@ test("Work restores the active feed on detours and clears its failure warning af
 	h.mouse({ type: "wheel", x: 50, y: 12, wheelDelta: 10_000 }); assert.match(h.text(), /User context checked/);
 	await h.setSettings({ driver: "model" });
 	await h.say("Hand back the context", [call("handback-missing", "read", { path: "missing.txt" })],
-		[call("viewport-report", "pair_report", { status: "implemented", summary: "Context reviewed.", checks: "No source changes.", commitMessage: "docs: record context review" })]);
+		[call("viewport-report", "pair_report", { status: "reviewed", findings: "The context references missing.txt, but that file is absent." })]);
 	assert.equal(h.result("viewport-report")?.isError, false, `${JSON.stringify(h.result("viewport-report"))}\n${h.text()}`);
 	assert.equal(h.result("handback-missing").isError, true);
+	assert.match(h.text(), /missing\.txt, but that file is absent[\s\S]*✓ Handed back/);
+	assert.doesNotMatch(h.text(), /Commit message|Changed files → Interval|No checks were reported/);
 	assert.doesNotMatch(h.text(), /!!  read missing\.txt failed\s+View/, "a completed handback clears its tool warning too");
 	assert.doesNotMatch(h.text(), /╌╌ Next/); assert.match(h.text(), /Complete task/);
 	const next = viewport(); assert.equal(next.top, next.total - next.height, "the handback and its short chat note share the conversation viewport");

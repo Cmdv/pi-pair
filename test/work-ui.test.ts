@@ -257,19 +257,25 @@ test("blocked reports warn inline until a native follow-up, survive reload, and 
 });
 
 test("follow-up questions do not accept the task; the user's action does not finish Work or close Plan", async (t) => {
-	const h = await harness(t), report = { status: "implemented", summary: "Finished.", checks: "No checks needed", commitMessage: "fix: preserve explicit acceptance", changes: [] };
-	await h.say("Finish this task", [call("ready", "pair_report", report)]);
-	assert.deepEqual(h.work().history!.find((entry) => entry.report)?.report, report);
-	for (const question of ["Is the task complete?", "Give me a commit message"]) {
-		await h.say(question, [{ type: "text", text: "Review and accept the implementation." }]);
+	const h = await harness(t), findings = "No issues found in a.txt: its saved text matches the expected starting value.";
+	await h.say("Review this task", [call("ready", "pair_report", { status: "reviewed", findings })]);
+	assert.equal(h.result("ready").isError, false);
+	const answer = h.work().history!.at(-2)!, handback = h.work().history!.at(-1)!;
+	assert.equal(answer.text, findings); assert.equal(answer.report, undefined);
+	assert.deepEqual(handback.report, { status: "reviewed", summary: "Findings delivered.", changes: [] });
+	assert.match(h.text(), /No issues found in a\.txt[\s\S]*✓ Handed back/);
+	assert.doesNotMatch(h.text(), /Commit message|Changed files → Interval|No checks were reported/);
+	for (const question of ["Is the task complete?", "What did you review?"]) {
+		await h.say(question, [{ type: "text", text: "The findings are ready for review." }]);
 		assert.equal(h.work().progress["1"].outcome, undefined); assert.match(h.text(), /Complete task/); assert.ok(!h.record().completedTasks?.includes("1"));
 	}
-	await h.changes(); assert.match(h.text(), /No file changes were recorded/); h.key(KEY.esc); await h.turn();
-	const requests = h.state.contracts.length; await h.say("Follow up on the empty handback"); assert.equal(h.state.contracts.length, requests + 1, "a native follow-up needs no review gate");
+	assert.deepEqual(h.snapshot().reviews?.[h.workId] ?? [], [], "a read-only handback creates no empty code-review interval");
+	const requests = h.state.contracts.length; await h.say("Follow up on the review findings"); assert.equal(h.state.contracts.length, requests + 1, "a native follow-up needs no review gate");
 	await h.runtime.switchSession(h.session.sessionFile!); await h.command("/pair:start"); h.key(KEY.focus); h.key("w"); await h.pick("1  First");
 	assert.match(h.text(), /Interval/); assert.doesNotMatch(h.text(), /Check progress|Review changes|View changes/);
-	await h.changes(); assert.match(h.text(), /No file changes were recorded/); h.key(KEY.esc); await h.turn();
-	const known = h.state.contracts.length; await h.say("Follow up after reloading"); assert.equal(h.state.contracts.length, known + 1, "saved empty handbacks do not gate follow-ups");
+	assert.deepEqual(h.work().history?.filter((entry) => entry.id === answer.id || entry.id === handback.id), [answer, handback]);
+	assert.doesNotMatch(h.text(), /Commit message|Changed files → Interval|No checks were reported/);
+	const known = h.state.contracts.length; await h.say("Follow up after reloading"); assert.equal(h.state.contracts.length, known + 1, "saved read-only handbacks do not gate follow-ups");
 	await h.pick("Complete task", true); assert.ok(h.record().completedTasks?.includes("1")); assert.ok(!h.record().completedTasks?.includes("2"));
 	assert.equal(h.record().status, "open"); assert.equal(!!h.plan().closed, false); assert.deepEqual(h.errors, []);
 });
@@ -277,7 +283,7 @@ test("follow-up questions do not accept the task; the user's action does not fin
 test("two Works complete independently; revised Plan definitions do not undo completion and a finished Plan permits Reopen task", async (t) => {
 	const h = await harness(t), sibling = (await h.edit((s) => s.createWork({ title: "Independent B", plan: { planId: h.planId, revision: h.plan().revision } }))).value;
 	const plan = structuredClone(h.plan()), other = structuredClone(h.snapshot().works[sibling.id]);
-	await h.say("Deliver task one", [call("local-ready", "pair_report", { status: "implemented", summary: "Ready", checks: "Fixture", commitMessage: "fix: local delivery" })]);
+	await h.say("Deliver task one", [call("local-ready", "pair_report", { status: "reviewed", findings: "Task one has no unresolved project decisions." })]);
 	await h.pick("Complete task", true);
 	assert.deepEqual(h.record().completedTasks, ["1"]); assert.deepEqual(h.plan(), plan); assert.deepEqual(h.snapshot().works[sibling.id], other);
 	const taskList = () => h.draw().map((line) => stripTerminalSequences(line).split("┆")[0].trimEnd()).join("\n");
@@ -305,7 +311,7 @@ for (const kind of ["outlined", "linked"] as const) test(`${kind} Work offers pa
 	for (const [i, name] of (kind === "linked" ? ["First", "Second"] : ["One", "Two"]).entries()) {
 		if (i || kind === "outlined") await h.pick(`${i + 1}  ${name}`);
 		assert.doesNotMatch(footer(), /Finish Work/);
-		await h.say(`Deliver ${name}`, [call(`handback-${i}`, "pair_report", { status: "implemented", summary: `${name} is ready.`, checks: "Fixture check only", commitMessage: `feat: deliver ${name}` })]);
+		await h.say(`Deliver ${name}`, [call(`handback-${i}`, "pair_report", { status: "reviewed", findings: `${name} is ready: its outline specifies the expected result.` })]);
 		assert.doesNotMatch(h.text(), /╌╌ Next/); assert.match(footer(), /Complete task/);
 		await h.say("Please explain the change", [{ type: "text", text: "A follow-up does not accept the task." }]);
 		assert.match(footer(), /Complete task/); h.key("c"); await h.turn();
@@ -321,12 +327,15 @@ for (const kind of ["outlined", "linked"] as const) test(`${kind} Work offers pa
 	assert.match(footer(), /Finish Work/); assert.equal(h.state.contracts.length, turns); assert.deepEqual(h.errors, []);
 });
 
-test("new completed reports require commit text and incomplete reports cannot offer it", async (t) => {
+test("code handbacks require commit text and read-only handbacks require findings instead", async (t) => {
 	const h = await harness(t);
 	for (const [id, params, error] of [
 		["missing", { status: "implemented" }, /requires a nonblank commitMessage/],
 		["blank", { status: "implemented", commitMessage: "   " }, /requires a nonblank commitMessage/],
 		["blocked-commit", { status: "blocked", commitMessage: "fix: not complete" }, /incomplete report cannot include/],
+		["no-changes", { status: "implemented", commitMessage: "chore: review only" }, /read-only work use reviewed with findings/],
+		["no-findings", { status: "reviewed" }, /actual findings/],
+		["review-commit", { status: "reviewed", findings: "The config is missing.", commitMessage: "chore: review only" }, /not implementation fields/],
 	] as const) {
 		await h.say("Report this request", [call(id, "pair_report", { ...params, summary: "Not saved", checks: "No checks run" })]);
 		assert.equal(h.result(id).isError, true); assert.match(JSON.stringify(h.result(id).content), error);
@@ -344,7 +353,7 @@ test("new completed reports require commit text and incomplete reports cannot of
 	const chatText = () => h.draw().map((line) => { const parts = stripTerminalSequences(line).split("┆"); return parts.length > 1 ? parts[1] : parts[0]; }).join(" ").replace(/\s+/g, " ");
 	for (const line of nextSteps) assert.ok(chatText().includes(line), h.text());
 	assert.ok(h.work().history!.every((entry) => entry.who !== "You" || !nextSteps.some((line) => entry.text?.includes(line))), "guidance is a system note, not a user bubble");
-	await h.say("Finish after the decision", [call("complete", "pair_report", { status: "implemented", summary: "Finished", checks: "No checks needed", commitMessage: "  fix: finish the task\n\nKeep explicit acceptance.\n" })]);
+	await h.say("Finish after the decision", [call("complete", "pair_report", { status: "implemented", summary: "Finished", checks: "No checks needed", commitMessage: "  fix: finish the task\n\nKeep explicit acceptance.\n", changes: [{ path: "a.txt", why: "The completed change" }] })]);
 	assert.equal(h.result("complete").isError, false); assert.equal(h.result("complete").details.report.commitMessage, "fix: finish the task\n\nKeep explicit acceptance.");
 	assert.match(textOf(h.result("complete")), /^Commit message:\nfix: finish the task/);
 	assert.match(h.text(), /I’ve finished the work on this task\./);

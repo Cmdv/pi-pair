@@ -30,7 +30,7 @@ export function workActions(c: Ctx, busy = workBusy(c)): string[] {
 	const context = record.contexts[record.selectedContextId], plan = entry.onPlan ? presentedPlan(shell, ctx.cwd, entry.id) : undefined;
 	const unavailable = eligibility(record, { ...context, participates: true }, plan, model ? "implement" : "guide");
 	// An earlier task handback keeps acceptance available; it never grants model/tool authority.
-	const handedBack = progress?.outcome === "ready" || reports.some((item) => item.report?.status === "implemented");
+	const handedBack = progress?.outcome === "ready" || reports.some((item) => item.report!.status !== "blocked");
 	const finish = task ? ["Complete task"] : [openTaskWarning(record, plan) ? "Finish Work…" : "Finish Work"];
 	if (unavailable) return handedBack && task ? finish : [];
 	if (!progress?.started && !handedBack) return task ? ["Start task"] : [];

@@ -96,7 +96,7 @@ test("a card question sent while Pi works reaches that card's own chat later, an
 	const h = await harness(t), said = (text: string) => ({ type: "text", text });
 	await h.say("Leave two notes", [call("read", "read", { path: "a.txt" })], [call("one", "pair_card", { path: "a.txt", start_line: 1, text: "# First note\nAbout line one.", kind: "explain" })],
 		[call("two", "pair_card", { path: "a.txt", start_line: 1, text: "# Second note\nAbout the rest.", kind: "explain" })],
-		[call("done", "pair_report", { status: "implemented", summary: "Notes left.", checks: "Fixture", commitMessage: "docs: leave notes" })]);
+		[call("done", "pair_report", { status: "reviewed", findings: "The first note explains line one; the second covers the rest of a.txt." })]);
 	const first = h.result("one").details.card.id, second = h.result("two").details.card.id;
 	const busy = h.block("release", [said("Busy request finished.")]);
 	h.state.script = [busy.step, [said("The first note explains line one.")]];

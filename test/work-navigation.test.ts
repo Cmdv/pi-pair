@@ -6,7 +6,7 @@ import { freezeAppend } from "../src/core/plans/append.ts";
 import { move } from "../src/view/shell/navigation.ts";
 import type { Rect, State } from "../src/view/shell/state.ts";
 
-const report = { status: "implemented", summary: "Delivery is implemented, not accepted.", checks: "Fixture check only", commitMessage: "feat: deliver task one" };
+const report = { status: "implemented", summary: "Delivery is implemented, not accepted.", checks: "Fixture check only", commitMessage: "feat: deliver task one", changes: [{ path: "a.txt", why: "Task one delivery" }] };
 
 test("linked Learning Work creation retains canonical Plan identity and starts learning on the first task", async (t) => {
 	const h = await harness(t, { place: "plan" }), original = h.plan();
