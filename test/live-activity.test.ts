@@ -395,7 +395,7 @@ test("Plan task Activity has six content rows while drafting and releases them o
 	assert.match(h.text(), /Try again\s+Dismiss\s+Close/); h.key(KEY.esc);
 	h.key("d"); h.key(KEY.esc); assert.match(h.text(), /Details\s+Try again/, "Esc closes Details without acknowledging the failure");
 	assert.equal(h.state.contracts.length, requests);
-	h.click("Try again", true); await h.turn(); assert.equal(h.state.contracts.length, requests + 1); assert.match(h.state.contracts.at(-1)!, /Continue drafting task 1 from its current saved text/);
+	await h.settledRequest("retry task draft", () => h.click("Try again", true)); assert.equal(h.state.contracts.length, requests + 1); assert.match(h.state.contracts.at(-1)!, /Continue drafting task 1 from its current saved text/);
 	assert.equal(panel().top, -1); assert.doesNotMatch(h.text(), /Details\s+Try again/, "the retry's success clears the failure"); assert.deepEqual(h.errors, []);
 });
 

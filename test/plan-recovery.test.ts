@@ -19,7 +19,7 @@ test("a failed task keeps its draft, hides the error behind Details and Try agai
 	h.key("d"); assert.match(h.text(), /ENOENT|No such file/); h.key(KEY.esc);
 	assert.equal(h.state.contracts.length, requests); assert.deepEqual(h.plan().tasks[0], saved);
 	h.state.script = [[call("recovered-brief", "pair_plan_write", { kind: "task", id: "1", brief: "## Delivery\n\nCheck the saved outcome." })], [finished]];
-	h.key("t"); await until(() => !!h.result("recovered-brief") && !h.session.isStreaming, "fresh task continuation"); await h.turn();
+	await h.settledRequest("fresh task continuation", () => h.key("t"));
 	assert.equal(h.result("recovered-brief").isError, false); assert.match(h.state.contracts[requests], /Continue drafting task 1 from its current saved text, brief and answers/);
 	assert.equal(h.session.messages.filter((message) => message.role === "toolResult" && message.toolCallId === "missing-read").length, 1);
 	assert.equal(h.plan().tasks[0].text, saved.text); assert.deepEqual(h.plan().tasks[0].questions, saved.questions);
@@ -63,7 +63,7 @@ test("an unfinished outline retries from the saved goal and task IDs without rep
 	h.key("d"); assert.match(h.text(), /Saved: task name and draft text/); h.key(KEY.esc);
 	const before = structuredClone(h.snapshot().plans[record.id]), requests = h.state.contracts.length;
 	h.state.script = [[call("outline-ready", "pair_plan_write", { kind: "ready" })], [finished]];
-	h.key("t"); await until(() => !!h.result("outline-ready") && !h.session.isStreaming, "fresh outline continuation"); await h.turn();
+	await h.settledRequest("fresh outline continuation", () => h.key("t"));
 	assert.equal(h.result("outline-ready").isError, false); assert.equal(h.snapshot().plans[record.id].initialOutline, "ready");
 	assert.match(h.state.contracts[requests], /Continue the unfinished Plan outline/); assert.match(h.state.contracts[requests], /Keep my original goal/);
 	assert.deepEqual(h.snapshot().plans[record.id].tasks, before.tasks); assert.doesNotMatch(centre(h), recovery);

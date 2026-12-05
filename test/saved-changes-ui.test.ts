@@ -69,12 +69,12 @@ for (const kind of ["try", "work"] as const) test(`${kind}: named bytes wake the
 
 for (const kind of ["try", "work"] as const) test(`${kind}: a completed failure dims against assessed bytes, then another save permits a pass and survives restart`, async (t) => {
 	const { h, record, step, feedback, press, e } = await surface(t, kind);
-	h.write("a.txt", "failed bytes\n"); await active(h); h.state.script = [feedback(false, "failed"), []]; press();
-	await until(() => !!h.result("failed") && !h.session.isStreaming); await h.turn(); assert.equal(h.result("failed")?.isError, false, h.result("failed")?.content?.[0]?.text);
+	h.write("a.txt", "failed bytes\n"); await active(h); h.state.script = [feedback(false, "failed"), []];
+	await h.settledRequest("failed assessment", press); assert.equal(h.result("failed")?.isError, false, h.result("failed")?.content?.[0]?.text);
 	if (kind === "try") { assert.equal(step().check.attempts.at(-1)?.state, "failed"); assert.equal(step().check.attempts.at(-1)?.snapshot["a.txt"].text, "failed bytes\n"); }
 	await dim(h); const turns = h.state.contracts.length; press(); await h.turn(); assert.equal(h.state.contracts.length, turns);
-	h.write("a.txt", "passing bytes\n"); await active(h); h.state.script = [feedback(true, "passed"), []]; press();
-	await until(() => !!h.result("passed") && !h.session.isStreaming); await h.turn(); assert.equal(h.result("passed")?.isError, false, h.result("passed")?.content?.[0]?.text); await dim(h);
+	h.write("a.txt", "passing bytes\n"); await active(h); h.state.script = [feedback(true, "passed"), []];
+	await h.settledRequest("passing assessment", press); assert.equal(h.result("passed")?.isError, false, h.result("passed")?.content?.[0]?.text); await dim(h);
 	if (kind === "try") {
 		assert.equal(step().check.attempts.at(-1)?.state, "passed"); assert.equal(record().contexts[record().selectedContextId].lessonPath?.position, 0);
 		const other = record().contexts[record().selectedContextId].lessonPath!.lessons[0].steps[1]; assert.ok(other.kind === "try" && other.check.attempts.length === 0);
@@ -120,7 +120,7 @@ for (const appearance of ["dark", "light"] as const) test(`Try saved/unchanged/f
 	initTheme(appearance); t.after(() => initTheme("dark")); const { h, feedback, press } = await surface(t, "try"); assert.equal(h.theme.appearance, appearance);
 	for (const state of ["unchanged", "saved", "failed"] as const) {
 		if (state === "saved") { h.write("a.txt", "saved for review\n"); await active(h); }
-		if (state === "failed") { h.state.script = [feedback(false, "layout-fail"), []]; press(); await until(() => !!h.result("layout-fail") && !h.session.isStreaming); await h.turn(); await dim(h); }
+		if (state === "failed") { h.state.script = [feedback(false, "layout-fail"), []]; await h.settledRequest("layout assessment", press); assert.equal(h.result("layout-fail")?.isError, false); await dim(h); }
 		for (const [width, height] of [[100, 30], [120, 40]]) {
 			h.resize(height - h.nativeDock(width).split("\n").length); const lines = h.draw(width), text = lines.map(stripTerminalSequences).join("\n"), complete = h.text(width).split("\n");
 			assert.ok(complete.length <= height && complete.every((line) => visibleWidth(line) <= width));

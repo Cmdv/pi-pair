@@ -106,20 +106,20 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 	h.state.script = [[call("code-teaching", "pair_lesson", { action: "teach", cards: [{ title: "Lesson", body: "Apply rebinding while preserving the other association. Implementation is a separate request." }] })],
 		[call("read-source", "read", { path: "a.txt" })], [call("guidance", "pair_card", { path: "a.txt", start_line: 1, text: "Change one binding while preserving the other association.", kind: "guidance" })],
 		async () => [call("link", "pair_lesson", { action: "code", card: Object.values(e.work().cards)[0].id, expect: ["Changes one binding and keeps the other."] })], []];
-	h.click("Write lesson", true); await until(() => !!h.result("link") && !h.session.isStreaming); await h.turn(); assert.equal(path().position, 1); assert.equal(h.result("link")?.isError, false);
+	await h.settledRequest("write coding lesson", () => h.click("Write lesson", true)); assert.equal(path().position, 1); assert.equal(h.result("link")?.isError, false);
 	assert.deepEqual(current().steps.map((step) => step.kind), ["read", "try"]);
 	const original = structuredClone(Object.values(e.work().cards)[0]);
 	h.write("a.txt", "saved application preserving the other binding\n");
 	// A passing check settles evidence but only explicit Next asks for step 3.
 	h.state.script = [[call("assess", "pair_lesson", { action: "assess", passed: true, feedback: "The saved artifact changes one association independently." })], []];
-	e.code(); await until(() => h.text().includes("Saved change found in a.txt.")); h.key("k"); await until(() => code().attempts.at(-1)?.state === "passed" && !h.session.isStreaming); await h.turn();
+	e.code(); await until(() => h.text().includes("Saved change found in a.txt.")); await h.settledRequest("check saved code", () => h.key("k")); assert.equal(code().attempts.at(-1)?.state, "passed");
 	assert.equal(path().position, 1); const turnsBeforePrediction = h.state.contracts.length;
 	h.click("Next lesson", true); await h.turn(); assert.equal(path().position, 2); assert.equal(current().state, "untaught");
 	assert.equal(h.state.contracts.length, turnsBeforePrediction);
 	h.state.script = [[call("prediction", "pair_lesson", { action: "teach", content: [{ kind: "read", title: "Lesson", body: "Predict which association survives." }] })], [call("question", "pair_lesson", { action: "question", question: {
 		text: "Which association changes when x is rebound?", correct: 1, options: [{ text: "Both associations", feedback: "Rebinding does not mutate both associations." }, { text: "Only x's association", feedback: "Only the rebound name changes; the other association survives." }],
 	} })], []];
-	h.click("Write lesson", true); await until(() => !!h.result("question") && !h.session.isStreaming); await h.turn();
+	await h.settledRequest("write prediction lesson", () => h.click("Write lesson", true));
 	assert.equal(h.result("question")?.isError, false); assert.equal(code().attempts.at(-1)!.state, "passed");
 	assert.deepEqual(e.work().cards[original.id].code, original.code); assert.deepEqual(e.work().cards[original.id].baselines, original.baselines);
 	assert.equal(Object.values(e.record().evidence).find((item) => item.kind === "code")!.authorship, "unknown");

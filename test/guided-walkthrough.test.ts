@@ -5,6 +5,7 @@ import { checkJourney, currentStep, journeyFor, planPath, readNext, teachStep } 
 import { defaultSettings } from "../src/core/work/profile.ts";
 import { checkWork, emptyWork, type Work } from "../src/core/work/work.ts";
 import { call, KEY, learning, open, until } from "./fixtures/learning.ts";
+import { shellAction } from "./fixtures/ui-completion.ts";
 const read = { title: "Follow startup", expectation: "read" as const };
 const setup = (driver: "user" | "model" = "user"): Work => ({ ...emptyWork({ ...defaultSettings(), driver, learning: "explain" }), lesson: { goal: "Understand startup", depth: "lesson" } });
 
@@ -47,7 +48,7 @@ for (const driver of ["user", "model"] as const) for (const linked of [false, tr
 	const path = () => e.work().lessonPath!, first = () => path().lessons[0];
 	h.state.script = [[call("walkthrough-plan", "pair_lesson", { action: "plan", basis: "Trace the requested startup example", evidence: [], lessons: [{ title: read.title }, { title: "Follow the connection" }] })],
 		[call("walkthrough-teach", "pair_lesson", { action: "teach", content: [{ kind: "code", title: "Entry point", body: "The program starts here.", at: { path: "a.txt", start_line: 1, end_line: 1 } }, { kind: "read", title: "Configuration", body: "Configuration determines the next connection." }] })], []];
-	h.click("Start learning", true); await until(() => !!h.result("walkthrough-teach") && !h.session.isStreaming); await h.turn();
+	await h.settledRequest("walkthrough teaching", () => h.click("Start learning", true));
 	assert.equal(h.result("walkthrough-plan")?.isError, false); assert.equal(h.result("walkthrough-teach")?.isError, false);
 	assert.equal(e.path(), undefined, "new teaching is native, not a legacy journey");
 	assert.deepEqual(path().evidence, []); assert.equal(path().position, 0); assert.equal(first().steps.length, 2);
@@ -69,7 +70,7 @@ for (const driver of ["user", "model"] as const) for (const linked of [false, tr
 	assert.equal(h.state.contracts.length, turns, "Next opens the untaught Lesson without asking the model");
 	assert.equal(path().lessons[1].state, "untaught");
 	h.state.script = [[call("next-reading", "pair_lesson", { action: "teach", content: [{ kind: "read", title: "Connection", body: "The parsed configuration supplies the connection details." }] })], []];
-	h.click("Write lesson", true); await until(() => !!h.result("next-reading") && !h.session.isStreaming); await h.turn();
+	await h.settledRequest("next reading", () => h.click("Write lesson", true));
 	assert.equal(h.result("next-reading")?.isError, false); assert.equal(path().lessons[1].state, "taught");
 	assert.deepEqual(e.record().evidence, {}); assert.equal(e.record().completedTasks, undefined);
 	await open(h, e.id); assert.equal(path().position, 1); assert.equal(first().steps.length, 2);
@@ -81,10 +82,16 @@ for (const editor of [false, true]) test(`Enter on a code-linked read card ${edi
 	const e = await learning(t, { approach: "explain", editor }), { h } = e;
 	await e.save((w) => planPath(w, e.task, 0, "Trace the source", [], [read]));
 	await e.save((w) => teachStep(w, e.task, 1, e.step().id, [{ title: "Entry", body: "Look at this saved line.", at: { path: "a.txt", start_line: 1, end_line: 1 } }]));
-	e.go("Open step"); assert.match(h.text(), /a\.txt:1/); assert.match(h.text(), /Enter opens the real file/);
-	h.key(KEY.enter); await h.turn();
-	if (editor) assert.deepEqual(h.state.views.find(([name]) => name === "open_location")?.[1], { path: "a.txt", start_line: 1, end_line: 1 });
-	else { assert.match(h.text(), /Connect your editor to open files/); assert.match(h.text().replace(/\s+/g, " "), /Start Pair from VS Code or Emacs/); }
+	const preview = shellAction(t, "showRange", () => e.go("Open step"));
+	if (editor) await preview; else await assert.rejects(preview, /No supporting editor/);
+	assert.match(h.text(), /a\.txt:1/); assert.match(h.text(), /Enter opens the real file/);
+	if (editor) {
+		await shellAction(t, "editAt", () => h.key(KEY.enter));
+		assert.deepEqual(h.state.views.slice(-2), [["open_location", { path: "a.txt", start_line: 1, end_line: 1 }], ["clear", { all: true }]]);
+	} else {
+		h.key(KEY.enter); await until(() => h.text().includes("Connect your editor to open files"), "open refusal");
+		assert.match(h.text().replace(/\s+/g, " "), /Start Pair from VS Code or Emacs/);
+	}
 	assert.equal(e.path()!.position, 0); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 

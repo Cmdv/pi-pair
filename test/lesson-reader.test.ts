@@ -6,7 +6,7 @@ import { initTheme } from "../node_modules/@earendil-works/pi-coding-agent/dist/
 import { learning, KEY, until } from "./fixtures/learning.ts";
 import { savedLessons } from "./saved-lesson-fixtures.ts";
 import { scope } from "./workspace-fixtures.ts";
-const pause = async (h: { turn(): Promise<unknown> }) => { await h.turn(); await new Promise((r) => setTimeout(r, 50)); };
+import { shellAction } from "./fixtures/ui-completion.ts";
 async function reader(t: TestContext, editor = false, past = false) {
 	const e = await learning(t, { editor }), { h } = e;
 	h.write("a.txt", "SOURCE_BYTES_NOT_A_LESSON_PREVIEW\n");
@@ -19,7 +19,7 @@ async function reader(t: TestContext, editor = false, past = false) {
 		if (past) path.lessons.push({ id: "now", title: "Current reading", state: "taught", steps: [{ id: "now-text", title: "Current text", kind: "read", body: "The next saved lesson." }] }, { id: "later", title: "Future topic", state: "untaught", steps: [] });
 		await store.saveLocal(scope(store, e.id), delta);
 	});
-	h.key("l"); h.click("1  Trace and apply"); await pause(h); return e;
+	h.key("l"); h.click("1  Trace and apply"); return e;
 }
 const plain = (h: Awaited<ReturnType<typeof reader>>["h"], width = 130) => h.draw(width).map(stripTerminalSequences);
 
@@ -56,20 +56,20 @@ test("arrows, Tab, click and paging keep Step selection and text scroll independ
 test("selecting Code previews a real range, Enter opens it, and prose never becomes an inline source preview", async (t) => {
 	const e = await reader(t, true), { h } = e, before = structuredClone(e.record());
 	assert.equal(h.state.views.filter((v: any) => v[0] === "show").length, 0);
-	h.click("Find the binding"); await pause(h);
+	await shellAction(t, "showRange", () => h.click("Find the binding"));
 	const show = h.state.views.find((v: any) => v[0] === "show") as any;
 	assert.deepEqual(show[1].ranges, [{ path: "a.txt", start_line: 1, end_line: 1 }]);
 	assert.doesNotMatch(h.text(), /SOURCE_BYTES_NOT_A_LESSON_PREVIEW|PRIVATE_TRY_KEY|OTHER_FEEDBACK/);
 	const opened = () => h.state.views.filter((v: any) => v[0] === "open_location").length;
-	assert.equal(opened(), 0); h.key(KEY.enter); await pause(h); assert.equal(opened(), 1);
-	h.key("<"); await pause(h); assert.equal((h.state.views.at(-1) as any)[0], "clear");
+	assert.equal(opened(), 0); await shellAction(t, "editAt", () => h.key(KEY.enter)); assert.equal(opened(), 1);
+	await shellAction(t, "clearHighlight", () => h.key("<")); assert.equal((h.state.views.at(-1) as any)[0], "clear");
 	assert.deepEqual(e.record(), before); assert.deepEqual(h.errors, []);
 });
 
 test("Code selection and Enter explain missing editor support without fabricating a preview", async (t) => {
 	const e = await reader(t), { h } = e, before = structuredClone(e.record());
-	h.key(">"); await pause(h); assert.match(h.text(), /No supporting editor|Connect.*editor/);
-	assert.equal(h.state.views.length, 0); h.key(KEY.enter); await pause(h);
+	h.key(">"); await until(() => /No supporting editor|Connect.*editor/.test(h.text()), "preview refusal");
+	assert.equal(h.state.views.length, 0); h.key(KEY.enter); await until(() => /Pair error[\s\S]*editor/i.test(h.text()), "open refusal");
 	assert.match(h.text(), /Pair error[\s\S]*editor/i, "opening without an editor is explicitly refused");
 	assert.deepEqual(e.record(), before);
 });
@@ -78,7 +78,7 @@ test("past Questions and Tries remain read-only and future Lessons cannot be ent
 	const e = await reader(t, false, true), { h } = e, before = structuredClone(e.record());
 	h.key(">"); h.key(">"); assert.match(h.text(), /Try/); assert.doesNotMatch(h.text(), /Check my changes/);
 	h.key(">"); assert.match(h.text(), /Question/); assert.match(h.text(), /Not correct\./); assert.doesNotMatch(h.text(), /Choose answer/);
-	h.key(KEY.enter); await pause(h); assert.deepEqual(e.record(), before); assert.equal(h.state.contracts.length, 0);
+	h.key(KEY.enter); assert.deepEqual(e.record(), before); assert.equal(h.state.contracts.length, 0);
 	h.key(KEY.left); h.click("3 Future topic"); assert.match(h.text(), /Later lesson/); h.key(KEY.esc);
 	assert.match(h.text(), /Question/); assert.deepEqual(e.record(), before);
 	h.key(KEY.esc); assert.match(h.text(), /Task chat/); assert.deepEqual(h.errors, []);

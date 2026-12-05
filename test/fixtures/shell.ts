@@ -198,6 +198,16 @@ export async function harness(t: TestContext, { editor = false, editorName = "fi
 		plan: () => fresh.loadPlan(cwd, planId), work: () => fresh.loadWork(cwd, workId),
 		setSettings: async (change: object) => { const work = fresh.workRecord(cwd, workId); await edit((storage) => storage.updateWork({ workId, revision: work.revision }, { profile: fresh.profileOf({ ...fresh.settingsOf(work.profile), ...change }, work.profile) })); },
 		result: (id: string) => session.messages.find((message: any) => message.role === "toolResult" && message.toolCallId === id) as any,
+		/** Arm before the gesture: idle can precede dispatch, and a tool result can precede Pair's settlement writes. */
+		async settledRequest(description: string, gesture: () => void) {
+			let started = false, settled = false;
+			const unsubscribe = session.subscribe(event => {
+				if (event.type === "agent_start") started = true;
+				if (started && event.type === "agent_settled") settled = true;
+			});
+			try { gesture(); await until(() => settled, `${description} to settle`); }
+			finally { unsubscribe(); }
+		},
 		turn: async () => { for (let i = 0; i < 4; i++) { await tick(); await session.waitForIdle(); } },
 		async say(message: string, ...script: Step[]) { state.script = script; await session.prompt(message); await h.turn(); },
 		click(label: string, last = false) {
