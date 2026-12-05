@@ -75,7 +75,7 @@ export function workspaceList(c: Ctx, nav: Nav, rows: ListRow[], folded: boolean
 	sheet.stickyRects = [{ id: "fold:cards", x: folded ? 1 : w, y: 0, w: 1, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("cards") }];
 	for (const row of rows) {
 		const mark = isOn(c, row.id) ? p.fg("controlFocus", "▌") : " ", done = row.status === "Done" || row.status === "Accepted";
-		const tone = done ? "taskGreen" : row.tone, label = row.id === "work-setup" ? "" : row.name.split(" ", 1)[0], glyph = p.bold(p.fg(tone ?? "muted", row.glyph));
+		const tone = done ? "taskGreen" : row.tone, label = row.name.split(" ", 1)[0], glyph = p.bold(p.fg(tone ?? "muted", row.glyph));
 		const name = (text: string) => row.current ? p.bold(p.fg(done ? "muted" : "text", text)) : p.fg(done ? "muted" : "text", text);
 		// One line per task, truncated; its state word sits beneath it in the state's colour.
 		const gap = W(label) + 2 < w ? " " : ""; // Keep both digits in the four-cell rail.

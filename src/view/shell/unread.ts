@@ -14,11 +14,10 @@ export function replyHome({ home, scope }: Pick<Run, "home" | "scope">): Home {
 /** Questions may open at their destination, never over a different task or a draft elsewhere. */
 export function atQuestion(s: State, target: Home, home: Home) {
 	if (s.previewProject) return false;
-	if (target.key === "route") return s.place === "work" && !s.workTask && s.routes?.work?.workId === target.subject;
 	return s.place === target.place && unreadKey(target) === unreadKey(home);
 }
 
-/** A reply is no longer actionable if its saved destination is gone or its setup is settled. */
+/** A reply is actionable only while its conversation still exists. */
 export function pendingDestination(state: Workspace, home: Home): boolean {
 	if (home.key === "talk") return true;
 	if (!home.subject) return false;
@@ -28,7 +27,7 @@ export function pendingDestination(state: Workspace, home: Home): boolean {
 	}
 	const work = state.works[home.subject];
 	if (!work) return false;
-	if (home.key === "route") return work.profile.learning.enabled;
+	if (home.key !== "work" && home.key !== "learn") return false;
 	const context = home.contextId && work.contexts[home.contextId];
 	if (!context) return false;
 	if (home.key !== "learn") return !home.card || work.cards[home.card]?.contextId === context.id;

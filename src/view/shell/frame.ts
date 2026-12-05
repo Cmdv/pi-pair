@@ -44,7 +44,7 @@ export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 	const native = open?.work.lessonPath ? nativeLessonOf(display) : undefined;
 	const direct = native?.lesson ? readingOf(display) : undefined, selected = !lessonChat ? direct?.selected : undefined;
 	const lesson = !lessonChat && open?.passage && (open.thread.lesson || card && !open.card?.reference) ? open.passage.id : undefined;
-	return { place: c.s.place, ...(subject ? { subject } : {}), ...(route?.kind === "work" ? { contextId: display.shell.work(c.ctx.cwd).origin?.contextId ?? route.contextId } : {}), preview: !ownsView(c) && subject?.kind !== "work", ...(c.s.place === "work" && subject?.learning && !c.s.workTask && !c.s.workCards ? { setup: true } : {}), ...(task ? { task: { id: task.id, name: task.name } } : {}),
+	return { place: c.s.place, ...(subject ? { subject } : {}), ...(route?.kind === "work" ? { contextId: display.shell.work(c.ctx.cwd).origin?.contextId ?? route.contextId } : {}), preview: !ownsView(c) && subject?.kind !== "work", ...(task ? { task: { id: task.id, name: task.name } } : {}),
 		...(native?.lesson ? { pathId: native.path!.id, step: native.index + 1, lesson: native.lesson.id, ...(selected ? { stepId: selected.id } : {}), lessonLabel: selected ? `Step ${direct!.steps.indexOf(selected) + 1} · ${safeText(selected.title)}` : `Lesson ${native.index + 1} · ${safeText(native.lesson.title)}` } : {}),
 		...(open?.step ? { step: open.stepIndex + 1, stepId: open.step.id, lessonLabel: !lessonChat && open.card ? `Step ${open.card.n} · ${safeText(open.card.title)}` : `Lesson ${open.stepIndex + 1} · ${safeText(open.step.title)}`, ...(lesson ? { lesson } : {}), ...(card && open.card?.reference ? { reference: true as const } : {}) } : {}), ...(card ? { card } : {}) };
 }
@@ -115,7 +115,6 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const state = s.replyHomes.size || s.ask ? snapshot(ctx.cwd) : undefined;
 	for (const [key, target] of s.replyHomes) {
 		if (state && !pendingDestination(state, target)) { s.replyHomes.delete(key); s.unread.delete(key); }
-		else if (visible && target.key === "route" && !s.modal && atQuestion(s, target, home)) acknowledgeReply(s.unread, target, s.replyHomes);
 	}
 	const question = s.ask && !s.ask.seen && (!state || pendingDestination(state, s.ask.home)) ? s.ask.home : undefined;
 	const pending = s.modal ? [] : [...s.replyHomes.values()].reverse();
@@ -208,6 +207,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		// A chat, and a folded conversation's rail, run to the screen's edge without the lane's gutter.
 		const key = part.scrollKey ?? scrollKey(pc, part.scrollAs ?? area), overlay = workspace || part.chat || name === "side" && (!!sheet.side?.chat || sheet.side?.area === "talkrail");
 		// Small terminals lose heading spacing before content, and retain the final status row.
+		const tail = rows >= 2 ? part.tailAction : undefined;
+		if (tail) rows--; // Keep a real, non-scrolling row for the local button, even on a short screen.
 		const heading = headingRows(part, rows);
 		const stickyH = heading.length, sticky = heading.map(({ line }) => fitTo(line, width) + (overlay ? "" : " "));
 		if (area !== "talkrail" && width > 0 && rows > 0) {
@@ -288,11 +289,16 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 			: height(content.slice(0, rows), rows).map((line) => fitTo(line, width) + (overlay ? "" : " "));
 		const reading = !s.chatFocus ? part.rects.find((rect) => rect.focusGutter && rect.id === s.sel[s.place]) : undefined;
 		const focused = reading ?? (s.chatFocus === name ? message : undefined);
-		if (!focused || !p.active || s.prompt) return [...sticky, ...lines];
 		const cursor = t.style("▌", { fg: paletteFor(t).control.focus });
 		// Compositing drops a full-width row's closing reset; without it the row's background runs on past the divider.
-		return [...sticky, ...lines.map((line, i) => first + i >= focused.y && first + i < focused.y + focused.h
-			? `${compositeTuiLine(line, cursor, focused.x, 1, drawW)}\x1b[0m` : line)];
+		const painted = focused && p.active && !s.prompt ? lines.map((line, i) => first + i >= focused.y && first + i < focused.y + focused.h
+			? `${compositeTuiLine(line, cursor, focused.x, 1, drawW)}\x1b[0m` : line) : lines;
+		if (tail) {
+			const at = Math.min(content.length, rows);
+			painted.splice(at, 0, fitTo(tail.lines[0], drawW));
+			for (const r of tail.rects) { const hit = { ...r, x: left + r.x, y: top + at, w: Math.min(r.w, width - r.x), scroll: key }; navRects.push(hit); rects.push(hit); }
+		}
+		return [...sticky, ...painted];
 	};
 	for (const r of sheet.headRects ?? []) if (r.y < headH) { const hit = { ...r, x: inset + r.x, y: headerH + r.y }; navRects.push(hit); rects.push(hit); }
 	const lanesH = mainBodyH - headH, lanesTop = headerH + headH;
@@ -300,14 +306,14 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	if (sheet.stepReader && lanesH >= 6) {
 		const { list, text } = sheet.stepReader, width = mainW - railOff, left = inset + railOff;
 		const listH = Math.min(Math.max(2, list.lines.length + 1), Math.max(3, Math.floor(lanesH / 3)));
-		const textH = Math.max(2, lanesH - listH - 2);
-		body = [...lane(list, "main", left, width, listH, lanesTop, "steps"), fitTo("", width), ...lane(text, "main", left, width, textH, lanesTop + listH + 1, "reading"), fitTo("", width)];
+		const trailing = text.tailAction ? 0 : 1, textH = lanesH - listH - 1 - trailing;
+		body = [...lane(list, "main", left, width, listH, lanesTop, "steps"), fitTo("", width), ...lane(text, "main", left, width, textH, lanesTop + listH + 1, "reading"), ...(trailing ? [fitTo("", width)] : [])];
 		const cue = (at: number, label: string) => { if (body[at] !== undefined) body[at] = compositeTuiLine(body[at], p.fg("muted", label), Math.max(0, width - W(label)), W(label), width); };
 		const listKey = list.scrollKey!, textKey = text.scrollKey!;
 		if ((s.scroll[listKey] ?? 0) > 0) cue(0, " ↑ more ");
 		if ((s.scroll[listKey] ?? 0) < (s.scroll[`${listKey}:end`] ?? 0)) cue(listH, " ↓ more ");
 		if ((s.scroll[textKey] ?? 0) > 0) cue(listH + 2, " ↑ more ");
-		if ((s.scroll[textKey] ?? 0) < (s.scroll[`${textKey}:end`] ?? 0)) cue(body.length - 1, " ↓ more ");
+		if ((!text.tailAction || W(text.tailAction.lines[0]) + 8 <= width) && (s.scroll[textKey] ?? 0) < (s.scroll[`${textKey}:end`] ?? 0)) cue(body.length - 1, " ↓ more ");
 	} else body = lane(sheet.stepReader?.text ?? sheet, "main", inset + railOff, mainW - railOff, lanesH, lanesTop, sheet.area ?? "main");
 	if (workspace) body = body.map((line) => fitTo(line, mainW - railOff));
 	body.push(...activity.map((line) => fitTo(line, mainW - railOff) + (workspace || sheet.chat ? "" : " ")),
@@ -346,7 +352,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		// A dropdown floats over its owning form, retaining that form's draft and cursor.
 		if (dropdown?.returnSettings || dropdown?.returnSetup) {
 			// Rendering the Settings backdrop rebuilds controls. Keep the live parent's action callbacks bound to live state.
-			const setup = dropdown.returnSetup, form = setup?.draft ?? { ...dropdown.returnSettings! }, width = Math.max(20, Math.min(setup ? 76 : 110, w - 6));
+			const setup = dropdown.returnSetup, form = setup?.draft ?? { ...dropdown.returnSettings! }, width = Math.max(20, Math.min(110, w - 6));
 			const parent = { ...pc, openDropdown: dropdown.anchor, dropdownPreview: s.modalSel, p: painter(t, true, "settings"), s: { ...s, sel: { ...s.sel }, modal: form, modalSel: setup?.selected ?? s.modalSel } };
 			const card = modalCard(parent, width, bodyH, nav), state = { top: setup?.top ?? dropdown.returnSettings!.top, end: 0, rows: 0 };
 			const shown = modalViewport(parent.p, card, width, bodyH, state, { target: `opt:${parent.s.modalSel}`, reveal: true, owner: setup?.draft ?? dropdown.returnSettings });
@@ -360,7 +366,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		const questionModal = s.modal.kind === "ask" || s.modal.kind === "grade";
 		// Questions use a fixed share of the whole Pair window, bounded by its page area.
 		const modalH = bounds ? bounds.h : questionModal ? Math.min(bodyH, Math.max(1, Math.floor(h * .55))) : bodyH;
-		const mp = painter(t, true, pageColour(s.place, s.modal)), mw = bounds ? bounds.w : Math.max(20, Math.min(isListModal(s.modal) || s.modal.kind === "action-panel" || s.modal.kind === "settings" || s.modal.kind === "review" ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: mp, w }, mw, modalH, nav);
+		const mp = painter(t, true, pageColour(s.place, s.modal)), mw = bounds ? bounds.w : Math.max(20, Math.min(isListModal(s.modal) || s.modal.kind === "action-panel" || s.modal.kind === "settings" || s.modal.kind === "work-setup" || s.modal.kind === "review" ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: mp, w }, mw, modalH, nav);
 		const selected = s.modal.kind === "form" ? s.modal.field : s.modalSel, tab = s.modal.kind === "ask" || s.modal.kind === "plan-brief" ? s.modal.tab : undefined;
 		const state = { top: s.scroll.modal ?? 0, end: 0, rows: 0, choice: s.scroll.modalChoice, tab: s.scroll.modalTab };
 		const shown = modalViewport(mp, card, mw, modalH, state, { choice: selected, tab, owner: bounds ? undefined : s.modal,

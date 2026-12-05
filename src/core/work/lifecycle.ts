@@ -15,7 +15,7 @@ export type RequestBinding = {
 };
 export function eligibility(work: Pick<WorkRecord, "status" | "profile" | "planId" | "outline" | "completedTasks">, context: LocalContext, plan: PlanRecord | undefined, operation: Operation): string | undefined {
 	if (operation === "progress" || operation === "append") return undefined;
-	if (operation === "teach" || operation === "assess") return work.profile.learning.enabled ? undefined : "Turn Learning On before starting teaching or assessment.";
+	if (operation === "teach" || operation === "assess") return !work.profile.learning.enabled ? "Turn Learning On before starting teaching or assessment." : context.focus === "build" ? "Turn learning on for this task first." : undefined;
 	if (operation === "feedback") return undefined;
 	if (work.status !== "open") return "Delivery is finished. Reopen Work before further implementation; learning can continue separately.";
 	if (work.planId && !plan) return "Broken live Plan reference; normal execution is blocked.";

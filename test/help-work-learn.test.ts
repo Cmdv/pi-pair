@@ -14,7 +14,7 @@ import * as store from "../src/app/workspace/queries.ts";
 import { harness, KEY, modalWords } from "./fixtures/shell.ts";
 import { learning, prepare, type Harness } from "./fixtures/learning.ts";
 import { savedLessons } from "./saved-lesson-fixtures.ts";
-import { scope, planToken } from "./workspace-fixtures.ts";
+import { scope, planToken, seedOutline } from "./workspace-fixtures.ts";
 
 function context(h: Harness, changes: Partial<State> = {}) {
 	const record = h.record();
@@ -68,10 +68,8 @@ test("Cards and local help follow driver × Plan × Learning, with both learning
 		const viewed = await h.edit(async s => {
 			const plan = s.inspect()!.plans[h.planId];
 			let work = (await s.createWork({ title: `${driver} ${linked} ${enabled} ${approach}`, profile: { ...profile, learning: { enabled: true, approach } }, ...(linked ? { plan: planToken(plan) } : {}) })).value;
-			const tasks = linked ? plan.tasks.map((task, i) => ({ taskId: task.id, focus: i ? "build" as const : "learn" as const, targets: [] }))
-				: ["1", "2"].map((id, i) => ({ taskId: id, name: i ? "Second" : "First", text: "Learn or build this result.", focus: i ? "build" as const : "learn" as const, targets: [] }));
-			await s.draftRoute(work.id, { basis: "Check each task's actual learning choice", goals: ["Understand the result"], targets: [], tasks });
-			work = (await s.settleRoute({ workId: work.id, revision: s.inspect()!.works[work.id].revision }, { status: "accepted", focus: {} })).value;
+			if (!linked) work = await seedOutline(s, work.id, ["1", "2"].map((id, i) => ({ id, name: i ? "Second" : "First", text: "Understand the result." })));
+			for (const [id, focus] of [["1", "learn"], ["2", "build"]] as const) work = (await s.setTaskFocus({ workId: work.id, revision: work.revision }, id, focus)).value;
 			work = (await s.selectTask({ workId: work.id, revision: work.revision }, linked ? planToken(s.inspect()!.plans[h.planId]) : undefined, "1")).value;
 			return (await s.updateWork({ workId: work.id, revision: work.revision }, { profile })).value;
 		});
@@ -84,16 +82,16 @@ test("Cards and local help follow driver × Plan × Learning, with both learning
 		assert.match(text, linked ? /With a Plan.*Plan does not choose those settings/ : /Without a Plan.*task list belongs to this Work/);
 		assert.match(text, driver === "user" ? /expect guidance for code you write and save/ : /expect Change notes and Code explanations/);
 		assert.match(text, /Saved cards keep their meaning when settings change.*You write.*Check my changes/);
-		if (!enabled) { assert.match(text, /Learning off: these are Work notes, not a lesson path/); assert.doesNotMatch(text, /Guided walkthrough|Guided practice/); }
-		else assert.match(text, approach === "explain" ? /Guided walkthrough.*Read explanations, which need no file.*no required quiz/ : driver === "user" ? /Guided practice.*Try exercises where you write code/ : /Guided practice.*Questions about code Pair wrote.*explicitly choose to write code yourself/);
+		if (!enabled) { assert.match(text, /Learning off: these are Work notes, not a lesson path/); assert.doesNotMatch(text, /Explain with examples|Practice with feedback/); }
+		else assert.match(text, approach === "explain" ? /Explain with examples.*Read explanations, which need no file.*no required quiz/ : driver === "user" ? /Practice with feedback.*Try exercises where you write code/ : /Practice with feedback.*Questions about code Pair wrote.*explicitly choose to write code yourself/);
 		assert.match(sections["work-role"], linked ? /With a Plan/ : /Without a Plan/);
 		assert.match(first(h, { ...view, place: "tasks" }), linked ? /new Plan task/ : /add to this Work/);
 		const settings = context(h, { ...view, modal: { kind: "settings", section: 1, controls: [], prompt: false, top: 0 } });
 		assert.deepEqual(settings.profile, profile); assert.equal(settings.dialog?.profileSource, "saved");
-		assert.match(clean(helpSections(settings)[0].paragraphs.join(" ")), new RegExp(`Saved settings: ${driver === "user" ? "You drive" : "Model drives"} · Learning ${enabled ? "on" : "off"}`));
+		assert.match(clean(helpSections(settings)[0].paragraphs.join(" ")), new RegExp(`Saved settings: Code writer: ${driver === "user" ? "Human" : "Model"} · Learning ${enabled ? "on" : "off"}`));
 		const build = first(h, { ...view, browseTask: { workId: viewed.id, id: "2" } });
-		assert.match(build, enabled ? /This task: Build.*without a lesson path/ : /Learning off: these are Work notes/);
-		assert.doesNotMatch(build, /Guided walkthrough|Guided practice/);
+		assert.match(build, enabled ? /Learning is off for this task.*turn learning back on/ : /Learning off: these are Work notes/);
+		assert.doesNotMatch(build, /Explain with examples|Practice with feedback/);
 		const learn = rail(h, { ...view, place: "learn", workCards: undefined });
 		assert.match(learn["learn-lessons"], /Read can be plain text.*Code shows a file example.*Question asks for an answer.*Try asks you to write code/);
 		assert.match(learn["learn-approach"], !enabled ? /Learning is off/ : approach === "explain" ? /Read does not need a file location/ : driver === "user" ? /coding practice usually uses Try/ : /practice normally uses Questions about code Pair wrote/);
@@ -123,21 +121,11 @@ test("goal-only Work cards explain the current driver without inventing a Plan o
 	assert.deepEqual(binding(h), owner); assert.equal(h.state.contracts.length, 0);
 });
 
-test("Learning setup distinguishes proposed, changed and accepted Learn/Build choices", async t => {
-	const e = await learning(t), { h } = e, token = () => ({ workId: e.id, revision: e.record().revision });
-	await h.edit(s => s.draftRoute(e.id, { basis: "Test focus", goals: ["Learn bindings"], targets: [], tasks: [{ taskId: "1", focus: "learn", targets: [] }, { taskId: "2", focus: "build", targets: [] }] }));
-	const draft = h.snapshot(), owner = binding(h);
-	assert.match(rail(h)["learn-approach"], /Guided practice/);
-	assert.match(first(h), /Proposed, not accepted\. 1 Learn · 1 Build/);
-	assert.match(first(h, { routeFocus: { "1": "build" } }), /0 Learn · 2 Build/);
-	assert.deepEqual(h.snapshot(), draft); assert.deepEqual(binding(h), owner);
-	await h.edit(s => s.settleRoute(token(), { status: "accepted", focus: {} }));
-	assert.match(first(h), /Setup accepted/);
-	assert.match(first(h, { place: "learn", browseTask: { workId: e.id, id: "1" }, workTask: true }), /chose Learn for this task/);
-	assert.match(first(h, { browseTask: { workId: e.id, id: "2" }, workTask: true }), /chose Build for this task/);
-	await h.edit(s => s.reorderPlan(planToken(store.planRecord(h.cwd, h.planId)), ["2", "1"]));
-	assert.match(first(h), /Plan has changed.*Edit learning/);
-	assert.match(rail(h)["learning-memory"], /review each proposed note before it is saved and can edit or decline it/);
+test("Learning help explains the task-local switch without a setup page", async t => {
+	const { h, id } = await learning(t);
+	const view: Partial<State> = { place: "learn", workTask: true, browseTask: { workId: id, id: "1" } };
+	assert.match(first(h, view), /turn learning off just for this task/);
+	assert.match(rail(h, view)["learning-memory"], /review each proposed note before it is saved/);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
@@ -150,12 +138,12 @@ test("a foreign preview and an unsaved setup use their own profile, not the acti
 	const saved = h.snapshot(), owner = binding(h), view = { previewProject: { projectId: location.projectId, entryId: id, kind: "work" as const } };
 	assert.match(first(h, view), /You drive · Learning on.*Project preview/);
 	assert.match(rail(h, view)["work-role"], /small example.*write tests before the code.*after each change/);
-	assert.match(rail(h, view)["learn-approach"], /Guided walkthrough/);
+	assert.match(rail(h, { ...view, place: "learn" })["learn-approach"], /Explain with examples/);
 	assert.doesNotMatch(rail(h, view)["work-role"], /Model pauses|run tests only when asked/i);
 	assert.match(rail(h)["work-role"], /Model drives.*Model pauses.*small change/);
 	const draft = { kind: "work-setup", step: "profile", editing: true, profile: { ...profile, learning: { enabled: false, approach: "explain" } } } as Extract<State["modal"], { kind: "work-setup" }>;
-	const dialog = { kind: "choice" as const, title: "Driving", text: "", anchor: "opt:0", options: [], returnSetup: { draft, top: 0, selected: 0 } };
-	assert.match(first(h, { modal: dialog }), /You drive.*Learning off.*Save Work settings/);
+	const dialog = { kind: "choice" as const, title: "Code writer", text: "", anchor: "opt:2", options: [], returnSetup: { draft, top: 0, selected: 0 } };
+	assert.match(first(h, { modal: dialog }), /Code writer: Human.*Learning off.*Save Work settings/);
 	assert.equal(rail(h, { modal: dialog })["learning-memory"], undefined);
 	assert.deepEqual(h.snapshot(), saved); assert.deepEqual(binding(h), owner); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
@@ -169,7 +157,7 @@ test("F1 follows each saved Step, without disclosing an answer, checking code or
 		if (i) h.key(">");
 		await readOnly(h, words, () => {
 			assert.match(modalWords(h.text()), /2 checks left/); assert.doesNotMatch(modalWords(h.text()), /PRIVATE_TRY_KEY|OTHER_FEEDBACK/);
-			h.key("3"); assert.match(modalWords(h.text()), /Guided walkthrough/); assert.match(modalWords(h.text()), /does not remove checks/);
+			h.key("3"); assert.match(modalWords(h.text()), /Explain with examples/); assert.match(modalWords(h.text()), /does not remove checks/);
 		});
 	}
 	assert.equal(e.work().lessonPath!.position, 0); assert.ok(!e.record().completedTasks?.length); assert.deepEqual(h.errors, []);

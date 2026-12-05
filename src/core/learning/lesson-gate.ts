@@ -1,6 +1,6 @@
 /** The only native path transition: one explicit Next on the actual current Lesson. */
 import { passedSourceCheck } from "./code.ts";
-import { checkLessonPath, currentLesson, expectLessonRevision, type LessonGuidance, type LessonPath, type LessonPathLinks, type LessonRevision, type PathLesson } from "./lesson-model.ts";
+import { checkLessonPath, exampleShown, currentLesson, expectLessonRevision, type LessonGuidance, type LessonPath, type LessonPathLinks, type LessonRevision, type PathLesson } from "./lesson-model.ts";
 import type { Card } from "../work/cards.ts";
 
 export type LessonGateLinks = LessonPathLinks & { cards: Readonly<Record<string, LessonGuidance & Card>> };
@@ -10,7 +10,7 @@ export type NextLesson = LessonRevision & { lesson: string };
 export function unfinishedLessonChecks(lesson: PathLesson, links: LessonGateLinks): number {
 	return lesson.steps.filter((step) => {
 		if (step.kind === "question") return !step.question.attempt;
-		if (step.kind !== "try") return false;
+		if (step.kind !== "try" || exampleShown(step)) return false;
 		const card = links.cards[step.check.card]; if (!card) return true;
 		// Canonical ownership coordinates are not part of the saved guidance fingerprint.
 		const { workId: _work, contextId: _context, pathId: _path, lesson: _lesson, step: _step, ...guidance } = card;

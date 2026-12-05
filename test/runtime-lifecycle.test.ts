@@ -1,3 +1,4 @@
+import { seedOutline } from "./workspace-fixtures.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -37,19 +38,13 @@ test("explicit participation and sibling-local controls never move canonical tas
 	// Work-local tasks use the same fresh binding/participation checks, not a hidden Plan.
 	const canonical = structuredClone(f.state().plans);
 	let standalone = (await f.storage.createWork({ title: "Standalone", profile: { ...defaultProfile(), learning: { enabled: true, approach: "checked" } } })).value;
-	const draft = { basis: "Use local task definitions", goals: ["Explain the boundary"], targets: [], tasks: [{ taskId: "1", name: "Trace", text: "Trace the boundary.", focus: "learn" as const, targets: [] }] };
-	await f.storage.draftRoute(standalone.id, { ...draft, tasks: [], targets: ["Apply the boundary"] });
-	standalone = (await rt.settleRoute(workToken(f.state().works[standalone.id]), { status: "accepted", focus: {} })).value;
 	assert.equal(standalone.outline, undefined); assert.equal(standalone.planId, undefined);
-	assert.deepEqual(standalone.contexts[standalone.selectedContextId].targets, ["Apply the boundary"]);
 	assert.equal(f.capture(rt, standalone.id, "teach").taskSnapshot, undefined);
-	await f.storage.draftRoute(standalone.id, draft); assert.equal(f.state().works[standalone.id].outline, undefined);
-	standalone = (await rt.settleRoute(workToken(f.state().works[standalone.id]), { status: "accepted", focus: { "1": "learn" } })).value;
+	standalone = await seedOutline(f.storage, standalone.id, [{ id: "1", name: "Trace", text: "Trace the boundary." }]);
 	standalone = (await rt.selectTask(workToken(standalone), undefined, "1")).value;
 	assert.equal(standalone.contexts[standalone.selectedContextId].participates, false); assert.throws(() => f.capture(rt, standalone.id), /Begin work explicitly/);
 	const teaching = f.capture(rt, standalone.id, "teach"); assert.equal(teaching.taskSnapshot?.taskId, "1"); rt.validate(teaching);
 	assert.throws(() => rt.validate({ ...teaching, taskSnapshot: { taskId: "1", taskHash: "forged" } }), /task.*changed|definition/i);
-	await assert.rejects(f.storage.draftRoute(standalone.id, { ...draft, tasks: [{ ...draft.tasks[0], name: "Silently replaced" }] }), /cannot be rewritten/);
 	await assert.rejects(f.storage.linkWork(workToken(standalone), planToken(f.state().plans[f.planId])), /existing task source/);
 	await f.begin(standalone.id); const implementation = f.capture(rt, standalone.id);
 	await rt.acceptWorkTask(workToken(f.state().works[standalone.id]), "1");
@@ -222,16 +217,15 @@ test("used open Plans can draft but closed Plans and restore-shaped data never g
 	assert.equal(Object.keys(f.state().works[f.a]).some((key) => ["runs", "reads", "owner", "queue"].includes(key)), false);
 });
 
-test("accepted learning routes and started paths remain local when their shared Plan changes", async (t) => {
+test("task learning choices and started paths remain local when their shared Plan changes", async (t) => {
 	const f = await fixture(t), rt = f.runtime(); let work = f.state().works[f.a];
 	work = (await rt.controlWork(workToken(work), { profile: { ...defaultProfile(), learning: { enabled: true, approach: "checked" } } })).value;
-	await f.storage.draftRoute(work.id, { basis: "Read before implementing", goals: ["Predict stale writes"], targets: [], tasks: [{ taskId: "1", focus: "learn", targets: [] }] });
-	work = (await rt.settleRoute(workToken(f.state().works[work.id]), { status: "accepted", focus: { "1": "learn" } })).value;
+	work = (await rt.setTaskFocus(workToken(work), "1", "learn", () => {})).value;
 	await f.storage.saveLocal(scope(f.storage, work.id), richEvidence(work));
 	const saved = structuredClone(f.state().works[work.id]), binding = f.capture(rt, work.id, "teach"), before = f.state().plans[f.planId];
 	const changed = (await f.storage.editPlan(planToken(before), { tasks: [{ ...before.tasks[0], brief: "A revised brief for every linked Work." }] })).value;
 	rt.cancelLinkedWork(f.planId);
-	assert.equal(changed.tasks[0].id, before.tasks[0].id); assert.equal(f.state().works[work.id].route?.status, "accepted");
+	assert.equal(changed.tasks[0].id, before.tasks[0].id); assert.equal(f.state().works[work.id].contexts[work.selectedContextId].focus, "learn");
 	assert.deepEqual(f.state().works[work.id], saved, "route, path, cards, evidence and delivery history are not rewritten");
 	assert.throws(() => rt.validate(binding), /changed|fresh/);
 	const fresh = f.capture(rt, work.id, "teach"); rt.validate(fresh);
@@ -242,8 +236,7 @@ test("a shared move revokes captured Work requests but leaves started learning a
 	const f = await fixture(t), writer = f.runtime(), first = f.runtime(), second = f.runtime();
 	let work = f.state().works[f.a];
 	work = (await first.controlWork(workToken(work), { profile: { ...defaultProfile(), learning: { enabled: true, approach: "checked" } } })).value;
-	await f.storage.draftRoute(work.id, { basis: "Understand the first task", goals: ["Explain the boundary"], targets: [], tasks: [{ taskId: "1", focus: "learn", targets: [] }] });
-	work = (await first.settleRoute(workToken(f.state().works[work.id]), { status: "accepted", focus: { "1": "learn" } })).value;
+	work = (await first.setTaskFocus(workToken(work), "1", "learn", () => {})).value;
 	await f.storage.saveLocal(scope(f.storage, work.id), richEvidence(work));
 	const plan = f.state().plans[f.planId];
 	await f.storage.appendPlan(freezeAppend(f.state(), f.planId, plan.revision, { tasks: [{ name: "A later draft", questions: [{ q: "Which result?", options: ["A", "B"] }] }] }));

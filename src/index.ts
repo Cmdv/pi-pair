@@ -197,7 +197,7 @@ export default function (pi: ExtensionAPI) {
 				shell.queueInput(event.text, run, event.images); view.sent(run.home, true); return { action: "handled" as const };
 			}
 			if (input) { shell.conversation.identify(input, `${run.historyId}:request`); input.home = run.home; input.scope = run.scope; inputs.set(run, input); }
-			// Admission may classify a first Work prompt as route setup. Execution follows that captured home, not the provisional echo.
+			// Execution follows the captured conversation, not the provisional echo.
 			run.queued = false; shell.route(run.home, run.scope); view.sent(run.home, true); sync(ctx);
 		} catch (error) {
 			if (input) input.delivery = "failed";

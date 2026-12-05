@@ -1,4 +1,5 @@
 /** Practical help for the decision on screen. Articles never receive a decision callback. */
+import { approachLabel } from "../../core/learning/approach.ts";
 import { effectiveRun, type Profile } from "../../core/work/profile.ts";
 import type { HelpContext, HelpProvider, HelpSection } from "./content.ts";
 import { learningMemoryDescription } from "../pages/settings/memory.ts";
@@ -11,11 +12,11 @@ const commit = (c: HelpContext) => c.setup?.editing ? "`Save Work settings` appl
 function profile(c: HelpContext): string[] {
 	const p = c.profile;
 	if (!p) return ["**No current Work.** There is no Work profile to show here. Choose a Work, or choose a profile when you start a new Work. Settings for another Work are not substituted."];
-	return [`**${c.dialog?.profileSource === "draft" ? "Draft choices" : "Saved settings"}: ${p.driver === "user" ? "You drive" : "Model drives"} · Learning ${p.learning.enabled ? "on" : "off"}.** ${c.setup ? commit(c) : c.dialog?.foreignProfile ? "These belong to the Work in this project preview. Switch to its project to change them." : "Choosing a value saves it to this Work straight away. Moving through a menu does not."}`,
-		list("**Driving** chooses who writes code. `You drive`: you write and save it; Pair guides you. `Model drives`: Pair implements your requests; you review the result.",
+	return [`**${c.dialog?.profileSource === "draft" ? "Draft choices" : "Saved settings"}: Code writer: ${p.driver === "user" ? "Human" : "Model"} · Learning ${p.learning.enabled ? "on" : "off"}.** ${c.setup ? commit(c) : c.dialog?.foreignProfile ? "These belong to the Work in this project preview. Switch to its project to change them." : "Choosing a value saves it to this Work straight away. Moving through a menu does not."}`,
+		list("**Code writer** chooses who writes code. `Human`: you write and save it; Pair guides you. `Model`: Pair implements your requests; you review the result.",
 			`**Learning: ${p.learning.enabled ? "On" : "Off"}.** On adds lessons without changing who writes code. Off works without a lesson path.`,
-			`**${p.learning.enabled ? "Approach" : "Saved approach"}: ${p.learning.approach === "checked" ? "Guided practice" : "Guided walkthrough"}.** Walkthrough explains ideas with examples. Practice uses questions or saved code changes for checks and feedback. A changed preference does not remove a saved lesson's checks.`),
-		list(`**Help: ${{ hints: "Hints", examples: "Examples", solution: "Solution" }[p.help]}.** Hints point you in the right direction; Examples show a small example; Solution shows and explains code you can write. These choices guide Pair's help when you write.`,
+			`**${p.learning.enabled ? "Approach" : "Saved approach"}: ${approachLabel(p.learning.approach)}.** Explanations have no required exercises. Practice uses questions or saved code changes for checks and feedback. A changed preference does not remove a saved lesson's checks.`),
+		list(...(p.driver === "user" ? [`**Help level: ${{ hints: "Hints", examples: "Examples", solution: "Solution" }[p.help]}.** Hints point you in the right direction; Examples show a small example; Solution shows and explains code you can write. Switching to Model keeps this preference without using it.`] : []),
 			`**Model pauses: ${p.pauses === "small" ? "After a small change" : "After the task"}.** Choose a small, reviewable piece or a whole task before Pair hands back its work.`)];
 }
 function tests(c: HelpContext): string[] {
@@ -61,11 +62,12 @@ export const dialogHelp: HelpProvider = c => {
 				c.setup.editing ? "Edit `Work name` and `Goal`. The linked Plan, if any, stays the same. `Continue to profile` reviews the remaining settings."
 					: "Name your Work, then choose `Without a plan` to describe a goal, or `With a plan` to follow an agreed task list. Each Work keeps its own progress on that Plan.",
 				...(!c.setup.editing ? [c.setup.plansAvailable === false ? "**No eligible Plan yet.** With a plan is unavailable until a Plan has every task accepted. You can still start without one." : "Choose a Plan in the dropdown, then `Continue to profile`. A Plan is offered only after all its tasks are accepted."] : []), draft])];
-			case "profile": return [section("setup-profile", "Work profile", [...profile(c), c.setup.editing ? "Review the name, goal and learning goals, then choose `Save Work settings`. Removing a goal here only changes this draft."
-				: c.setup.mode === "plan" ? "`Continue to start` reviews the draft before creation. Learning uses memory automatically; new notes still need your review." : "`Continue to goal` lets you describe what you want to work on.", draft]), section("settings-tests", "Tests", tests(c))];
+			case "profile": if (c.dialog?.settingsSection === 2) return [section("settings-tests", "Tests", [...tests(c), draft])];
+				return [section("setup-profile", "Work profile", [...profile(c), c.setup.editing ? "Review the name, goal and learning goals, then choose `Save Work settings`. Removing a goal here only changes this draft."
+				: c.setup.mode === "plan" ? "`Continue to start` reviews the draft before creation. Learning uses memory automatically; new notes still need your review." : "`Continue to goal` lets you describe what you want to work on.", draft])];
 			case "goal": return [section("setup-goal", "Goal", ["Describe what you want to work on or learn in `Goal`. You do not need a task list. Pair uses this as the starting point for the Work.", "`Shift+Enter` adds a line. `Continue to start` reviews the draft before creation.", draft])];
 			case "start": return [section("setup-start", "Start work", ["Review the name, goal or Plan and the choices you made. Nothing is created until you choose `Start work`.",
-				...(p ? [`**Draft:** ${p.driver === "user" ? "You drive" : "Model drives"} · Learning ${p.learning.enabled ? "on" : "off"} · ${styleLabel(p.create)} · run ${runLabel(effectiveRun(p))}.`] : []),
+				...(p ? [`**Draft:** Code writer: ${p.driver === "user" ? "Human" : "Model"} · Learning ${p.learning.enabled ? "on" : "off"} · ${styleLabel(p.create)} · run ${runLabel(effectiveRun(p))}.`] : []),
 				...(p?.learning.enabled ? ["**Learning memory:** used automatically; each new note still needs your review before saving."] : []),
 				c.setup.hasPlan || c.setup.hasGoal || p?.learning.enabled ? "`Start work` saves the Work, then asks which Pi conversation to use before sending its first request. If you cancel that later conversation choice, the Work remains saved on Home."
 					: "`Start work` saves the Work and focuses the prompt. With an empty Goal and Learning off, it does not send a request; you can describe what you want next.", draft])];

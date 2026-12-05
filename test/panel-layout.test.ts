@@ -151,18 +151,16 @@ test("both build drivers show the empty Interval beside the chat without reservi
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-test("learning setup has an unnumbered task row and no right panel", async (t) => {
+test("learning opens the task without a setup row", async (t) => {
 	const h = await harness(t);
 	await h.edit((s) => s.updateWork({ workId: h.workId, revision: h.record().revision }, { profile: { ...h.record().profile, learning: { enabled: true, approach: "checked" } } }));
-	h.click("Learning setup"); const before = h.snapshot(), rows = draw(h, 130), view = rows.join("\n");
-	assert.match(view, /Learning setup/); assert.doesNotMatch(view, /Task chat|Step chat|Changes|Next · Learning setup/);
-	assert.ok(rows.every((row) => edges(row).length <= 1), view);
-	assert.doesNotMatch(draw(h, 80).join("\n"), /✓ ✓/, "the unnumbered setup rail has one status glyph");
+	const before = h.snapshot(); await h.pick("1 First");
+	for (const width of [80, 130]) { const view = draw(h, width).join("\n"); assert.match(view, /Start learning/); assert.doesNotMatch(view, /Learning setup/); }
 	assert.deepEqual(h.snapshot(), before);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
-for (const current of [true, false]) test(`accepted learning setup keeps its own read-only chat (${current ? "current" : "captured"} Work)`, async (t) => {
+for (const current of [true, false]) test(`a task's learning switch is passive (${current ? "current" : "captured"} Work)`, async (t) => {
 	const e = await learning(t, { outline: true, driver: "model", approach: "explain" }), { h } = e;
 	let other = "";
 	if (!current) {
@@ -170,25 +168,12 @@ for (const current of [true, false]) test(`accepted learning setup keeps its own
 		await h.command(`/pair:start --session ${JSON.stringify({ id: other })}`);
 		h.key("h"); await h.pick("Bindings");
 	}
-	await h.pick("Learning setup");
-	assert.match(h.text(), /Learning setup accepted/);
-	assert.doesNotMatch(h.text(), /Nothing changes until you accept/);
-	assert.match(h.nativeDock(), /Send to Learning setup/);
-	const context = e.record().selectedContextId;
-	h.key("g"); assert.doesNotMatch(h.text(), /Task 1 · Bindings/); h.key(KEY.esc);
-	h.write("setup-only.txt", "Keep this source.\n");
-	h.state.script = [[call("setup-read", "read", { path: "setup-only.txt" }), call("setup-write", "write", { path: "setup-only.txt", content: "Must not be written." })], [{ type: "text", text: "Setup chat stays with the setup." }]];
-	const sending = h.session.prompt("Discuss my accepted learning choices without starting a task.");
-	if (!current) { await until(() => /Which Pi session/.test(h.text()), "captured setup activation"); await h.pick("Keep current session"); }
-	await sending; await h.turn();
-	assert.match(JSON.stringify(h.state.contracts), /Work out this Work's learning setup/);
-	assert.equal(h.result("setup-write").isError, true); assert.equal(h.read("setup-only.txt"), "Keep this source.\n");
-	assert.equal(e.record().selectedContextId, context); assert.match(h.nativeDock(), /Send to Learning setup/);
-	const savedReply = e.record().history?.find((item) => item.text === "Setup chat stays with the setup.");
-	assert.ok(savedReply); assert.equal(savedReply.contextId, context); assert.equal(savedReply.channel, "route");
-	assert.equal(e.work().history?.some((item) => item.channel === "work" && item.text === savedReply.text), false);
-	if (!current) { await h.command(`/pair:start --session ${JSON.stringify({ id: other })}`); h.key("h"); await h.pick("Bindings"); await h.pick("Learning setup"); }
-	assert.match(h.text(), /Setup chat stays with the setup/);
+	const before = e.record(), count = h.state.contracts.length;
+	await h.pick("Turn learning off for this task", true);
+	assert.match(h.text(), /Interval/); assert.doesNotMatch(h.text(), /Which Pi session/);
+	await h.pick("Turn learning on for this task", true);
+	assert.match(h.text(), /Start learning/); assert.equal(h.state.contracts.length, count);
+	assert.equal(e.record().selectedContextId, before.selectedContextId); assert.deepEqual(e.record().history, before.history);
 	assert.deepEqual(h.errors, []);
 });
 

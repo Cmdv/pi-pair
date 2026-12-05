@@ -28,10 +28,8 @@ test("captured homes include Work/context identity and previews cannot borrow im
 	assert.equal(homeOf({ place: "learn", subject: { ...subject, id: "work-B" }, contextId: "context-B", preview: true }), TALK);
 	assert.deepEqual(homeOf({ place: "tasks", subject, contextId: "context-A" }), { key: "work", label: "Task-list changes", place: "tasks", subject: "work-A", contextId: "context-A" });
 	assert.equal(pageKey("tasks"), "work");
-	assert.deepEqual(homeOf({ place: "work", subject, contextId: "context-A", setup: true }), { key: "route", label: "Learning setup", place: "work", subject: "work-A", contextId: "context-A" });
-	const setup = homeOf({ place: "work", subject, contextId: "context-A", setup: true });
-	assert.equal(unreadKey(setup), unreadKey({ ...setup, contextId: "context-B" }), "Setup chat remains one thread across tasks");
-	assert.notEqual(unreadKey(setup), unreadKey({ ...setup, subject: "work-B" }), "another Work never acknowledges this Setup reply");
+	const local = homeOf({ place: "learn", subject, contextId: "context-A" });
+	assert.notEqual(unreadKey(local), unreadKey({ ...local, contextId: "context-B" }), "tasks never acknowledge one another's learning replies");
 	assert.notEqual(unreadKey(a), unreadKey({ ...a, contextId: "context-B" }), "task chat remains context-scoped");
 	assert.equal(homeOf({ place: "learn", subject: { ...subject, open: false }, contextId: "context-A" }).key, "learn", "finished Work retains its learning conversation");
 	const queue = new Queue(); queue.push({ home: a, label: "A only", run() {} });

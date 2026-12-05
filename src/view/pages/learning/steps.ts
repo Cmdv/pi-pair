@@ -30,6 +30,8 @@ export function savedReading(work: import("../../../core/work/presentation.ts").
 }
 export const readingQuestion = (open: ReturnType<typeof readingOf>) => open.selected?.saved?.kind === "question" ? open.selected.saved.question : open.selected?.legacy?.kind === "question" ? open.legacy.step?.check : undefined;
 export const stepListKey = (key: string) => `learn:reader:${key}:steps`;
-export const stepTextKey = (key: string, id: string) => `learn:reader:${key}:text:${JSON.stringify(id)}`;
+export const stepTextKey = (key: string, id: string, example = false) => `learn:reader:${key}:text:${JSON.stringify(id)}${example ? ":example" : ""}`;
+/** Reading a demonstration must not move the exercise's own scroll bookmark. */
+export const readingTextKey = (key: string, step?: ReadingStep) => stepTextKey(key, step?.id ?? "empty", step?.saved?.kind === "try" && step.saved.show);
 export const stepGlyph = { read: "▤", code: "‹›", try: "▶", question: "?" };
 export const stepKind = { read: "Read", code: "Code", try: "Try", question: "Question" };

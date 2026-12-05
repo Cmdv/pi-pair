@@ -243,9 +243,9 @@ test("profile settings show the current Work, preserve the native draft and neve
 	const rail = h.draw(); h.key(KEY.right); const firstScope = h.draw(); h.key(KEY.left); assert.deepEqual(h.draw(), rail, "Left returns to Sections without editing");
 	h.key(KEY.enter); h.key(KEY.tab); const nextScope = h.draw(); h.key("\x1b[Z"); assert.deepEqual(h.draw(), firstScope);
 	h.key(KEY.down); assert.deepEqual(h.draw(), nextScope); assert.match(h.text(), /▌Learning\s+\[/);
-	h.key(KEY.up); assert.deepEqual(h.draw(), firstScope); h.key(KEY.enter); assert.match(h.text(), /▌Driving\s+\[ .*▾ \]/);
+	h.key(KEY.up); assert.deepEqual(h.draw(), firstScope); h.key(KEY.enter); assert.match(h.text(), /▌Code writer\s+\[ .*▾ \]/);
 	const highlight = backgroundAnsi(paletteFor(h.theme).control.text, h.theme.getColorMode());
-	h.key(KEY.up); assert.ok(h.draw().some((line) => stripTerminalSequences(line).includes("○ You drive") && line.includes(highlight)), "Up highlights an option without choosing it"); h.key(KEY.esc); assert.deepEqual(h.draw(), firstScope); h.key(KEY.esc);
+	h.key(KEY.up); assert.ok(h.draw().some((line) => stripTerminalSequences(line).includes("○ Human") && line.includes(highlight)), "Up highlights an option without choosing it"); h.key(KEY.esc); assert.deepEqual(h.draw(), firstScope); h.key(KEY.esc);
 	assert.equal(h.state.editorText, "keep these words"); assert.deepEqual(h.record(), original); assert.equal(h.state.contracts.length, 0);
 	await h.command("/pair:settings"); h.key("2"); h.key(KEY.enter); await h.pick("Tests first (TDD)");
 	assert.equal(h.record().profile.create, "tdd"); assert.equal(h.record().profile.run, "handback"); assert.match(h.text(), /Fixed by Tests first/);

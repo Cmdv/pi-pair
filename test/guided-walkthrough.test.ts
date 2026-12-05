@@ -91,16 +91,16 @@ for (const editor of [false, true]) test(`Enter on a code-linked read card ${edi
 test("approach dropdown keeps saved help until an explicit selection", async (t) => {
 	const e = await learning(t, { driver: "model", approach: "explain", linked: false }), { h } = e;
 	await h.command("/pair:settings"); h.draw(200);
-	h.click("Guided walkthrough"); await h.turn(); h.key(KEY.esc);
+	h.click("Explain with examples"); await h.turn(); h.key(KEY.esc);
 	const description = () => h.text(200).replace(/[│┆]/g, " ").replace(/\s+/g, " ");
-	assert.match(description(), /\[ Guided walkthrough/); assert.doesNotMatch(h.text(), /you explain it back|Watching someone/i);
+	assert.match(description(), /\[ Explain with examples/); assert.doesNotMatch(h.text(), /you explain it back|Watching someone/i);
 	const before = structuredClone(e.record());
-	h.key(KEY.enter); h.key(KEY.down); assert.match(h.text(), /Guided practice/);
+	h.key(KEY.enter); h.key(KEY.down); assert.match(h.text(), /Practice with feedback/);
 	assert.deepEqual(e.record(), before, "moving through dropdown options does not persist a profile change");
-	h.key(KEY.esc); assert.match(description(), /\[ Guided walkthrough/);
+	h.key(KEY.esc); assert.match(description(), /\[ Explain with examples/);
 	assert.deepEqual(e.record(), before);
 	h.key(KEY.enter); h.key(KEY.down); h.key(KEY.enter); await h.turn(); h.key(KEY.tab);
-	assert.equal(e.record().profile.learning.approach, "checked"); assert.match(description(), /\[ Guided practice/); assert.equal(e.record().profile.help, before.profile.help);
+	assert.equal(e.record().profile.learning.approach, "checked"); assert.match(description(), /\[ Practice with feedback/); assert.equal(e.record().profile.help, before.profile.help);
 	for (const width of [38, 64, 130]) assert.ok(h.draw(width).every((line) => visibleWidth(line) <= width));
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

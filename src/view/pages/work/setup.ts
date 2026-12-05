@@ -8,6 +8,7 @@ import { MAX_SETUP_GOALS } from "../../../core/work/setup.ts";
 import { MAX_WORK_TITLE, type Entry } from "../../../app/workspace/queries.ts";
 import { dialogHint, dialogRow } from "../../components/dialog.ts";
 import { Sheet, choiceCards } from "../../components/sheet.ts";
+import { profileSectionsNav, sectionLayout, sectionWidth, splitSections } from "../../components/section-layout.ts";
 import { profileExplanation, profileSections } from "../settings/profile.ts";
 import { dropdownField } from "../../components/dropdown.ts";
 import { fitTo, painter, safeText, W, wrap } from "../../theme/paint.ts";
@@ -21,36 +22,39 @@ export type GoalDraft = Omit<Goal, "text"> & { input: Editor };
 export const goalDraft = ({ text, ...goal }: Goal, input: Editor): GoalDraft => { input.setText(text); return { ...goal, input }; };
 export type WorkDraft = { title: string; intent: string; profile: Profile; learningGoals: Goal[] };
 export type WorkSetup = {
-	kind: "work-setup"; step: Step; name: Editor; intent: Editor; mode?: "plan" | "none"; plan?: Entry; plans: Entry[]; profile: Profile; editing?: boolean; fromPlan?: boolean;
+	kind: "work-setup"; step: Step; section?: number; name: Editor; intent: Editor; mode?: "plan" | "none"; plan?: Entry; plans: Entry[]; profile: Profile; editing?: boolean; fromPlan?: boolean;
 	goals: GoalDraft[]; error: string; committed: boolean; rowSel?: Record<string, string>; controls: { label: string; act: () => unknown; input?: Editor; changed?: () => void }[]; rects: Rect[];
 	validate: (name: string, plan?: Entry) => void; selectPlan: (plan: Entry) => void;
 	newInput: () => Editor;
 	done: (draft: WorkDraft, plan?: Entry) => void | Promise<void>; cancel: () => void;
 };
-export function setupStep(s: State, m: WorkSetup, step: Step) { m.step = step; m.error = ""; s.modalSel = 0; s.scroll.modal = 0; delete s.scroll.modalChoice; }
+export function setupStep(s: State, m: WorkSetup, step: Step) { m.step = step; m.error = ""; s.modalSel = step === "profile" ? (m.section ?? 1) - 1 : 0; s.scroll.modal = 0; delete s.scroll.modalChoice; }
+function selectSetupSection(s: State, m: WorkSetup, n: number, edit = false) {
+	m.section = n; s.modalSel = edit ? profileSectionsNav.length : n - 1; s.scroll.modal = 0; s.reveal = true;
+}
 export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
-	const { p, s } = c, m = s.modal as WorkSetup, body = new Sheet(), tw = Math.max(1, width - 4), focused = m.controls[s.modalSel]?.label;
+	const { p, s } = c, m = s.modal as WorkSetup, body = new Sheet(), tw = Math.max(1, width - 4), formW = m.step === "profile" ? sectionWidth(width) : tw, focused = m.controls[s.modalSel]?.label;
 	const open = c.openDropdown?.startsWith("opt:") ? m.controls[Number(c.openDropdown.slice(4))]?.label : c.openDropdown;
 	m.controls = [];
+	const section = m.section ?? 1, browsing = !!focused?.startsWith("section:");
+	const layout = m.step === "profile" ? sectionLayout(c, width, profileSectionsNav.map(({ name }, i) => ({ name, n: i + 1, scope: "Draft" })), section, profileSectionsNav[section - 1].heading, browsing, !browsing, n => selectSetupSection(s, m, n)) : undefined;
 	const localNav: Nav = { ...nav, modal(menu) {
 		if (menu.kind === "choice" && menu.anchor) menu.anchor = `opt:${m.controls.findIndex((control) => control.label === menu.anchor)}`;
 		nav.modal(menu);
 	} };
-	const lines = (text: string, tone: "text" | "muted" | "dim" | "warning" = "muted") => body.add(wrap(p.fg(tone, safeText(text)), tw).map((line) => ` ${line}`));
+	const lines = (text: string, tone: "text" | "muted" | "dim" | "warning" = "muted") => body.add(wrap(p.fg(tone, safeText(text)), formW).map((line) => ` ${line}`));
 	type Button = [string, () => unknown];
 	const cancel: Button = ["Cancel", m.cancel];
 	const actionRow = (target: Sheet, ...buttons: Button[]) => {
-		const start = m.controls.length, row = dialogRow(c, buttons.map(([label]) => label), s.modalSel, tw, [], start);
+		const w = target === body.fixed ? tw : formW, start = m.controls.length, row = dialogRow(c, buttons.map(([label]) => label), s.modalSel, w, [], start);
 		for (const [label, act] of buttons) m.controls.push({ label, act });
 		for (const rect of row.rects) rect.row = `actions:${start}`;
-		target.take(row, 0, target.lines.length, tw); target.add(row.lines);
+		target.take(row, 0, target.lines.length, w); target.add(row.lines);
 	};
 	body.fixed = new Sheet();
 	const actions = (...buttons: Button[]) => actionRow(body.fixed!, ...buttons);
-	const take = (section: Sheet) => {
-		const base = m.controls.length;
-		for (const [i, rect] of section.rects.entries()) { m.controls.push({ label: rect.id, act: () => rect.act?.() }); rect.id = `opt:${base + i}`; }
-		body.take(section, 1, body.lines.length, tw); body.add(section.lines);
+	const register = (sheet: Sheet) => {
+		for (const rect of sheet.rects) { const i = m.controls.push({ label: rect.id, act: () => rect.act?.() }) - 1; rect.id = `opt:${i}`; }
 	};
 	const choice = (label: string, act: () => unknown, selected: boolean, unavailable = false, rowWidth = tw) => {
 		const i = m.controls.length; m.controls.push({ label, act });
@@ -58,9 +62,9 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 		return body.rects.at(-1)!;
 	};
 	// Labels share the profile rows' column, so fields and dropdowns line up.
-	const column = tw >= FORM_STACK ? 24 : 0;
+	const column = formW >= FORM_STACK ? 24 : 0;
 	const input = (label: string, value: Editor, changed?: () => void, large = false) => {
-		const i = m.controls.length, fw = Math.max(5, tw - (column || 1));
+		const i = m.controls.length, fw = Math.max(5, formW - (column || 1));
 		const tip = value === m.name ? "Name this Work" : "Describe what you want to work on or learn";
 		const field = inputField(c.t, value, fw, s.modalSel === i, tip, value === m.name ? {} : { box: true, minRows: large ? 4 : 1, maxRows: large ? 6 : 4 });
 		m.controls.push({ label, input: value, changed, act: () => { s.modalSel = i; } });
@@ -80,7 +84,7 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 		try { await m.done({ title, intent: m.intent.getExpandedText().trim(), profile: structuredClone(m.profile), learningGoals: m.goals.filter((goal) => goal.input.getExpandedText().trim()).map(({ input, ...goal }) => ({ ...goal, text: input.getExpandedText().trim() })) }, m.mode === "plan" ? m.plan : undefined); }
 		catch (error) { m.committed = false; throw error; }
 	};
-	const errors = m.error ? wrap(p.fg("warning", safeText(m.error)), tw).map((line) => ` ${line}`) : [];
+	const errors = m.error ? wrap(p.fg("warning", safeText(m.error)), formW).map((line) => ` ${line}`) : [];
 	body.add([...errors, ...Array(Math.max(0, 2 - errors.length)).fill("")]);
 	if (m.step === "details") {
 		input("Work name", m.name);
@@ -113,9 +117,11 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 		if (m.intent.getExpandedText().trim()) lines(m.intent.getExpandedText().trim());
 		actions(["Start work", commit], [m.mode === "none" ? "Back to goal" : "Back to profile", beforeStart], cancel);
 	} else {
-		const sections = profileSections({ ...c, w: tw, controlFocus: focused, openDropdown: open }, m.profile, (change) => { m.profile = { ...m.profile, ...change }; }, localNav);
-		take(sections.pairing); take(sections.tests);
-		if (m.editing) {
+		register(layout!.rail);
+		const sections = profileSections({ ...c, w: formW, controlFocus: focused, openDropdown: open }, m.profile, (change) => { m.profile = { ...m.profile, ...change }; }, localNav);
+		const fields = section === 1 ? sections.pairing : sections.tests;
+		register(fields); body.take(fields, 0, body.lines.length, formW); body.add(fields.lines);
+		if (m.editing && section === 1) {
 			lines("Learning goals", "text");
 			for (const [i, goal] of m.goals.entries()) {
 				input(`Goal ${i + 1}`, goal.input, () => { goal.origin = "explicit"; });
@@ -125,7 +131,7 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 		}
 		// Keep the contextual explanation and actions visible even while the profile rows scroll.
 		body.aboveFooter = new Sheet();
-		const description = profileExplanation(m.profile, focused, open === focused ? c.dropdownPreview : undefined);
+		const description = browsing ? "Choose a section, then move right to its settings." : profileExplanation(m.profile, focused, open === focused ? c.dropdownPreview : undefined);
 		body.aboveFooter.add([` ${p.fg("dim", fitTo(description, Math.max(0, tw - 1)))}`]);
 		actions([m.editing ? "Save Work settings" : m.mode === "none" ? "Continue to goal" : "Continue to start", () => {
 			validate(); if (m.editing) return commit();
@@ -137,27 +143,33 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 	// Rebuild once when a step or conditional row changes the focused control's identity.
 	if (focused !== m.controls[s.modalSel]?.label) return setupCard(c, width, nav);
 	const title = m.editing ? "Work settings" : `New work${m.step === "details" ? "" : ` · ${m.step === "profile" ? "Profile" : m.step === "goal" ? "Goal" : "Start"}`}`;
-	const sheet = modalBox(p, body, width, { title: ` ${p.bold(p.fg("pageHeading", title))} `, right: dialogHint(c) });
-	// Reserve the full profile (including Approach) from the first setup step, not on its first visit.
-	const reference = profileSections({ ...c, w: tw }, { ...m.profile, learning: { ...m.profile.learning, enabled: true } }, () => {}, localNav);
+	// Reserve space for the largest profile without adding blank scrollable rows.
+	const referenceLayoutIsSplit = splitSections(width);
+	const reference = profileSections({ ...c, w: sectionWidth(width) }, { ...m.profile, driver: "user", learning: { ...m.profile.learning, enabled: true } }, () => {}, localNav);
 	const referenceActions = dialogRow(c, [m.editing ? "Save Work settings" : m.mode === "none" ? "Continue to goal" : "Continue to start", m.editing ? "Back to name and goal" : "Back to name and Plan", "Cancel"], 0, tw);
-	const profileBodyRows = 2 + reference.pairing.lines.length + reference.tests.lines.length;
+	const editorRows = 2 + Math.max(reference.pairing.lines.length, reference.tests.lines.length);
+	const content = layout ? layout.compose(body, Math.max(body.lines.length, editorRows)) : body;
+	const sheet = modalBox(p, content, width, { title: ` ${p.bold(p.fg("pageHeading", title))} `, right: dialogHint(c) });
+	const profileBodyRows = editorRows + (referenceLayoutIsSplit ? 2 : profileSectionsNav.length + 4);
 	// Context, divider, wrapped action row and bottom edge are pinned below that body.
 	const profileFooterRows = 3 + referenceActions.lines.length;
-	sheet.minBodyRows = Math.max(0, profileBodyRows + profileFooterRows - (sheet.fixed?.lines.length ?? 0));
+	sheet.minBodyRows = Math.max(sheet.minBodyRows ?? 0, profileBodyRows + profileFooterRows - (sheet.fixed?.lines.length ?? 0) - (sheet.sticky.length - 1));
 	m.rects = [...sheet.rects, ...(sheet.fixed?.rects ?? []).map((rect) => ({ ...rect, y: rect.y + sheet.lines.length }))];
 	return sheet;
 }
 export function chooseSetup(s: State, i: number) {
 	const m = s.modal; if (m?.kind !== "work-setup" || m.committed) return; s.modalSel = i;
-	const fail = (error: unknown) => { m.error = userMessage(error); s.modalSel = 0; s.scroll.modal = 0; delete s.scroll.modalChoice; };
+	const fail = (error: unknown) => { m.error = userMessage(error); s.modalSel = m.step === "profile" ? (m.section ?? 1) - 1 : 0; s.scroll.modal = 0; delete s.scroll.modalChoice; };
 	try { m.error = ""; const result = m.controls[i]?.act(); if (result instanceof Promise) return result.catch(fail); } catch (error) { fail(error); }
 	return undefined;
 }
 export function setupKey(s: State, data: string) {
 	const m = s.modal; if (m?.kind !== "work-setup" || m.committed) return; s.reveal = true;
 	if (matchesKey(data, Key.escape)) return m.cancel();
-	if (matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) { s.modalSel = (s.modalSel + m.controls.length + (matchesKey(data, "shift+tab") ? -1 : 1)) % m.controls.length; return; }
+	if (matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) {
+		const stops = m.controls.map((_, i) => i).filter(i => m.step !== "profile" || i >= profileSectionsNav.length || i === (m.section ?? 1) - 1);
+		s.modalSel = stops[(stops.indexOf(s.modalSel) + stops.length + (matchesKey(data, "shift+tab") ? -1 : 1)) % stops.length]; return;
+	}
 	const control = m.controls[s.modalSel], input = control?.input, dir = matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : matchesKey(data, Key.left) ? "left" : matchesKey(data, Key.right) ? "right" : undefined;
 	if (input) {
 		if (matchesKey(data, "shift+enter") || matchesKey(data, "alt+enter") || matchesKey(data, "ctrl+j")) { input.handleInput("\x1b[13;2u"); control.changed?.(); return; }
@@ -169,7 +181,15 @@ export function setupKey(s: State, data: string) {
 		if (input.getExpandedText() !== before) { control.changed?.(); m.error = ""; }
 		if (!edge) return;
 	}
-	if (dir) { const next = moveRows(m.rects, `opt:${s.modalSel}`, dir, m.rowSel ??= {}); if (next) s.modalSel = Number(next.id.slice(4)); return; }
+	if (m.step === "profile" && !input) {
+		const n = m.section ?? 1, rail = control?.label.startsWith("section:");
+		if (data === "1" || data === "2") return selectSetupSection(s, m, Number(data), true);
+		if (rail && dir) return selectSetupSection(s, m, dir === "up" ? 1 : dir === "down" ? 2 : n, dir === "right");
+		if (dir === "left" && !m.rects.find(r => r.id === `opt:${s.modalSel}`)?.row) return selectSetupSection(s, m, n);
+		if (rail && (matchesKey(data, Key.enter) || data === " ")) return selectSetupSection(s, m, n, true);
+		if (data === " ") return chooseSetup(s, s.modalSel);
+	}
+	if (dir) { const next = moveRows(m.rects.filter(r => !m.controls[Number(r.id.slice(4))]?.label.startsWith("section:")), `opt:${s.modalSel}`, dir, m.rowSel ??= {}); if (next) s.modalSel = Number(next.id.slice(4)); return; }
 	if (matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown)) {
 		const view = { top: s.scroll.modal ?? 0, end: s.scroll["modal:end"] ?? 0, rows: s.scroll["modal:rows"] ?? 1 };
 		viewportKey(view, data); s.scroll.modal = view.top; s.reveal = false; return;

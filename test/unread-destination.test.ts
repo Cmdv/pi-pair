@@ -18,11 +18,11 @@ test("unread identities distinguish subjects, contexts and cards but not their d
 	assert.equal(unreadPlace(new Set([unreadKey({ key: "task:1", subject: "plan-A" })]), "plan"), true);
 
 	// Typed homes already have IDs; action/queued homes may carry them only in the captured scope.
-	for (const key of ["work", "learn", "route", "plan", "task:1"]) {
-		const work = ["work", "learn", "route"].includes(key), scope = work ? { subject: "A", workId: "A", contextId: "task-1" } : { subject: "plan-A", planId: "plan-A" };
+	assert.equal(unreadPlace(new Set([unreadKey({ ...home, key: "route" })]), "work"), false, "retired setup replies do not light the Work tab");
+	for (const key of ["work", "learn", "plan", "task:1"]) {
+		const work = key === "work" || key === "learn", scope = work ? { subject: "A", workId: "A", contextId: "task-1" } : { subject: "plan-A", planId: "plan-A" };
 		const target = { key, place: (work ? "work" : "plan") as "work" | "plan", label: "Action" };
 		assert.equal(unreadKey(replyHome({ home: target, scope })), unreadKey({ key, subject: scope.subject, contextId: scope.contextId }));
-		if (key === "route") assert.ok(unreadPlace(new Set([unreadKey(replyHome({ home: target, scope }))]), "work"));
 		assert.equal(unreadKey(replyHome({ home: { ...target, ...scope }, scope })), unreadKey(replyHome({ home: target, scope })), "typed and action requests use the same identity");
 	}
 	for (const field of ["card", "workCard"] as const) assert.equal(replyHome({ home: { key: "learn", place: "learn", label: "Card" }, scope: { subject: "A", contextId: "task-1", [field]: "card-1" } }).card, "card-1");

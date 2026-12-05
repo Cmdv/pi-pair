@@ -41,7 +41,7 @@ const activity = (name: string, args: Record<string, unknown>) => {
 };
 /** What a Pair tool call is doing, in the user's words. */
 const LESSON: Record<string, string> = { plan: "Planning your Lessons", teach: "Adding teaching Steps", question: "Writing the Question", code: "Setting up your Try", assess: "Checking your code", revise: "Improving the teaching", remember: "Proposing a memory", recall: "Recalling earlier learning" };
-const pairTool = (name: string, args: Record<string, unknown>) => name === "pair_lesson" ? `${LESSON[String(args.action)] ?? "Saving the lesson"}…` : name === "pair_route" ? "Proposing learning choices…" : undefined;
+const pairTool = (name: string, args: Record<string, unknown>) => name === "pair_lesson" ? `${LESSON[String(args.action)] ?? "Saving the lesson"}…` : undefined;
 /** Presentation only: keep outside-project paths absolute and never use a label as a source capability. */
 const readTarget = (args: Record<string, unknown>, cwd?: string) => {
 	let path = String(args.path ?? "");

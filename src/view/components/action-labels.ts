@@ -10,8 +10,6 @@ const names: Record<string, string> = {
 	"Reopen task": "Continue task",
 	"Reopen": "Continue writing",
 	"Mark done": "Done writing",
-	"Skip setup": "Not now",
-	"Try again": "Continue setup",
 };
 export function actionLabel(label: string): string {
 	return names[label] ?? label;

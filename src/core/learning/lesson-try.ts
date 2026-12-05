@@ -17,16 +17,18 @@ export function lessonTry(path: LessonPath, expected: TryTarget, links: LessonPa
 	if (step?.kind !== "try" || step.check.id !== expected.check) throw new Error("This Try changed or belongs to another Step.");
 	return step;
 }
-export function addLessonTry(path: LessonPath, expected: LessonRevision & { lesson: string }, card: Card, expect: string[], baseline: { start: Record<string, string | null>; startTree?: string }, title: string | undefined, links: LessonPathLinks): LessonPath {
+export function addLessonTry(path: LessonPath, expected: LessonRevision & { lesson: string }, card: Card, expect: string[], baseline: { start: Record<string, string | null>; startTree?: string }, title: string | undefined, links: LessonPathLinks, example?: string): LessonPath {
 	current(path, expected, links);
 	if (card.done || card.kind !== "guidance" || !card.baselines) throw new Error("A Try needs open saved guidance.");
-	const next = structuredClone(path), lesson = next.lessons[next.position];
-	lesson.steps.push({ id: randomUUID(), kind: "try", title: title?.trim() || `Try: ${card.path}`.slice(0, 120), body: card.text, check: { id: randomUUID(), card: card.id, expect, ...baseline, attempts: [] } });
+	const next = structuredClone(path), lesson = next.lessons[next.position], showing = lesson.showTries ?? path.showTries;
+	if (showing && !example?.trim()) throw new Error("Include a worked example for this Try: the learner chose Show me.");
+	lesson.steps.push({ id: randomUUID(), kind: "try", title: title?.trim() || `Try: ${card.path}`.slice(0, 120), body: card.text, ...(example?.trim() ? { example: example.trim() } : {}), ...(showing ? { show: true } : {}), check: { id: randomUUID(), card: card.id, expect, ...baseline, attempts: [] } });
 	lesson.state = "taught"; next.revision++;
 	return checkLessonPath(next, links);
 }
 export function beginLessonTry(path: LessonPath, expected: TryTarget, card: Card, snapshot: Snapshot, links: LessonPathLinks): LessonPath {
 	const original = lessonTry(path, expected, links);
+	if (original.show) throw new Error("Choose Let me try this step before checking changes.");
 	if (original.check.card !== card.id || card.done || card.kind !== "guidance" || !validSourceSnapshot(snapshot)) throw new Error("The Try's saved guidance or source changed.");
 	const next = structuredClone(path), step = next.lessons[next.position].steps.find((step) => step.id === expected.step) as typeof original;
 	for (const attempt of step.check.attempts) if (attempt.state === "checking") attempt.state = "cancelled";

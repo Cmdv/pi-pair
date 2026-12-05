@@ -25,7 +25,7 @@ function context(t: TestContext, h: Harness, id = h.workId) {
 	const nav = new Proxy({ newInput: () => textEditor(h.screen, h.theme), modal: (modal: Modal) => { s.modal = modal; }, close: () => { s.modal = undefined; } }, { get(target, key) { return target[key as keyof typeof target] ?? (() => actions.push(String(key))); } }) as unknown as Nav;
 	return { c, s, nav, actions, draw: (width = 120) => { c.w = width; return frame(c, nav, 40); } };
 }
-const explicit: Record<string, string> = { "New plan": "P", "New work": "W", "See cards": "o", "Set up learning": "u", "Begin task": "b", "Start learning": "l", "Write lesson": "t", "Check my changes": "k", "Show brief": "b" };
+const explicit: Record<string, string> = { "New plan": "P", "New work": "W", "See cards": "o", "Turn learning off for this task": "e", "Turn learning on for this task": "e", "Begin task": "b", "Start learning": "l", "Write lesson": "t", "Check my changes": "k", "Show brief": "b" };
 function verify(rects: Rect[], name: string) {
 	const used = new Map<string, string>();
 	for (const rect of rects.filter((rect) => rect.label && rect.act)) {
@@ -47,9 +47,9 @@ test("mnemonics match their actions and creation shortcuts show Shift explicitly
 	assert.equal(hotkeys(["Keep"]).get("Keep"), 0, "k is no longer a global help shortcut");
 	assert.deepEqual([...hotkeys(["Start work", "Second action", "Learning", "Filter", "Change order", "Open step", "Review changes", "New task"])], [["Learning", 0], ["Filter", 0], ["Change order", 0], ["Open step", 0], ["New task", 0]]);
 	const h = await harness(t), { c } = context(t, h), sheet = new Sheet();
-	chips(c, sheet, ["New plan", "New work", "Change order", "Set up learning", "Check my changes", "Show brief"], () => {}, { keys: { "New plan": "P", "New work": "W", "Set up learning": "u", "Check my changes": "k", "Show brief": "b" } });
-	assert.equal(sheet.lines.map(stripTerminalSequences).join(" ").trim().replace(/\s+/g, " "), "⇧P New plan ⇧W New work Change order Set up learning Check my changes Show brief");
-	assert.deepEqual(sheet.rects.map(r => r.key), ["P", "W", "c", "u", "k", "b"]);
+	chips(c, sheet, ["New plan", "New work", "Change order", "Turn learning on for this task", "Check my changes", "Show brief"], () => {}, { keys: explicit });
+	assert.equal(sheet.lines.map(stripTerminalSequences).join(" ").trim().replace(/\s+/g, " "), "⇧P New plan ⇧W New work Change order Turn learning on for this task Check my changes Show brief");
+	assert.deepEqual(sheet.rects.map(r => r.key), ["P", "W", "c", "e", "k", "b"]);
 });
 
 for (const expectation of ["answer", "code"] as const) test(`every page's actual actions use unique mnemonic keys (${expectation} step)`, async (t) => {
@@ -119,19 +119,6 @@ test("Work cards, completion, Finish and failure controls stay collision-free", 
 	draw(); const finished = verify(s.navRects, "all tasks done"); assert.equal(finished.get("f"), "Finish Work"); assert.equal(finished.get("c"), "Continue task");
 	const record = h.record(); await c.shell.runtime(h.cwd).controlWork({ workId: h.workId, revision: record.revision }, { status: "finished" });
 	draw(); assert.equal(verify(s.navRects, "finished Work").get("c"), "Continue Work"); assert.deepEqual(h.errors, []);
-});
-
-test("failed learning setup keeps Continue setup and its failure details on distinct keys", async (t) => {
-	const h = await harness(t);
-	await h.edit((storage) => { const work = h.record(); return storage.updateWork({ workId: h.workId, revision: work.revision }, { profile: { ...work.profile, learning: { ...work.profile.learning, enabled: true } } }); });
-	const { c, s, draw } = context(t, h), scope = { subject: h.workId, workId: h.workId, planId: h.planId, contextId: h.record().selectedContextId, task: "1", route: true as const };
-	c.shell.conversation.scope = scope;
-	c.shell.conversation.toolStart({ type: "tool_execution_start", toolCallId: "setup-failure", toolName: "read", args: { path: "missing.txt" } }, { subject: h.workId, key: "route", place: "work", label: "Learning setup" }, scope);
-	c.shell.conversation.toolEnd({ type: "tool_execution_end", toolCallId: "setup-failure", toolName: "read", result: { content: [{ type: "text", text: "File unavailable. Choose another file." }], details: {} }, isError: true });
-	for (const width of [120, 80]) {
-		draw(width); const keys = verify(s.navRects, `failed setup ${width}`);
-		assert.equal(keys.get("c"), "Continue setup"); assert.equal(keys.get("v"), "View"); assert.equal(keys.get("t"), undefined);
-	}
 });
 
 test("the connector and right-aligned reply chip keep Settings and the header tabs fixed", async (t) => {

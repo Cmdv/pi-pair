@@ -73,8 +73,6 @@ test("a goal-led native Work enters its Lesson directly, with no invented Task p
 	const h = await harness(t, { seed: false });
 	const work = (await h.edit((store) => store.createWork({ title: "A learning goal", intent: "Understand bindings", profile: { ...defaultProfile(), learning: { enabled: true, approach: "explain" } } }))).value;
 	await h.edit(async (store) => {
-		await store.draftRoute(work.id, { basis: "A goal needs no tasks", goals: ["Understand bindings"], targets: [], tasks: [] });
-		await store.settleRoute({ workId: work.id, revision: store.inspect()!.works[work.id].revision }, { status: "accepted", focus: {} });
 		await store.saveLocal(scope(store, work.id), savedLessons(store.inspect()!.works[work.id]));
 	});
 	await open(h, work.id); h.key("l");

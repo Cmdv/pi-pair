@@ -1,4 +1,5 @@
 /** Handbacks, native follow-ups and explicit Work-local acceptance. */
+import { seedOutline } from "./workspace-fixtures.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
@@ -287,8 +288,7 @@ for (const kind of ["outlined", "linked"] as const) test(`${kind} Work offers pa
 	const h = await harness(t);
 	const id = kind === "linked" ? h.workId : await h.edit(async (s) => {
 		const profile = h.record().profile, work = (await s.createWork({ title: "Outlined delivery", profile: { ...profile, learning: { ...profile.learning, enabled: true } } })).value;
-		await s.draftRoute(work.id, { basis: "Two small build tasks", goals: [], targets: [], tasks: ["One", "Two"].map((name, i) => ({ taskId: String(i + 1), name, text: `Deliver ${name}`, focus: "build" as const, targets: [] })) });
-		await s.settleRoute({ workId: work.id, revision: s.inspect()!.works[work.id].revision }, { status: "accepted", focus: { "1": "build", "2": "build" } });
+		await seedOutline(s, work.id, ["One", "Two"].map((name, i) => ({ id: String(i + 1), name, text: `Deliver ${name}` })));
 		await s.updateWork({ workId: work.id, revision: s.inspect()!.works[work.id].revision }, { profile }); return work.id;
 	});
 	if (kind === "outlined") { await h.command(`/pair:start --session ${JSON.stringify({ id })}`); h.key("w"); }

@@ -79,8 +79,8 @@ export function move(s: State, dir: "up" | "down" | "left" | "right", linear = f
 		if (next === "filter") filterOf(s).typing = true;
 		return;
 	}
-	if (/^(ptask:|work-task:|work-setup$)/.test(cur.id) && (dir === "up" || dir === "down")) {
-		const tasks = items.filter((r) => /^(ptask:|work-task:|work-setup$)/.test(r.id) && r.scroll === cur.scroll);
+	if (/^(ptask:|work-task:)/.test(cur.id) && (dir === "up" || dir === "down")) {
+		const tasks = items.filter((r) => /^(ptask:|work-task:)/.test(r.id) && r.scroll === cur.scroll);
 		const next = tasks[Math.max(0, Math.min(tasks.length - 1, tasks.indexOf(cur) + (dir === "up" ? -1 : 1)))];
 		if (next) s.sel[s.place] = next.id;
 		return;

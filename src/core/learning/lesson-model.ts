@@ -24,15 +24,15 @@ export const lessonStepSchema = Type.Union([
 	Type.Object({ id, title, kind: Type.Literal("read"), body }, strict),
 	/** A fenced example in Read prose is not a source preview. Code always names a real range. */
 	Type.Object({ id, title, kind: Type.Literal("code"), body, at: sourceRangeSchema }, strict),
-	Type.Object({ id, title, kind: Type.Literal("try"), body, check: sourceCheckSchema }, strict),
+	Type.Object({ id, title, kind: Type.Literal("try"), body, check: sourceCheckSchema, example: Type.Optional(body), show: Type.Optional(Type.Boolean()) }, strict),
 	Type.Object({ id, title, kind: Type.Literal("question"), question: questionSchema }, strict),
 ]);
 export const pathLessonSchema = Type.Union([
-	Type.Object({ id, title, state: Type.Literal("untaught"), steps: Type.Array(lessonStepSchema, { maxItems: 0 }) }, strict),
-	Type.Object({ id, title, state: Type.Literal("taught"), steps: Type.Array(lessonStepSchema, { minItems: 1 }) }, strict),
+	Type.Object({ id, title, state: Type.Literal("untaught"), showTries: Type.Optional(Type.Boolean()), steps: Type.Array(lessonStepSchema, { maxItems: 0 }) }, strict),
+	Type.Object({ id, title, state: Type.Literal("taught"), showTries: Type.Optional(Type.Boolean()), steps: Type.Array(lessonStepSchema, { minItems: 1 }) }, strict),
 ]);
 export const lessonPathSchema = Type.Object({
-	version: Type.Literal(2), id: uuid, ...owner, revision: integer(1),
+	version: Type.Literal(2), id: uuid, ...owner, revision: integer(1), showTries: Type.Optional(Type.Boolean()),
 	/** Originating approach, independent of the current Work preference. */
 	approach: Type.Union([Type.Literal("explain"), Type.Literal("checked")]),
 	basis: Type.String({ minLength: 1, maxLength: 4000 }), evidence: Type.Array(id, { maxItems: 10, uniqueItems: true }),
@@ -51,7 +51,8 @@ export type LessonEvidence = Subject & { id: string; kind: "reasoning" | "self-r
 export type LessonGuidance = Pick<Subject, "workId" | "contextId" | "pathId" | "lesson" | "step"> & { id: string; kind: "guidance" | "explain" | "change" };
 export type LessonPathLinks = LessonOwner & { evidence: Readonly<Record<string, LessonEvidence>>; cards: Readonly<Record<string, LessonGuidance>> };
 const sameOwner = (a: LessonOwner, b: LessonOwner) => a.workId === b.workId && a.contextId === b.contextId;
-const done = (step: LessonStep) => step.kind === "question" ? !!step.question.attempt : step.kind !== "try" || step.check.attempts.at(-1)?.state === "passed";
+export const exampleShown = (step: LessonStep) => step.kind === "try" && !!step.show && !!step.example?.trim();
+const done = (step: LessonStep) => step.kind === "question" ? !!step.question.attempt : step.kind !== "try" || exampleShown(step) || step.check.attempts.at(-1)?.state === "passed";
 
 /** Validate without rewriting, flattening, advancing, marking read or consulting current files. */
 export function checkLessonPath(value: unknown, links: LessonPathLinks): LessonPath {
@@ -150,13 +151,13 @@ function viewLessonStep(step: LessonStep) {
 			} : {}),
 		} };
 	}
-	if (step.kind === "try") return { ...step, check: {
+	if (step.kind === "try") { const { example, ...exercise } = step; return { ...exercise, ...(step.show && example ? { example } : {}), check: {
 		id: step.check.id, card: step.check.card,
 		attempts: step.check.attempts.map(({ id, state, result, evidence }) => ({
 			id, state, evidence: [...evidence],
 			...(state !== "checking" && state !== "cancelled" && result ? { result: structuredClone(result) } : {}),
 		})),
-	} };
+	} }; }
 	return step.kind === "code" ? { ...step, at: { ...step.at } } : { ...step };
 }
 /** Reader-safe projection: no Try keys, baselines, snapshots, guidance fingerprints or unsubmitted question keys/feedback. */

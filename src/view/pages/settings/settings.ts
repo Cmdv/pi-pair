@@ -4,18 +4,17 @@ import { type Ctx, type Nav, type State } from "../../shell/state.ts";
 import { settingsWork } from "./context.ts";
 import { modalBox } from "../../components/modal-frame.ts";
 import { moveRows } from "../../shell/navigation.ts";
-import { DIVIDER, fitTo, wrap, safeText } from "../../theme/paint.ts";
+import { wrap, safeText } from "../../theme/paint.ts";
 import type { ConfigScope, PermissionOptions, PermissionRule } from "../../../permissions/config/store.ts";
 import { Sheet, chips, subhead } from "../../components/sheet.ts";
-import { laneHeading, ruledHeading } from "../../components/workspace-layout.ts";
+import { profileSectionsNav, sectionId, sectionLayout, sectionWidth } from "../../components/section-layout.ts";
 import { learningMemoryDescription } from "./memory.ts";
 
 export const ruleLabel = (rule: PermissionRule) => `${rule.surface} · ${rule.pattern} · ${typeof rule.action === "string" ? rule.action : `deny: ${rule.action.reason ?? "configured rule"}`}${rule.grant?.startsWith("task:") ? ` · task ${rule.grant.slice(rule.grant.lastIndexOf(":") + 1)}` : ""}`;
 const sections = [
-	{ name: "Work profile", heading: "Pairing", first: "who" }, { name: "Tests", heading: "Tests (when relevant)", first: "create" },
+	...profileSectionsNav,
 	{ name: "Permissions", heading: "Permission prompts", first: "permission-scope" }, { name: "Learning memory", heading: "Learning memory", first: "settings:Close" },
 ];
-const sectionId = (n: number) => `section:${n}`;
 const inRail = (id?: string) => id?.startsWith("section:");
 export function selectSection(s: State, n: number, edit = false) {
 	const m = s.modal; if (m?.kind !== "settings" || !m.controls.some(r => r.id === sectionId(n))) return;
@@ -45,23 +44,14 @@ export function settingsCard(c: Ctx, nav: Nav, width: number): Sheet {
 	const scope = s.permissionScope && scopes.includes(s.permissionScope) ? s.permissionScope : config.trusted ? "project" : "session";
 	if (!work && m.section === 2) { m.section = 1; s.sel.settings = sectionId(1); }
 	const scopeAt = (n: number) => n <= 2 ? work ? "This Work" : "No current Work" : n === 3 ? scopeName(scope) : "Everywhere";
-	const inner = width - 2, split = inner >= 62, rw = split ? 21 : inner - 2, offset = split ? rw + 4 : 1;
-	const form = { ...c, w: inner - offset - 1 }, rail = new Sheet(), body = new Sheet(), sec = sections[m.section - 1];
-	const browsing = !!inRail(s.sel.settings), heading = ruledHeading(c, sec.heading, form.w, scopeAt(m.section), !browsing && s.sel.settings !== "settings:Close");
-	const railHead = laneHeading(c, "Sections", rw, browsing), edge = p.fg("borderMuted", DIVIDER);
-	for (const [i, item] of sections.entries()) {
-		const n = i + 1; if (n === 2 && !work) continue;
-		const current = n === m.section, mark = current && browsing ? p.fg("controlFocus", "▌") : " ";
-		const label = p.fg(current ? "selection" : "text", current ? p.bold(item.name) : item.name), scopeText = p.fg("muted", scopeAt(n));
-		const lines = split ? [`${mark}${current ? "▸" : " "} ${label}`, `   ${scopeText}`] : [`${mark}${current ? "▸" : " "} ${label}  ${scopeText}`];
-		rail.add(lines.map(line => current ? p.chipFill(fitTo(line, rw), rw, false, true) : line), sectionId(n), () => selectSection(s, n));
-		Object.assign(rail.rects.at(-1)!, { w: rw, current, key: String(n) }); if (split) rail.add([""]);
-	}
+	const inner = width - 2, form = { ...c, w: sectionWidth(width) }, browsing = !!inRail(s.sel.settings);
+	const items = sections.map(({ name }, i) => ({ n: i + 1, name, scope: scopeAt(i + 1) })).filter(item => work || item.n !== 2);
+	const layout = sectionLayout(c, width, items, m.section, sections[m.section - 1].heading, browsing, !browsing && s.sel.settings !== "settings:Close", n => selectSection(s, n));
 	// Measure every section before choosing one, just as Help measures every article.
 	const sectionEditor = (section: number, fullProfile = false) => {
 		const editor = new Sheet();
 		if (section <= 2 && work) {
-			const profile = fullProfile ? { ...work.profile, learning: { ...work.profile.learning, enabled: true } } : work.profile;
+			const profile = fullProfile ? { ...work.profile, driver: "user" as const, learning: { ...work.profile.learning, enabled: true } } : work.profile;
 			const target = { kind: "work" as const, workId: work.id, revision: work.revision };
 			const parts = profileSections(form, profile, change => nav.profile({ ...profile, ...change }, target), nav), fields = section === 1 ? parts.pairing : parts.tests;
 			editor.take(fields, 0, 0, form.w); editor.add(fields.lines);
@@ -92,23 +82,10 @@ export function settingsCard(c: Ctx, nav: Nav, width: number): Sheet {
 	};
 	const editors = sections.map((_, i) => sectionEditor(i + 1)), editor = editors[m.section - 1];
 	const editorRows = Math.max(sectionEditor(1, true).lines.length, ...editors.map(part => part.lines.length));
-	if (split) {
-		body.sticky = [` ${railHead} ${edge} ${heading}`, " ".repeat(rw + 2) + edge];
-		// Reserve space, not fake content: shorter sections have no blank scroll tail.
-		body.minBodyRows = Math.max(editorRows, rail.lines.length);
-	} else {
-		body.sticky = [` ${railHead}`]; body.take(rail, 1, 0, rw); body.add([...rail.lines.map(l => ` ${l}`), "", ` ${heading}`, ""]);
-		body.minBodyRows = body.lines.length + editorRows;
-	}
-	body.take(editor, offset, body.lines.length, form.w); body.add(editor.lines.map(line => " ".repeat(offset) + line));
+	const body = layout.compose(editor, editorRows);
 	body.fixed = new Sheet();
 	chips({ ...c, w: inner }, body.fixed, ["Close"], () => nav.close(), { id: "settings" });
 	const card = modalBox(p, body, width, { title: work ? `Settings · ${safeText(work.title)}` : "Settings", right: ` ${p.fg("dim", "esc closes")} ` });
-	if (split) {
-		card.rail = rail; card.railW = offset;
-		rail.lines = Array.from({ length: body.minBodyRows }, (_, i) => ` ${fitTo(rail.lines[i] ?? "", rw)} ${edge} `);
-		rail.rects.forEach(r => r.x++);
-	}
 	// One ordered list drives keyboard focus, mouse hits, and the floating dropdown's anchor.
 	m.controls = [...(card.rail?.rects ?? []), ...card.rects, ...card.fixed!.rects];
 	const numbered = (rects: typeof m.controls) => rects.map(r => ({ ...r, id: `opt:${m.controls.indexOf(r)}` }));
