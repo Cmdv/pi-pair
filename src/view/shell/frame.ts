@@ -11,7 +11,7 @@ import { homeOf, unreadKey, type At } from "../../app/requests/routing.ts";
 import { acknowledgeReply, atQuestion, displayedReplies, pendingDestination } from "./unread.ts";
 import { replyHeader } from "./reply-header.ts";
 import { homePage } from "../pages/home/page.ts";
-import { homeWhen } from "../components/library.ts";
+import { homeWhen, moreCue } from "../components/library.ts";
 import { projectPreview } from "../pages/projects/preview.ts";
 import { projectSummary } from "../pages/projects/selector.ts";
 import { planPage, taskPage } from "../pages/plans/page.ts";
@@ -160,8 +160,9 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const activityRoom = bodyH - aboveFooterH, activityHead = wideTalk ? 0 : sheet.head?.length ?? 0;
 	const activitySticky = wideTalk ? sheet.side?.sticky.length ?? 0 : sheet.sticky.length;
 	const requestedActivity = Math.max(0, activityRoom - activityHead - activitySticky - 3, Math.min(sheet.activityMinRows ?? 0, activityRoom - 1));
-	// Wide chat and the direct reader must retain their controls and a minimal content pane.
-	const activityBudget = wideTalk || sheet.stepReader ? Math.min(requestedActivity, Math.max(0, activityRoom - activityHead - 3)) : requestedActivity;
+	// Reserve room for the split Task overview before Activity, even on a short terminal.
+	const minLanes = sheet.taskLessons && !wideTalk ? 4 : wideTalk || sheet.stepReader ? 3 : 0;
+	const activityBudget = minLanes ? Math.min(requestedActivity, Math.max(0, activityRoom - activityHead - minLanes)) : requestedActivity;
 	const activityW = wideTalk ? sideW : Math.max(1, mainW - railOff);
 	const activity = sheet.activity?.(activityW, activityBudget) ?? [];
 	const activityH = activity.length, mainBodyH = bodyH - aboveFooterH - activityH;
@@ -186,9 +187,10 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 			return frame({ ...c, s: actual }, nav, h, native);
 		}
 	}
-	const readerRects = sheet.stepReader ? [sheet.stepReader.list, sheet.stepReader.text].flatMap((part) => [...part.rects, ...part.stickyRects]) : [];
+	const sections = sheet.stepReader ? [sheet.stepReader.list, sheet.stepReader.text] : sheet.taskLessons ? [sheet.taskLessons.list] : [];
+	const sectionRects = sections.flatMap((part) => [...part.rects, ...part.stickyRects]);
 	const fullRects: Rect[] = (sheet.rail?.rects ?? []).map((r) => ({ ...r, w: Math.min(r.w, railW - r.x) }));
-	if (!wideTalk) fullRects.unshift(...readerRects, ...[...sheet.rects, ...sheet.stickyRects].map((r) => ({ ...r, w: Math.min(r.w, mainW - railOff - r.x) })));
+	if (!wideTalk) fullRects.unshift(...sectionRects, ...[...sheet.rects, ...sheet.stickyRects].map((r) => ({ ...r, w: Math.min(r.w, mainW - railOff - r.x) })));
 	if (sheet.side) {
 		fullRects.push(...sheet.side.rects.map((r) => ({ ...r, x: r.x + (wideLeft ?? sheet.split + 2), lane: "side" as const, w: Math.min(r.w, sideW - r.x) })));
 		if (sideFixedH) fullRects.push(...sheet.side.fixed!.rects.map((r) => ({ ...r, x: r.x + sheet.split + 2, y: r.y + sideBodyH, lane: "side" as const, w: Math.min(r.w, sideW - r.x) })));
@@ -249,11 +251,14 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		const oldTail = actual.navRects.filter((r) => r.message && (r.lane ?? "main") === name).at(-1)?.id;
 		if (messages.length && (!messages.some((r) => r.id === selection[key]) || following && !(reveal && s.chatFocus === name) && selection[key] === oldTail)) selection[key] = messages.at(-1)!.id;
 		const message = messages.find((r) => r.id === selection[key]);
-		const chosen = area === "steps" ? part.rects.find((r) => r.current) : part.chat && s.chatFocus === name ? message : part.rects.find((r) => !r.mouseOnly && r.id === s.sel[s.place]);
+		const firstLesson = area === "task-lessons" && before === undefined;
+		const chosen = area === "steps" ? part.rects.find((r) => r.current) : part.chat && s.chatFocus === name ? message
+			: part.rects.find((r) => !r.mouseOnly && r.id === s.sel[s.place]) ?? (firstLesson ? part.rects.find((r) => r.current) : undefined);
 		const changedStep = area === "steps" && chosen && s.scroll[`${key}:choice`] !== chosen.y;
 		if (area === "steps" && chosen) s.scroll[`${key}:choice`] = chosen.y;
-		if ((reveal || changedStep || (area === "steps" || area === "changes" || part === lower || area === "reading" && chosen?.id.startsWith("qresult:")) && (rows !== s.scroll[`${key}:rows`] || width !== s.scroll[`${key}:width`])) && chosen) {
-			if (chosen.h > rows) {
+		if ((reveal || firstLesson || changedStep || (area === "steps" || area === "changes" || part === lower || area === "reading" && chosen?.id.startsWith("qresult:")) && (rows !== s.scroll[`${key}:rows`] || width !== s.scroll[`${key}:width`])) && chosen) {
+			if (area === "task-lessons" && chosen.h > rows) first = chosen.y;
+			else if (chosen.h > rows) {
 				// A partly visible long message/question need not jump to its header or tail.
 				if (chosen.y + chosen.h <= first) first = chosen.y + chosen.h - rows;
 				else if (chosen.y >= first + rows) first = chosen.y;
@@ -317,6 +322,47 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 			const width = wideLeft - 1, rail = lane(sheet.rail, "main", 0, width, bodyH, headerH, "rail"), edge = p.fg("borderMuted", DIVIDER);
 			body = body.map((line, i) => `${fitTo(rail[i] ?? "", width)}${edge}${line}`);
 		}
+	} else if (sheet.taskLessons && lanesH >= 2) {
+		const { list, heading } = sheet.taskLessons, width = mainW - railOff, left = inset + railOff;
+		const cap = Math.floor(lanesH / 2), wanted = list.lines.length + 1 + Number(!!list.tailAction);
+		const listH = Math.min(cap, wanted), briefRoom = lanesH - listH, top = lanesTop + briefRoom;
+		const gap = briefRoom >= 3 ? 1 : 0, briefH = briefRoom - gap;
+		// On compact screens, keep the action reachable without taking the only lesson row.
+		if (listH < 3 && list.tailAction) {
+			list.take(list.tailAction, 0, list.lines.length, width);
+			list.add(list.tailAction.lines);
+			list.tailAction = undefined;
+		}
+		const cueRow = wanted > cap && listH >= 3 + Number(!!list.tailAction) ? 1 : 0;
+		list.sticky = [heading(width)];
+		const more = (key: string) => {
+			const first = s.scroll[key] ?? 0;
+			return { up: first > 0 ? moreCue(pc, true) : "", down: first < (s.scroll[`${key}:end`] ?? 0) ? moreCue(pc, false) : "" };
+		};
+		const right = (text: string) => fitTo("", width - W(text)) + text;
+		const brief = lane(sheet, "main", left, width, briefH, lanesTop), briefMore = more(scrollKey(pc));
+		// The separator also holds the downward cue, keeping it off the final line of text.
+		const briefHeading = headingRows(sheet, briefH).findIndex(({ line }) => !stripTerminalSequences(line).trim());
+		const briefFlags = gap ? briefHeading >= 0 ? briefMore.up : "" : briefMore.up + briefMore.down;
+		if (briefFlags) {
+			const at = Math.max(0, briefHeading);
+			brief[at] = compositeTuiLine(brief[at], briefFlags, width - W(briefFlags), W(briefFlags), width);
+		}
+		if (gap) {
+			brief.push(right((briefHeading < 0 ? briefMore.up : "") + briefMore.down));
+			const viewport = rects.find((r) => r.id === "viewport:main");
+			if (viewport) viewport.h = briefRoom;
+		}
+		const lessons = lane(list, "main", left, width, listH - cueRow, top, "task-lessons");
+		const { up, down } = more(scrollKey(pc, "task-lessons")), flags = up + (cueRow ? "" : down);
+		if (flags) {
+			const room = width - W(flags);
+			lessons[0] = listH > 1 ? heading(room) + flags : compositeTuiLine(lessons[0], flags, room, W(flags), width);
+		}
+		if (cueRow) lessons.push(right(down));
+		const viewport = rects.find((r) => r.id === "viewport:task-lessons");
+		if (viewport) viewport.h = listH;
+		body = [...brief, ...lessons];
 	} else if (sheet.stepReader && lanesH >= 6) {
 		const { list, text } = sheet.stepReader, width = mainW - railOff, left = inset + railOff;
 		const listH = Math.min(Math.max(2, list.lines.length + 1), Math.max(3, Math.floor(lanesH / 3)));

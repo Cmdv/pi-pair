@@ -34,10 +34,11 @@ for (const outline of [false, true]) test(`${outline ? "outline" : "Plan"} learn
 	assert.match(h.text(), /Lessons[\s\S]*0\/2 done · 6 steps/); assert.match(h.text(), /6 steps · 2 to do · 5 new/);
 	assert.match(h.text(), /Not taught yet/); assert.match(h.text(), /Task chat/); assert.match(h.text(), outline ? /Explain and apply the binding/ : /First paragraph/);
 	assert.doesNotMatch(h.text(), /PRIVATE_TRY_KEY|OTHER_FEEDBACK|Lesson discussion|Step discussion/);
-	h.key(KEY.right); h.key(KEY.down); assert.match(h.text(), /Finish the current lesson/);
+	h.key(KEY.right); h.key(KEY.down); assert.match(h.text(), /▌ ○ 2  Compare another case.*Later/);
 	h.key(KEY.up); h.key(KEY.enter); assert.match(pairText(h).split("\n")[2], /^ Work → Task → Lesson\s*$/); h.key(KEY.esc);
 	h.click("2  Compare another case");
-	assert.match(h.text(), /Finish the current lesson/); assert.match(pairText(h).split("\n")[2], /^ Work → Task\s*$/);
+	assert.match(h.text(), /▌ ○ 2  Compare another case.*Later/); assert.doesNotMatch(h.text(), /Finish the current lesson/);
+	assert.match(pairText(h).split("\n")[2], /^ Work → Task\s*$/);
 	h.key(KEY.enter); assert.match(pairText(h).split("\n")[2], /^ Work → Task\s*$/, "a future row highlights but never enters");
 	h.click("1  Trace and apply"); assert.match(pairText(h).split("\n")[2], /^ Work → Task → Lesson\s*$/); assert.match(h.text(), /Step 1 chat/);
 	assert.doesNotMatch(h.text(), /Task chat|PRIVATE_TRY_KEY|OTHER_FEEDBACK/);

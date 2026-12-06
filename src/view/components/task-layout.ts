@@ -147,7 +147,7 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 		chips({ ...c, w: w - 2 }, reserve, [...new Set(footer.reserve)].map(display), () => {}, { id: "reserve", pageBar: true, plain: true, keys });
 		while (sheet.fixed.lines.length < reserve.lines.length) sheet.fixed.add([""]);
 	}
-	if (!s.sel[s.place]) s.sel[s.place] = content?.card ? `${mode === "learn" ? "card" : "wcard"}:${content.card}` : s.listFocus ? workTaskRows(c, nav).find((row) => row.current)?.id : sheet.rects.find((rect) => !rect.mouseOnly)?.id;
+	if (!s.sel[s.place]) s.sel[s.place] = content?.card ? `${mode === "learn" ? "card" : "wcard"}:${content.card}` : s.listFocus ? workTaskRows(c, nav).find((row) => row.current)?.id : sheet.taskLessons?.list.rects.find((rect) => rect.current)?.id ?? sheet.rects.find((rect) => !rect.mouseOnly)?.id;
 	// Progress is live-only; unresolved failures use a compact notice at their own destination.
 	mountActivity(c, sheet, nav, mode === "work" ? { scope: task?.name ?? "Work" } : undefined);
 	return sheet;

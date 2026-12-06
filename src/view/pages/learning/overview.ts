@@ -5,11 +5,10 @@ import { lessonReadKey } from "../../../core/storage/model.ts";
 import type { WorkView } from "../../../core/work/presentation.ts";
 import { Sheet } from "../../components/sheet.ts";
 import { centreHeading, centreFocused } from "../../components/workspace-layout.ts";
-import type { Ctx } from "../../shell/state.ts";
+import type { Ctx, Nav } from "../../shell/state.ts";
 import { paletteFor } from "../../theme/palette.ts";
 import { fitTo, safeText, spread, W, wrap } from "../../theme/paint.ts";
 import { handoffButton } from "./handoff.ts";
-import type { Nav } from "../../shell/state.ts";
 import { savedCardsOf, markdown } from "./cards.ts";
 
 export type LessonSummary = { id: string; title: string; taught: boolean; state: "Done" | "Current" | "Later"; steps: number; remaining: number; fresh: number; kinds: Record<"read" | "code" | "try" | "question", number> };
@@ -36,40 +35,45 @@ export function highlightedLesson(c: Pick<Ctx, "s">, overview: Overview) {
 	return overview.rows.find((row) => c.s.sel.learn === overviewRow(overview, row.id)) ?? overview.rows.find((row) => row.id === c.s.stepRow) ?? overview.rows[overview.position] ?? overview.rows.at(-1);
 }
 export function overviewBody(c: Ctx, sheet: Sheet, overview: Overview, brief: string | undefined, enter: (row: LessonSummary) => void, nav?: Nav) {
-	const { p, w, s } = c, hi = highlightedLesson(c, overview);
+	const { p, w, s } = c, hi = highlightedLesson(c, overview), task = c.shell.selectedTask(c.ctx.cwd);
+	const pinned = !!task && overview.rows.length > 0;
 	if (brief) {
 		sheet.add(markdown(brief, w - 2).map(line => ` ${line}`), "learning-brief");
-		Object.assign(sheet.rects.at(-1)!, { reading: true, overflowOnly: true });
-		sheet.add([""]);
+		Object.assign(sheet.rects.at(-1)!, { reading: true, overflowOnly: !pinned });
+		if (!pinned) sheet.add([""]);
 	}
 	if (!overview.saved) {
-		const hint = c.shell.selectedTask(c.ctx.cwd) ? "You can also write about this task in the prompt." : "Start learning on the page bar, or write about what you want to learn.";
+		const hint = task ? "You can also write about this task in the prompt." : "Start learning on the page bar, or write about what you want to learn.";
 		sheet.add(wrap(p.fg("muted", hint), w - 2).map((line) => ` ${line}`)); return;
 	}
-	const meter = `${overview.position}/${overview.rows.length} done · ${stepCount(overview.totalSteps)}`, inline = W(meter) + W("Lessons") + 4 <= w;
-	sheet.add([centreHeading(c, "Lessons", w, centreFocused(c) && overview.rows.some(row => s.sel.learn === overviewRow(overview, row.id)), inline ? p.fg("muted", meter) : ""), ...(!inline ? [` ${p.fg("muted", meter)}`] : []), ""]);
+	const meter = `${overview.position}/${overview.rows.length} done · ${stepCount(overview.totalSteps)}`, focused = centreFocused(c) && overview.rows.some(row => s.sel.learn === overviewRow(overview, row.id));
+	const heading = (width: number) => centreHeading(c, "Lessons", width, focused, width > 11 ? p.fg("muted", fitTo(meter, Math.min(W(meter), width - 11))) : "");
+	const list = pinned ? new Sheet() : sheet, palette = paletteFor(c.t);
+	if (pinned) sheet.taskLessons = { list, heading };
+	else list.add([heading(w), ""]);
 	const path = overview.native && nav ? c.shell.work(c.ctx.cwd).lessonPath : undefined;
 	for (const [i, row] of overview.rows.entries()) {
 		const id = overviewRow(overview, row.id), selected = row === hi, focused = s.sel.learn === id && !s.chatFocus && !s.listFocus && !s.modal;
 		const state = !row.taught ? "Later" : row.state, tone = state === "Done" ? "taskGreen" : state === "Current" ? "pageAccent" : "dim";
 		const glyph = state === "Done" ? "✓" : state === "Current" ? "◆" : "○";
-		const title = `${p.fg(tone, glyph)} ${i + 1}  ${safeText(row.title)}`, badge = p.fg(tone, state), room = w - 2;
+		// The last cell belongs to the scrollbar when the pinned list overflows.
+		const title = `${p.fg(tone, glyph)} ${i + 1}  ${safeText(row.title)}`, badge = p.fg(tone, state), room = w - (pinned ? 3 : 2);
 		const lines = W(title) + W(state) + 2 <= room ? [spread(p.bold(p.fg("text", title)), badge, room)] : [...wrap(p.bold(p.fg("text", title)), room), badge];
 		lines.push(...wrap(p.fg("muted", row.taught ? `${stepCount(row.steps)} · ${row.remaining} to do · ${row.fresh} new` : `${stepCount(row.steps)} · Not taught yet`), room));
 		if (row.steps) lines.push(...wrap(p.fg("muted", Object.entries(row.kinds).filter(([, count]) => count).map(([kind, count]) => `${count} ${kind}`).join(" · ")), room));
-		if (selected && i > overview.position) lines.push(...wrap(p.fg("muted", "Finish the current lesson and choose Next lesson before opening this one."), room));
-		sheet.add(lines.map((line) => {
+		const fill = selected ? palette.focus : pinned && i % 2 === 1 ? palette.list.stripe : undefined;
+		list.add(lines.map((line) => {
 			const painted = `${focused ? p.fg("controlFocus", "▌") : " "} ${line}`;
-			return selected && p.active ? p.surface(painted, w, paletteFor(c.t).focus) : fitTo(painted, w);
+			return fill && p.active ? p.surface(painted, w, fill) : fitTo(painted, w);
 		}), id, () => { s.stepRow = row.id; enter(row); });
-		sheet.rects.at(-1)!.current = selected;
-		if (path && nav && selected && i === path.position) {
+		list.rects.at(-1)!.current = selected;
+		if (path && nav && i === path.position && (pinned || selected)) {
 			const button = handoffButton(c, nav, path, "lesson");
-			if (button) { sheet.take(button, 0, sheet.lines.length, w); sheet.add(button.lines); }
+			if (button) { list.take(button, 0, list.lines.length, w); list.add(button.lines); }
 		}
-		sheet.add([""]);
+		if (!pinned && i + 1 < overview.rows.length) list.add([""]);
 	}
-	if (path && nav && c.shell.selectedTask(c.ctx.cwd)) sheet.tailAction = handoffButton(c, nav, path, "task");
+	if (path && nav && task) list.tailAction = handoffButton(c, nav, path, "task");
 }
 /** Resolve a native entry by stable identity; a goal skips the Task overview. */
 export function nativeLessonOf(c: Pick<Ctx, "s" | "shell" | "ctx">) {

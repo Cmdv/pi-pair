@@ -62,6 +62,8 @@ export class Sheet {
 	scrollKey?: string;
 	/** A compact Step list above a separately scrolling reading pane (Learning only). */
 	stepReader?: { list: Sheet; text: Sheet };
+	/** The Task's saved Lessons, pinned below its brief and scrolled independently. */
+	taskLessons?: { list: Sheet; heading: (width: number) => string };
 	/** Reserved modal body space, independent of actual content and its scroll range. */
 	minBodyRows?: number;
 	/** A framed modal's edge colour, redrawn around every scrolled row. */

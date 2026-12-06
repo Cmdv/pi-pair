@@ -1077,20 +1077,20 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const dir = arrow(data), id = s.sel.learn ?? "", view = ownsView(c()) ? c() : presentWork(c()), open = readingOf(view);
 		if (!open.lesson) {
 			const overview = lessonOverview(open.work, open.task, view.shell.readCards(ctx!.cwd));
-			const brief = s.navRects.find(rect => rect.id === "learning-brief");
+			const brief = s.navRects.find(rect => rect.id === "learning-brief"), list = s.navRects.find(rect => rect.id === "viewport:task-lessons");
 			if (dir === "right" && s.listFocus && overview.rows.length) {
-				if (brief) focusControl(brief);
+				if (brief && (!list || (s.scroll[`${brief.scroll}:end`] ?? 0) > 0)) focusControl(brief);
 				else { s.listFocus = false; s.stepRow ??= (overview.rows[overview.position] ?? overview.rows.at(-1))?.id; if (s.stepRow) s.sel.learn = overviewRow(overview, s.stepRow); s.reveal = true; }
 				return true;
 			}
 			if (brief && id === brief.id && (dir === "up" || dir === "down" || matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown))) {
 				const key = brief.scroll ?? scrollKey(view), top = s.scroll[key] ?? 0, rows = s.scroll[`${key}:rows`] ?? 1, end = Math.max(0, brief.h - rows);
 				const up = dir === "up" || matchesKey(data, Key.pageUp), by = dir ? 1 : Math.max(1, rows - 1);
-				if (dir === "down" && top >= end) move(s, "down");
+				if (!list && dir === "down" && top >= end) move(s, "down");
 				else scrollTo(view, key, Math.max(0, Math.min(end, top + (up ? -by : by))));
 				return true;
 			}
-			if (brief && dir === "up" && id === overviewRow(overview, overview.rows[0]?.id ?? "")) { focusControl(brief); return true; }
+			if (!list && brief && dir === "up" && id === overviewRow(overview, overview.rows[0]?.id ?? "")) { focusControl(brief); return true; }
 			if (dir === "left" && !s.listFocus) {
 				const task = s.navRects.find((rect) => rect.id === `work-task:${open.task}`);
 				if (task) { s.listFocus = true; s.sel.learn = task.id; s.reveal = true; return true; }
@@ -1680,9 +1680,12 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (at >= 0 && !s.chatFocus && chosen) (s.zones ??= {})[zones[at][0]] = chosen;
 		const [name, rects] = zones[((at < 0 ? (by > 0 ? -1 : 0) : at) + by + zones.length) % zones.length];
 		if (name === "chat") return activate(rects[0]);
-		s.chatFocus = undefined; s.listFocus = name === "step"; s.sel[s.place] = (rects.find((rect) => rect.id === s.zones?.[name]) ?? (name === "content" ? rects.find((rect) => rect.id.startsWith("qopt:")) : undefined) ?? rects.find((rect) => rect.current) ?? rects[0]).id;
+		const taskLessons = name === "cards" && s.navRects.find((rect) => rect.id === "viewport:task-lessons");
+		const shown = taskLessons ? rects.filter((rect) => s.rects.some((hit) => hit.id === rect.id && hit.scroll === taskLessons.scroll)) : rects;
+		const targets = shown.length ? shown : rects;
+		s.chatFocus = undefined; s.listFocus = name === "step"; s.sel[s.place] = (targets.find((rect) => rect.id === s.zones?.[name]) ?? (name === "content" ? targets.find((rect) => rect.id.startsWith("qopt:")) : undefined) ?? targets.find((rect) => rect.current) ?? targets[0]).id;
 		if (name === "step" || name === "cards" || name === "content") learningChat(name === "step" ? "lesson" : "step");
-		s.reveal = true;
+		s.reveal = !taskLessons || !shown.length;
 		return undefined;
 	}
 	function changesKey(data: string): boolean {
@@ -1851,7 +1854,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		if (!s.modal && viewport && rect?.region === "page") focusPane(viewport);
 		if (rect?.id === "modal-scroll") scrollTo(c(), "modal", Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.scroll["modal:end"]));
-		else if (rect?.id.startsWith("scroll:")) { const key = scrollKey(c(), rect.id.slice(7)); scrollTo(c(), key, Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.scroll[`${key}:end`])); }
+		else if (rect?.id.startsWith("scroll:")) { const key = rect.scroll ?? scrollKey(c(), rect.id.slice(7)); scrollTo(c(), key, Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.scroll[`${key}:end`])); }
 		else if (rect?.id.startsWith("field:") && s.modal?.kind === "form") s.modal.field = Number(rect.id.slice(6)) as 0 | 1;
 		else run(() => activate(rect, !!rect?.expand));
 		followCard(); redraw(); return { handled: true };
