@@ -28,7 +28,7 @@ import { isLabel, stateMark } from "../components/status.ts";
 import { pageColour } from "../theme/pages.ts";
 import { frame, atPage } from "./frame.ts";
 import { homeOf, unreadKey, TALK, type Home, type Place } from "../../app/requests/routing.ts";
-import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, workDetail, hasTaskWorkflow, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, tabAvailable, planOf, type Ask, type CardsReturn, type LessonPlace, type LessonReturn, type Ctx, type Modal, type Nav, type Rect, type State } from "./state.ts";
+import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, workDetail, hasTaskWorkflow, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, tabAvailable, planOf, type Ask, type CardsReturn, type LessonPlace, type LessonReturn, type Ctx, type Modal, type Nav, type Rect, type State, type TalkPanel } from "./state.ts";
 import { presentWork } from "./presentation.ts";
 import { learningStartPrompt, lessonView, LEARNING_OFF, LEARNING_ON } from "../pages/learning/page.ts";
 import { lessonOverview, overviewRow } from "../pages/learning/overview.ts";
@@ -248,7 +248,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const places = item.kind === "plan" ? ["plan", "task"] : ["work", "learn", "tasks"];
 		const bookmark = (s.bookmarks ??= {})[item.id] = { place: s.place, task: s.task, stepRow: s.stepRow, workTask: s.workTask, browseTask: s.browseTask && { ...s.browseTask }, lesson: s.lesson && { ...s.lesson }, workCards: s.workCards && { ...s.workCards }, listFocus: s.listFocus, chatFocus: s.chatFocus,
 			previewProject: s.previewProject && { ...s.previewProject }, cardScroll: structuredClone(s.cardScroll), chatMessage: { ...s.chatMessage }, panelSel: { ...s.panelSel }, zones: { ...s.zones },
-			panels: { planChat: s.planChat, workPanel: s.workPanel, readerChat: s.readerChat, learnChat: s.learnChat, foldTasks: s.foldTasks, foldCards: s.foldCards, inPanel: s.inPanel, changesSelected: s.changesSelected, changesDescription: s.changesDescription },
+			panels: { planChat: s.planChat, workPanel: s.workPanel, readerChat: s.readerChat, learnChat: s.learnChat, wideTalk: s.wideTalk, foldTasks: s.foldTasks, foldCards: s.foldCards, inPanel: s.inPanel, changesSelected: s.changesSelected, changesDescription: s.changesDescription },
 			sel: Object.fromEntries(Object.entries(s.sel).filter(([key]) => places.includes(key))), scroll: Object.fromEntries(Object.entries(s.scroll).filter(([key]) => places.some((place) => key.startsWith(`${place}:`)))) };
 		if (item.kind === "work" && s.workTask && (s.place === "learn" || s.place === "work")) {
 			const task = (s.browseTask?.workId === item.id && s.browseTask.id) || viewSnapshot(c())?.works[item.id]?.contexts[s.routes!.work!.contextId]?.binding;
@@ -972,6 +972,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!choice) {
 			const open = readingOf(ownsView(c()) ? c() : presentWork(c())), question = readingQuestion(open);
 			if (!question || question.attempt || open.index !== open.position || s.lessonSubmission) return;
+			// Choosing the answer action reveals its inline options, even when chat is using the centre.
+			if (wideTalkShown()) s.wideTalk = { ...s.wideTalk, learnChat: false };
 			learningChat("step"); s.listFocus = false; s.chatFocus = undefined; s.sel.learn = `qopt:${question.options[0].id}`; s.reveal = true; redraw(); return;
 		}
 		if (!ownsView(c()) && !displaysCurrentContext(presentWork(c()))) {
@@ -1158,6 +1160,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		s.chatFocus = undefined; redraw();
 	}
+	function resizeTalk(panel: TalkPanel) {
+		s.wideTalk = { ...s.wideTalk, [panel]: !s.wideTalk?.[panel] };
+		s.reveal = false; rendered = undefined; redraw();
+	}
 	function projectManager(project: GlobalProject, filter: string) {
 		const context = ctx!, active = store.activeProject(context.cwd), same = project.id === active?.projectId;
 		const back = () => chooseProjects("manage", filter, project.id);
@@ -1237,7 +1243,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			shell.requireIdle(ctx!);
 			openItem(item, { retryRevision: planOf(c()).revision, outline: true });
 		}); },
-		retryPlanTask(id, revision) { const item = subjectOf(c()); if (item?.kind === "plan" && s.task === id) openItem(item, { retryRevision: revision }); }, lesson: openLesson, lessonChoice(choice) { run(() => chooseLesson(choice)); }, cards: openCards, fold,
+		retryPlanTask(id, revision) { const item = subjectOf(c()); if (item?.kind === "plan" && s.task === id) openItem(item, { retryRevision: revision }); }, lesson: openLesson, lessonChoice(choice) { run(() => chooseLesson(choice)); }, cards: openCards, fold, resizeTalk,
 		chooseProject() { run(() => chooseProjects()); },
 		changes(id) { run(() => showPage(id)); },
 		newInput,
@@ -1350,7 +1356,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (s.place === "learn" && s.lesson?.native && s.lesson.task) { const id = s.lesson.lesson!; restoreLesson(s.lesson.overview); s.stepRow = id; s.sel.learn = `llesson:${id}`; s.listFocus = false; return true; }
 		if (s.place === "learn" && s.lesson?.step && s.lesson.task) { const id = s.lesson.step; restoreLesson(s.lesson.overview); s.stepRow = id; s.sel.learn = `lstep:${id}`; s.listFocus = false; return true; }
 		const chosen = s.sel[s.place];
-		if (s.inPanel || s.chatFocus === "side" || /^(foot|chip|back):/.test(chosen ?? "")) {
+		if (!wideTalkShown() && (s.inPanel || s.chatFocus === "side" || /^(foot|chip|back):/.test(chosen ?? ""))) {
 			s.inPanel = false; s.chatFocus = s.navRects.some((rect) => rect.chat && !rect.lane) ? "main" : undefined; s.sel[s.place] = undefined; s.listFocus = false; redraw(); return true;
 		}
 		if (ctx && showsItem(c())) {
@@ -1394,6 +1400,19 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.inPanel = s.place === "work" && !s.workCards && rect.lane === "side";
 		if (s.inPanel) { s.workPanel = true; if (s.changes) s.changes.passive = false; }
 		s.reveal = false;
+	}
+	const talkWidthControl = (rect: Rect) => rect.id === "talk:expand" || rect.id === "talk:restore";
+	const wideTalkShown = () => s.navRects.some(rect => rect.id === "talk:restore");
+	/** The widened conversation borders the list directly; don't send arrows into the hidden reader. */
+	function wideTalkArrow(dir: ReturnType<typeof arrow>): boolean {
+		if ((dir !== "left" && dir !== "right") || !wideTalkShown()) return false;
+		if (dir === "right" && s.listFocus) activate(s.navRects.find(rect => rect.id === "chat:side"));
+		if (dir === "left" && !s.listFocus) {
+			const list = s.navRects.filter(rect => !rect.mouseOnly && rect.scroll?.endsWith(":rail"));
+			const row = list.find(rect => rect.id === s.sel[s.place]) ?? list.find(rect => rect.current) ?? list[0];
+			if (row) { s.listFocus = true; s.chatFocus = undefined; s.sel[s.place] = row.id; s.reveal = true; }
+		}
+		return true;
 	}
 	/** Message focus never enters the footer or replaces the remembered task control. */
 	function chatKey(data: string, dir: ReturnType<typeof arrow>): boolean {
@@ -1556,9 +1575,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else if (dir) { const next = moveRows(modal.controlsRect ?? [], `opt:${s.modalSel}`, dir, modal.rowSel ??= {}); if (next) { s.modalSel = Number(next.id.slice(4)); s.reveal = true; } }
 			else if (pageModal(data)) { /* Shared content viewport. */ }
 			else if (matchesKey(data, Key.enter)) run(() => choose(s, nav, s.modalSel));
-		} else if (changesKey(data) || cardsKey(data) || lessonKey(data)) { /* The focused Interval panel, or the Cards reader, owns only its local controls. */ }
+		} else if (!modal && !filter.typing && wideTalkArrow(dir)) { /* The chat is beside the list, not beside the reader. */ }
+		else if (changesKey(data) || cardsKey(data) || lessonKey(data)) { /* The focused Interval panel, or the Cards reader, owns only its local controls. */ }
 		else if (filter.typing && !modal) filterKey(filter, data);
 		else if (!modal && (s.place === "task" || s.place === "plan") && planQuestionKey(c(), nav, data)) { /* Inline questions own their text and local arrows, including Esc in Other. */ }
+		else if (!modal && (matchesKey(data, "}") || matchesKey(data, "shift+}") || matchesKey(data, "shift+]"))) activate(s.navRects.find(talkWidthControl));
 		else if (matchesKey(data, Key.escape)) back();
 		else if (data === "i" && !modal) toPrompt(true);
 		else if (modal) {
@@ -1581,14 +1602,14 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (next) { s.modalSel = Number(next.id.slice(4)); s.reveal = true; }
 			}
 			else if (matchesKey(data, Key.enter)) run(() => choose(s, nav, s.modalSel));
-		} else if (data === "a" && (s.place === "task" || s.place === "plan") && s.task && subjectOf(c())?.kind === "plan") run(approve);
+		} else if (data === "a" && (s.place === "task" || s.place === "plan") && s.task && !wideTalkShown() && subjectOf(c())?.kind === "plan") run(approve);
 		else if ((data === "f" || data === "/") && listy(c())) nav.filter();
 		else if (s.place === "home" && data === "m") { const item = s.navRects.find((rect) => rect.id === s.sel.home)?.tree?.item; if (item) nav.manage(item); }
 		else if (s.place === "talk" && data === "d") nav.toggle("pi-details");
 		else if (data === "k" && s.place === "learn" && readingOf(ownsView(c()) ? c() : presentWork(c())).selected?.kind === "try") nav.learningAction?.("Check my changes");
 		else if (data === "s") go("settings");
 		else if (tab) visit(tab);
-		else if (data === "?") { if (s.ask) askModal(s.ask); else if (s.place === "task" || s.place === "plan" && s.task) run(() => requestAnswer()); }
+		else if (data === "?") { if (s.ask) askModal(s.ask); else if (!wideTalkShown() && (s.place === "task" || s.place === "plan" && s.task)) run(() => requestAnswer()); }
 		else if (native() && !/^[a-z0-9? ]$/.test(data)) {
 			if (dir === "up" || dir === "down") scrollNativeChat(tui, dir === "up" ? -1 : 1);
 			else if (!dir && !matchesKey(data, Key.enter) && !matchesKey(data, Key.tab)) return false;
@@ -1775,6 +1796,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else if (event.type === "click" && event.button === "left") { if (rect?.id === "opt:0") dismissError(); else if (rect?.id === "modal-scroll") scrollError(Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.error.end) - s.error.top); }
 			redraw(); return { handled: true };
 		}
+		if (!s.modal && event.type === "click" && event.button === "left") {
+			const width = hit(s.rects.filter(talkWidthControl), event.x, event.y);
+			if (width) { activate(width); return { handled: true }; }
+		}
 		const viewport = !s.modal ? hit(s.rects.filter((rect) => rect.chat || rect.id.startsWith("viewport:")), event.x, event.y) : undefined;
 		const chat = viewport?.chat ? viewport : undefined;
 		if (chat && (event.type === "wheel" || event.type === "click" && event.button === "left")) {
@@ -1895,7 +1920,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (shell.active) { reveal(); return Promise.resolve(); }
 		return start(ctx!).then(reveal);
 	}
-	function hide() { s.help = undefined; shell.unwatch(); cancelSavedFiles?.(); ctx?.ui.setStatus("pair-return", "Pair hidden · Ctrl+Alt+/ returns to Pair"); closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.readerChat = undefined; s.inPanel = false; s.foldCards = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
+	function hide() { s.help = undefined; shell.unwatch(); cancelSavedFiles?.(); ctx?.ui.setStatus("pair-return", "Pair hidden · Ctrl+Alt+/ returns to Pair"); closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.readerChat = undefined; s.wideTalk = undefined; s.inPanel = false; s.foldCards = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
 	function dispose() { s.help = undefined; lastLines = []; shell.unwatch(); cancelSavedFiles?.(); afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	let cancelSavedFiles: (() => void) | undefined;
 	shell.confirmSavedFiles = (paths, signal) => new Promise((resolve, reject) => {

@@ -5,11 +5,11 @@ import { Sheet, chips } from "./sheet.ts";
 import { actionLabel } from "./action-labels.ts";
 import { conversation, type ChatNotes } from "../conversation/conversation.ts";
 import { intervalPanel } from "../pages/work/changes.ts";
-import { hasTaskWorkflow, subjectOf, type Ctx, type Nav, type Rect } from "../shell/state.ts";
+import { hasTaskWorkflow, subjectOf, type Ctx, type Nav, type Rect, type TalkPanel } from "../shell/state.ts";
 import { presentedRecord } from "../shell/presentation.ts";
 import { taskCompleted } from "../../core/work/status.ts";
 import { isLabel, stateMark } from "./status.ts";
-import { workspaceColumns, workspaceList, foldedPanel, laneHeading, centreHeading, centreFocused, shortTaskName, type ListRow } from "./workspace-layout.ts";
+import { workspaceColumns, workspaceList, wideTalkLeft, foldedPanel, laneHeading, centreHeading, centreFocused, shortTaskName, type ListRow } from "./workspace-layout.ts";
 
 export type Step = { title: string; lines: string[]; nextSteps?: readonly string[]; chatNote?: string; handback?: string; hideStatus?: boolean; labels: string[]; disabled?: string[]; reasons?: Record<string, string | undefined>; keys?: Record<string, string>; act: (label: string) => void };
 export type Actions = { labels: string[]; reserve?: string[]; disabled?: string[]; keys?: Record<string, string>; act: (label: string) => void };
@@ -24,19 +24,24 @@ export const panels = (c: Pick<Ctx, "s" | "w">, talk = c.s.learnChat ?? true) =>
 	return { list: cols.list, card: true, talk: cols.side, listW: cols.listW, talkW: cols.sideW };
 };
 /** The right panel's heading; it is the focused lane while its conversation or Interval list has the keys. */
-export function talkToggle(c: Ctx, nav: Nav, width: number, unread: boolean, title = "Chat"): { line: string; rect: Rect } {
+export function talkToggle(c: Ctx, nav: Nav, width: number, unread: boolean, title = "Chat", leadRule = false): { line: string; rect: Rect } {
 	const focused = !c.s.modal && !c.s.listFocus && (c.s.chatFocus === "side" || !!c.s.inPanel);
-	return { line: laneHeading(c, title, width, focused, "]", unread ? c.p.fg("notice", "●") : " "),
+	const lead = leadRule ? `${focused ? c.p.fg("border", "━━") : c.p.fg("borderMuted", "──")} ` : "";
+	return { line: lead + laneHeading(c, title, width - W(lead), focused, "]", unread ? c.p.fg("notice", "●") : " "),
 		rect: { id: "fold:talk", x: Math.max(0, width - 1), y: 0, w: 1, h: 1, region: "page", mouseOnly: true, act: () => nav.fold("talk") } };
 }
-export function openTalk(c: Ctx, nav: Nav, homes: string[], width: number, thread: Thread, title = "Chat", empty?: string, notes?: ChatNotes): Sheet {
-	const sheet = conversation(c, nav, homes, width, thread, empty, false, notes), toggle = talkToggle(c, nav, width, false, title);
-	sheet.sticky = [toggle.line, ""]; sheet.stickyRects = [toggle.rect]; sheet.chat = true; sheet.bottom = true;
+export function openTalk(c: Ctx, nav: Nav, homes: string[], width: number, thread: Thread, title = "Chat", empty?: string, notes?: ChatNotes, panel?: TalkPanel): Sheet {
+	const sheet = conversation(c, nav, homes, width, thread, empty, false, notes), wide = panel && c.s.wideTalk?.[panel];
+	const { p } = c, resize = panel ? `${p.fg("muted", wide ? "→" : "←")} ${p.bold(p.fg("key", "}"))} ` : "";
+	const toggle = talkToggle(c, nav, width - W(resize), false, title, !!panel);
+	sheet.sticky = [resize + toggle.line, ""]; sheet.stickyRects = [{ ...toggle.rect, x: width - 1 }];
+	if (panel) sheet.stickyRects.push({ id: wide ? "talk:restore" : "talk:expand", x: 0, y: 0, w: 3, h: 1, region: "page", mouseOnly: true, act: () => nav.resizeTalk(panel) });
+	sheet.chat = true; sheet.bottom = true;
 	return sheet;
 }
 /** A Work card's own chat beside the Cards reader: the card's title under the heading, then its conversation. */
 function cardChat(c: Ctx, nav: Nav, homes: string[], width: number, reader: Reader, handback?: string): Sheet {
-	const sheet = openTalk(c, nav, homes, width, reader.chat.card, reader.chat.title, undefined, { handback });
+	const sheet = openTalk(c, nav, homes, width, reader.chat.card, reader.chat.title, undefined, { handback }, "readerChat");
 	sheet.sticky = [sheet.sticky[0], fitTo(` ${c.p.fg("muted", safeText(reader.chat.label))}`, width)];
 	return sheet;
 }
@@ -121,9 +126,11 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	if (cols.compact && !sheet.head.includes(controls)) sheet.head.unshift(controls);
 	if (cols.sideW) {
 		sheet.split = cols.split;
+		const panel = mode === "learn" ? "learnChat" : reader ? "readerChat" : undefined;
+		const left = sheet.wideTalkLeft = panel && wideTalkLeft(c, cols, panel), width = left === undefined ? cols.sideW : w - left;
 		sheet.side = !cols.side ? foldedPanel(c, nav) : mode === "learn"
-			? openTalk(c, nav, homes, cols.sideW, content?.card ?? null, reader?.chat.title ?? content?.chat ?? "Task chat", undefined, { thread: content?.learningThread ?? {}, note: [chatNote, ...step.nextSteps ?? []].filter(Boolean).join(" ") || undefined, warning })
-			: reader ? cardChat(c, nav, homes, cols.sideW, reader, step.handback) : intervalPanel(c, nav, cols.sideW);
+			? openTalk(c, nav, homes, width, content?.card ?? null, content?.chat ?? "Task chat", undefined, { thread: content?.learningThread ?? {}, note: [chatNote, ...step.nextSteps ?? []].filter(Boolean).join(" ") || undefined, warning }, "learnChat")
+			: reader ? cardChat(c, nav, homes, width, reader, step.handback) : intervalPanel(c, nav, width);
 	}
 	sheet.fixed = new Sheet();
 	const reasons = Object.entries(step.reasons ?? {}).filter(([label, why]) => why && labels.includes(label)).flatMap(([, why]) => wrap(p.fg("muted", safeText(why!)), w - 2));

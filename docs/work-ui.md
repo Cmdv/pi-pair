@@ -57,6 +57,7 @@ and returns to the prompt; it does not exit Pair. Esc while navigating goes back
 | Alt+P / `π` | Native Pi chat. |
 | `r` | Open the destination named in a new-reply notice. |
 | `[` / `]` | Fold or reopen the left and right panels. |
+| `}` | Expand or restore an open right-side chat without folding the list. Click `← }` or `→ }` in the chat heading to do the same. |
 | Arrows / Tab | Move between lists, content and controls. |
 | Page Up / Page Down | Scroll the focused content. |
 | `+` / Alt+H | Help for the current page or dialog. |

@@ -28,6 +28,8 @@ export function copyText(line: string, _row?: number): string {
 }
 export class Sheet {
 	lines: string[] = []; rects: Rect[] = []; side?: Sheet; fixed?: Sheet; split = 0; bottom = false; chat = false;
+	/** The side conversation replaces the centre, starting just after the rail (or at column zero). */
+	wideTalkLeft?: number;
 	/** Work's message geometry and on-demand rows; never flatten into `lines` during paint. */
 	virtual?: Pick<import("../conversation/window.ts").ConversationWindow, "length" | "slice" | "align" | "warm" | "copyLines">;
 	/** Reserve rows for a separately scrolling lower side section, including its sticky heading. Defaults to fitting its content. */

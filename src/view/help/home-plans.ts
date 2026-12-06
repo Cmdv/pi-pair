@@ -109,6 +109,7 @@ export const homePlanHelp: HelpProvider = context => {
 				{ id: "plan", topic: "page:plan", title: "This Plan", paragraphs: [planState(context), ...preview(context),
 					...(context.plan ? ["**Driving and Learning belong to each Work, not the Plan.** Works using this Plan can have different settings."] : []),
 					...(context.plan && !context.plan.closed ? ["The `Send to` or `Queue to` line names your message's destination. Opening Help does not change it."] : []),
+					...(context.plan ? ["`}` — Expand or restore chat when it's open beside the Plan. You can also click the arrow at the chat's left edge. `]` still folds the chat."] : []),
 				] },
 				...(task ? [{ id: "plan-task", topic: "page:task" as const, title: "Task details", paragraphs: [taskState(context),
 					...(!task.accepted && !context.plan!.closed && !context.plan!.drafting ? ["A **draft** is a task not yet accepted. Changes to its details or answers can require you to accept it again."] : []),

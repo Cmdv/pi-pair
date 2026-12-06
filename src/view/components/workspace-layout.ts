@@ -4,7 +4,7 @@ import { MAX_TASK_TITLE } from "../../core/plans/plan.ts";
 import { fitTo, safeText, W, type Tone } from "../theme/paint.ts";
 import { paletteFor } from "../theme/palette.ts";
 import { Sheet } from "./sheet.ts";
-import { isOn, type Ctx, type Nav } from "../shell/state.ts";
+import { isOn, type Ctx, type Nav, type TalkPanel } from "../shell/state.ts";
 
 /** The open list fits the cursor, glyph, a two-digit task number, spaces and a full compact title. */
 export const LIST_W = MAX_TASK_TITLE + 6, LIST_RAIL_W = 4, SIDE_RAIL_W = 1, MIN_CENTRE = 34, COMPACT_W = 52, WIDE_W = 96;
@@ -21,6 +21,10 @@ export function workspaceColumns(c: Pick<Ctx, "w" | "s">, wantSide = true, sideO
 	const usedSide = compact || !wantSide ? 0 : side ? sideW : SIDE_RAIL_W;
 	const split = c.w - (usedSide ? usedSide + 2 : 0);
 	return { list, listW, side, sideW: usedSide, centre: Math.max(1, split - (listW ? listW + 3 : 0)), split, compact };
+}
+/** A wider chat keeps the rail and uses the space of both the centre and the conversation. */
+export function wideTalkLeft(c: Pick<Ctx, "s">, cols: Columns, panel: TalkPanel): number | undefined {
+	return cols.side && c.s.wideTalk?.[panel] ? cols.listW ? cols.listW + 2 : 0 : undefined;
 }
 /** A lane's heading runs a rule from its title to its key: heavy and bright while the lane has keyboard focus. */
 export function laneHeading(c: Pick<Ctx, "p">, title: string, width: number, focused: boolean, key = "", mark = " ", colour?: Tone): string {

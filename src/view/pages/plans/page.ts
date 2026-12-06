@@ -15,7 +15,7 @@ import { outlineActivity, taskActivityStrip } from "./activity.ts";
 import { briefBlock } from "./brief.ts";
 import { planQuestionBlock } from "./questions.ts";
 import { planActivity } from "../../conversation/activity.ts";
-import { workspaceColumns, workspaceList, foldedPanel, centreHeading, centreFocused, ruledHeading, sideWidth, shortTaskName } from "../../components/workspace-layout.ts";
+import { workspaceColumns, workspaceList, wideTalkLeft, foldedPanel, centreHeading, centreFocused, ruledHeading, sideWidth, shortTaskName } from "../../components/workspace-layout.ts";
 import { isLabel, stateMark } from "../../components/status.ts";
 
 /** An introduction to an empty discussion, not a notice to append after someone's message. */
@@ -165,9 +165,11 @@ function attachPlanPanels(c: Ctx, nav: Nav, sheet: Sheet, task?: Task): void {
 	if (cols.sideW) {
 		sheet.split = cols.split;
 		const view = ownsView(c) ? c : savedPlanConversation(c, entry.id);
-		const talk = (width: number) => openTalk(view, nav, ["plan", ...(task ? [`task:${task.id}`] : [])], width, null, "Plan chat", emptyPlanChat(c, task));
+		const left = sheet.wideTalkLeft = wideTalkLeft(c, cols, "planChat");
+		const width = left !== undefined ? c.w - left : cols.side ? cols.sideW : sideWidth(c.w);
+		const talk = openTalk(view, nav, ["plan", ...(task ? [`task:${task.id}`] : [])], width, null, "Plan chat", emptyPlanChat(c, task), undefined, cols.side ? "planChat" : undefined);
 		// Folding changes the width, not the transcript's vertical layout: the rail mirrors the open panel's rows without their text.
-		sheet.side = cols.side ? talk(cols.sideW) : foldedPanel(c, nav, talk(sideWidth(c.w)));
+		sheet.side = cols.side ? talk : foldedPanel(c, nav, talk);
 	}
 }
 /** Opens another of the Plan's tasks on the task page, from its top. */

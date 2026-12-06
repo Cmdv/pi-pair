@@ -80,6 +80,7 @@ export type State = {
 	/** A step's card list folded to a rail of numbers ([), for every step until Pair is left or reloaded. */ foldCards?: boolean;
 	/** Work's cards panel opened or folded with ], once chosen, until Pair is left or reloaded. */ workPanel?: boolean;
 	/** The Cards reader's chat, opened or folded with ] on its own: folding the Interval leaves it alone. */ readerChat?: boolean;
+	/** Width is independent of folding, and specific to each kind of right-hand conversation. */ wideTalk?: Partial<Record<TalkPanel, boolean>>;
 	/** Arrow focus sits in Work's cards panel rather than the conversation. */ inPanel?: boolean;
 	/** Work's open Cards reader: the collection (an interval, earlier cards, or one card), the card read in it, and where Back returns. */ workCards?: { group: string; card?: string; back?: CardsReturn };
 	/** One owned, read-only preview controller for the visible handback's files. */ changes?: { group: string; model: import("../components/review/navigator.ts").Review; passive?: boolean; revision?: number };
@@ -111,7 +112,7 @@ export type State = {
 	help?: HelpReader;
 	modal?: Modal; modalSel: number;
 	/** Presentation-only position, retained independently for the chosen Plan and Work. */
-	bookmarks?: Record<string, { place: Place; task?: string; stepRow?: string; workTask?: true; browseTask?: State["browseTask"]; lesson?: State["lesson"]; workCards?: State["workCards"]; previewProject?: State["previewProject"]; sel: State["sel"]; scroll: State["scroll"]; chatFocus?: State["chatFocus"]; listFocus?: boolean; cardScroll?: State["cardScroll"]; chatMessage?: State["chatMessage"]; panelSel?: State["panelSel"]; zones?: State["zones"]; panels?: Pick<State, "planChat" | "workPanel" | "readerChat" | "learnChat" | "foldTasks" | "foldCards" | "inPanel" | "changesSelected" | "changesDescription"> }>;
+	bookmarks?: Record<string, { place: Place; task?: string; stepRow?: string; workTask?: true; browseTask?: State["browseTask"]; lesson?: State["lesson"]; workCards?: State["workCards"]; previewProject?: State["previewProject"]; sel: State["sel"]; scroll: State["scroll"]; chatFocus?: State["chatFocus"]; listFocus?: boolean; cardScroll?: State["cardScroll"]; chatMessage?: State["chatMessage"]; panelSel?: State["panelSel"]; zones?: State["zones"]; panels?: Pick<State, "planChat" | "workPanel" | "readerChat" | "learnChat" | "wideTalk" | "foldTasks" | "foldCards" | "inPanel" | "changesSelected" | "changesDescription"> }>;
 	listFocus?: boolean;
 	note?: string;
 	came?: Place; unread: Set<string>;
@@ -121,6 +122,7 @@ export type State = {
 	ask?: Ask;
 };
 export type Ctx = { visibleFrame?: boolean; openDropdown?: string; dropdownPreview?: number; controlFocus?: string; displayedDetail?(card: string): void; redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
+export type TalkPanel = "planChat" | "learnChat" | "readerChat";
 export type Nav = {
 	go(place: Place, resume?: boolean, preserveScroll?: boolean): void; visit(place: Place): void; back(): void; returnReply(target?: Home): void; retryOutline?(): void; retryPlanTask(id: string, revision: number): void; newInput(): Editor; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
 	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void; help?(): void;
@@ -132,6 +134,7 @@ export type Nav = {
 	/** Opens a collection of Work cards (an interval's, or the one holding CARD) on CARD or its first; Back returns here. */ cards(group?: string, card?: string): void;
 	/** Selects a handback, or toggles the selected handback's description without hiding its files. */ changes(id: string): void;
 	/** Folds the Lessons/task rail ([) or its conversation (]); `show` opens chat without toggling. */ fold(side: "cards" | "talk", show?: boolean): void;
+	resizeTalk(panel: TalkPanel): void;
 	profile(profile: import("../../core/work/profile.ts").Profile, target: import("../pages/settings/profile.ts").ProfileTarget): void;
 };
 export const isListModal = (modal: Modal | undefined): modal is Extract<Modal, { kind: "list" | "rules" | "projects" }> => modal?.kind === "list" || modal?.kind === "rules" || modal?.kind === "projects";
