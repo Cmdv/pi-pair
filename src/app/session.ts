@@ -17,7 +17,7 @@ import { fileChangeId, savedWorkChat } from "./work-chat.ts";
 import * as saved from "../core/work/saved.ts";
 import { sha256 } from "../core/files/hash.ts";
 import { currentLesson, expectLessonRevision, viewLessonPath } from "../core/learning/lesson-model.ts";
-import { lessonNeedsPreparation } from "../core/learning/lesson-gate.ts";
+import { lessonNeedsPreparation, tryNeedsCompletion } from "../core/learning/lesson-gate.ts";
 import { answerLessonQuestion, type QuestionTarget } from "../core/learning/lesson-question.ts";
 import { approveLessonTry, beginLessonTry, finishLessonTry, lessonTry, type TryTarget } from "../core/learning/lesson-try.ts";
 import { handoff, type Handoff } from "../core/learning/handoff.ts";
@@ -443,7 +443,34 @@ export class Shell {
 	async handoffTry(ctx: ExtensionContext, target: Handoff) {
 		const { binding } = this.nextLessonTarget(ctx.cwd, target); this.uiIdle(ctx, binding);
 		if (this.checking) throw new Error("Wait for the saved-file check to finish.");
-		const work = this.work(ctx.cwd), { next, missing } = handoff(work.lessonPath!, target);
+		const work = this.work(ctx.cwd);
+		if (target.implement) {
+			if (target.scope !== "step" || !target.step || !target.show) throw new Error("Choose one Exercise to implement.");
+			const path = work.lessonPath!, origin = work.origin!, selected = path.lessons[path.position]?.steps.find((step) => step.id === target.step);
+			if (selected?.kind !== "try") throw new Error("Choose a current coding Exercise to implement.");
+			const expected = { ...target, step: target.step, check: selected.check.id };
+			const step = lessonTry(path, expected, { workId: origin.record.id, contextId: origin.contextId, evidence: origin.record.evidence, cards: origin.record.cards });
+			if (!tryNeedsCompletion(step, work.cards[step.check.card])) throw new Error("This Exercise is already complete.");
+			const runtime = this.runtime(ctx.cwd), context = origin.record.contexts[origin.contextId];
+			const why = eligibility(origin.record, { ...context, participates: true }, origin.record.planId ? store.snapshot(ctx.cwd)?.plans[origin.record.planId] : undefined, "implement-step"); if (why) throw new Error(why);
+			let epoch = origin.record.authorityEpoch;
+			if (!context.participates) {
+				const receipt = await runtime.bound(binding, undefined, false, (storage) => storage.setParticipation({ workId: target.workId, revision: origin.record.revision }, target.contextId, true));
+				epoch = receipt.value.authorityEpoch;
+			}
+			const implementation = runtime.capture({ owner: { kind: "work", workId: target.workId }, contextId: target.contextId, operation: "implement-step", cardIds: [step.check.card] });
+			if (implementation.workEpoch !== epoch || implementation.pathSnapshot?.pathId !== target.pathId || implementation.pathSnapshot.revision !== target.revision || implementation.pathSnapshot.lessonId !== target.lesson
+				|| implementation.planSnapshot?.revision !== binding.planSnapshot?.revision || implementation.cards?.[step.check.card] !== binding.cards?.[step.check.card]) throw new Error("This Exercise changed while handing it over. Choose it again.");
+			const where = { pathId: path.id, lesson: target.lesson, stepId: step.id }, label = "Implement me this step";
+			const run = await this.newRun(ctx.cwd, label, { key: "learn", place: "learn", label, ...where }, "work", { subject: target.workId, task: work.selection, ...where }, implementation);
+			run.implementation = expected;
+			try {
+				if (!ctx.isIdle() || this.runs.serving?.open || this.runs.pending.some((pending) => pending.open && pending !== run) || this.queue.length || this.checking) throw new Error(busyMessage());
+				this.send(run, label, true);
+			} catch (error) { run.close(); throw error; }
+			return;
+		}
+		const { next, missing } = handoff(work.lessonPath!, target);
 		await this.saveWork(ctx.cwd, { ...work, lessonPath: next }, target.workId, binding);
 		if (!missing.length) return;
 		// Older Tries have no pre-authored example. Generate only the missing material on explicit request.
@@ -839,6 +866,11 @@ export class Shell {
 		if (work?.lesson && (run.home.key === "learn" || this.canTeach(cwd, run))) { context.goal = work.lesson.goal; if (this.canTeach(cwd, run)) { const journey = journeyFor(work, run.scope.task), about = run.scope.stepId ? journey?.steps.findIndex((step) => step.id === run.scope.stepId) ?? -1 : run.scope.card ? stepOfCard(journey, run.scope.card) : -1;
 			// Full cards for the current step and the one a card conversation is about; titles for the rest, which the model wrote earlier.
 			context.lesson = { checked: !!lessonDepth(run.settings) || work.lesson.depth === "deep", journey: viewJourney(journey, journey ? [journey.position, ...(about >= 0 ? [about] : [])] : []), evidence: reasoningFor(work, run.scope.task).slice(-10).map(({ id, text }) => ({ id, text })), ...(run.memory ? { memoryEvidence: memoryEvidence(work, run.scope.task).slice(-10).map(({ id, kind, outcome, observedAt }) => ({ id, kind, outcome, observedAt })) } : {}), ...(run.memoryRecall ? { memoryRecall: structuredClone(run.memoryRecall) } : {}) }; } }
+		if (work?.lessonPath && run.implementsStep) {
+			const origin = work.origin!, step = lessonTry(work.lessonPath, run.implementation!, { workId: origin.record.id, contextId: origin.contextId, evidence: origin.record.evidence, cards: origin.record.cards });
+			const guide = work.cards[step.check.card];
+			context.implementation = { title: step.title, body: step.body, at: `${guide.path}:${guide.start_line}-${guide.end_line}`, guidance: guide.text, expect: step.check.expect };
+		}
 		if (work?.lessonPath && this.canTeach(cwd, run)) context.lesson = { checked: work.lessonPath.approach === "checked", path: viewLessonPath(work.lessonPath), evidence: reasoningFor(work, run.scope.task).slice(-10).map(({ id, text }) => ({ id, text })) };
 		if (run.files?.length) context.files = run.files;
 		if (run.capture && work) context.capture = "why" in run.capture ? { why: run.capture.why } : { ...(currentStep(journeyFor(work, run.scope.task))?.code?.expect ? { expect: currentStep(journeyFor(work, run.scope.task))!.code!.expect } : {}), files: codeSources(run.capture.card, run.capture.snapshot) };

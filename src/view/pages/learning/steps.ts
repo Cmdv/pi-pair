@@ -21,7 +21,7 @@ export function savedReading(work: import("../../../core/work/presentation.ts").
 		return { id: saved.id, title: saved.title, kind: saved.kind, saved,
 			at: saved.kind === "code" ? saved.at : card ? { path: card.path, start_line: card.start_line, end_line: card.end_line } : undefined,
 			fresh: !read.has(lessonReadKey({ workId: native.path!.workId, contextId: native.path!.contextId, pathId: native.path!.id, lesson: native.lesson!.id, step: saved.id })),
-			done: saved.kind === "question" ? !!saved.question.attempt : saved.kind === "try" ? !!saved.approved || !!card && passedSourceCheck(saved.check, card) : false };
+			done: saved.kind === "question" ? !!saved.question.attempt : saved.kind === "try" ? !!saved.approved || !!saved.implemented || !!card && passedSourceCheck(saved.check, card) : false };
 	}) : legacy.step ? legacy.cards.map((card) => ({ id: card.id, title: card.title, kind: card.kind === "write" ? "try" : card.kind === "question" ? "question" : card.at ? "code" : "read", at: card.at, done: card.state === "done" || card.state === "missed", fresh: !card.id.startsWith("prose:") && !read.has(card.id), legacy: card })) : [];
 	const place = s.lesson?.task === task ? s.lesson : undefined;
 	const selected = steps.find((step) => step.id === (place?.readStep ?? place?.card ?? s.readerSteps?.[key])) ?? steps[0];
@@ -32,6 +32,6 @@ export const readingQuestion = (open: ReturnType<typeof readingOf>) => open.sele
 export const stepListKey = (key: string) => `learn:reader:${key}:steps`;
 export const stepTextKey = (key: string, id: string, example = false) => `learn:reader:${key}:text:${JSON.stringify(id)}${example ? ":example" : ""}`;
 /** Reading a demonstration must not move the exercise's own scroll bookmark. */
-export const readingTextKey = (key: string, step?: ReadingStep) => stepTextKey(key, step?.id ?? "empty", step?.saved?.kind === "try" && !step.saved.approved && step.saved.show);
+export const readingTextKey = (key: string, step?: ReadingStep) => stepTextKey(key, step?.id ?? "empty", step?.saved?.kind === "try" && !step.saved.approved && !step.saved.implemented && step.saved.show);
 export const stepGlyph = { read: "▤", code: "‹›", try: "▶", question: "?" };
-export const stepKind = { read: "Read", code: "Code", try: "Try", question: "Question" };
+export const stepKind = { read: "Read", code: "Code", try: "Exercise", question: "Question" };

@@ -95,7 +95,7 @@ for (const appearance of ["dark", "light"] as const) test(`Task overview uses pr
 		h.resize(height); const lines = h.draw(width), text = lines.map(stripTerminalSequences).join("\n");
 		assert.ok(lines.length <= height); assert.ok(lines.every((line) => visibleWidth(line) <= width), `${width}×${height}`);
 		assert.match(text, /Tasks/); assert.match(text, /Lessons.*0\/2 done · 6 steps/); assert.match(text, /Task chat/);
-		assert.match(text, /2 to do/); assert.match(text, /5 new/); assert.match(text, /1 read · 1 code/); assert.match(text, /2 try · 2 question/);
+		assert.match(text, /2 to do/); assert.match(text, /5 new/); assert.match(text, /1 read · 1 code/); assert.match(text, /2 exercise · 2 question/);
 		assert.match(text, /Not taught yet/); assert.match(text, /Complete task/); assert.match(text, /Manage Work/);
 		// The three lanes share a heading row; the selected Lesson block has the same focus fill in both themes.
 		const heads = lines.map(stripTerminalSequences).find((line) => line.includes("Task chat"))!;

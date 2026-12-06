@@ -81,7 +81,7 @@ export class WorkspaceRuntime {
 		return receipt;
 	}
 	async sourceEffect<T>(binding: RequestBinding, controller: AbortController, execute: () => Promise<T>): Promise<T> {
-		if (binding.owner.kind !== "work" || binding.operation !== "implement") throw new Error("Teaching, assessment and inspection never grant implementation effects.");
+		if (binding.owner.kind !== "work" || !["implement", "implement-step"].includes(binding.operation)) throw new Error("Teaching, assessment and inspection never grant implementation effects.");
 		return this.commandEffect(binding, controller, execute);
 	}
 	/** Already permission-checked shell execution can have effects without granting edit/write authority. */
@@ -99,7 +99,7 @@ export class WorkspaceRuntime {
 		for (const request of this.live) if (request.binding.canonicalRoot === this.store.root && request.binding.owner.kind === "work" && request.binding.planSnapshot?.planId === planId) request.controller.abort();
 	}
 	private idle(workId?: string, planId?: string) {
-		return ![...this.live].some((request) => request.binding.canonicalRoot === this.store.root && request.open() && !request.controller.signal.aborted && (workId ? request.binding.owner.kind === "work" && request.binding.owner.workId === workId : request.binding.planSnapshot?.planId === planId && request.binding.operation === "implement"));
+		return ![...this.live].some((request) => request.binding.canonicalRoot === this.store.root && request.open() && !request.controller.signal.aborted && (workId ? request.binding.owner.kind === "work" && request.binding.owner.workId === workId : request.binding.planSnapshot?.planId === planId && ["implement", "implement-step"].includes(request.binding.operation)));
 	}
 	/** The confirmed linked-Work disclosure, read inside the write transaction. */
 	private impactHolds(expectedImpact: string | undefined, planId: string) {

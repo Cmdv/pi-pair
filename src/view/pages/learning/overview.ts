@@ -60,7 +60,7 @@ export function overviewBody(c: Ctx, sheet: Sheet, overview: Overview, brief: st
 		const title = `${p.fg(tone, glyph)} ${i + 1}  ${safeText(row.title)}`, badge = p.fg(tone, state), room = w - (pinned ? 3 : 2);
 		const lines = W(title) + W(state) + 2 <= room ? [spread(p.bold(p.fg("text", title)), badge, room)] : [...wrap(p.bold(p.fg("text", title)), room), badge];
 		lines.push(...wrap(p.fg("muted", row.taught ? `${stepCount(row.steps)} · ${row.remaining} to do · ${row.fresh} new` : `${stepCount(row.steps)} · Not taught yet`), room));
-		if (row.steps) lines.push(...wrap(p.fg("muted", Object.entries(row.kinds).filter(([, count]) => count).map(([kind, count]) => `${count} ${kind}`).join(" · ")), room));
+		if (row.steps) lines.push(...wrap(p.fg("muted", Object.entries(row.kinds).filter(([, count]) => count).map(([kind, count]) => `${count} ${kind === "try" ? "exercise" : kind}`).join(" · ")), room));
 		const fill = selected ? palette.focus : pinned && i % 2 === 1 ? palette.list.stripe : undefined;
 		list.add(lines.map((line) => {
 			const painted = `${focused ? p.fg("controlFocus", "▌") : " "} ${line}`;

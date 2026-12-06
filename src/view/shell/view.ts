@@ -323,7 +323,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : `${busy || shell.queue.length ? "Queue" : "Send"} to`;
 		const state = permissions.count || s.ask || busy ? undefined : workStatus(c()), mark = state && isLabel(state) ? stateMark(state) : undefined;
 		const status = permissions.count ? `⚠ asking${permissions.count > 1 ? ` (${permissions.count})` : ""}` : s.ask ? "? questions" : busy ? "working" : mark ? `${mark.glyph} ${mark.word}` : state;
-		return { label, destination: command ? undefined : `${destination}${shell.queue.length ? ` (${shell.queue.length} queued)` : ""}`, status, tone: mark?.tone, hint: s.prompt || !s.modal && !filterOf(s).typing };
+		const compact = learning && !!at.lessonLabel && !command && !busy && !shell.queue.length;
+		return { label: compact ? destination : label, destination: command || compact ? undefined : `${destination}${shell.queue.length ? ` (${shell.queue.length} queued)` : ""}`, status, tone: mark?.tone, hint: s.prompt || !s.modal && !filterOf(s).typing };
 	}
 	/** Typing on a narrow Learning page shows the conversation it was sent to; Show cards goes back. */
 	function sent(target: Home, typed = false) {

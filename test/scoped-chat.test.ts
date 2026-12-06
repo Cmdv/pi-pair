@@ -45,15 +45,15 @@ test("native thread/unread identities include every stable coordinate, not label
 test("Task, Lesson and Step chats latch through chat, composer and action-bar focus", async (t) => {
 	const e = await native(t), { h } = e;
 	h.key(KEY.left); assert.match(h.text(), /Lesson chat/);
-	h.mouse({ type: "click", button: "left", x: 110, y: 15 }); assert.match(h.nativeDock(), /(?:Write|Send to).*Lesson 1/);
-	h.key("i"); assert.match(h.nativeDock(), /(?:Write|Send to).*Lesson 1/); h.key(KEY.focus);
+	h.mouse({ type: "click", button: "left", x: 110, y: 15 }); assert.match(h.nativeDock(), /\bLesson 1\b/);
+	h.key("i"); assert.match(h.nativeDock(), /\bLesson 1\b/); h.key(KEY.focus);
 	h.click("+ Help", true); assert.match(h.text(), /Close/); h.key(KEY.esc);
-	assert.match(h.nativeDock(), /(?:Write|Send to).*Lesson 1/, "the action bar does not pick a Step");
+	assert.match(h.nativeDock(), /\bLesson 1\b/, "the action bar does not pick a Step");
 	await h.say("Explain the Lesson as a whole", [said("LESSON_ONLY_REPLY")]);
 	let entry = e.record().history.find((entry) => entry.text === "LESSON_ONLY_REPLY")!;
 	assert.deepEqual([entry.contextId, entry.pathId, entry.lesson, entry.step], [e.path().contextId, e.path().id, "mixed", undefined]);
 	h.click("A fenced example"); assert.match(h.text(), /Step 1 chat/);
-	h.mouse({ type: "click", button: "left", x: 110, y: 15 }); h.key("i"); assert.match(h.nativeDock(), /(?:Write|Send to).*Step 1/); h.key(KEY.focus);
+	h.mouse({ type: "click", button: "left", x: 110, y: 15 }); h.key("i"); assert.match(h.nativeDock(), /\bStep 1\b/); h.key(KEY.focus);
 	await h.say("Explain this Step", [said("STEP_ONLY_REPLY")]);
 	entry = e.record().history.find((entry) => entry.text === "STEP_ONLY_REPLY")!;
 	assert.deepEqual([entry.lesson, entry.step], ["mixed", "read"]); assert.doesNotMatch(h.text(), /LESSON_ONLY_REPLY/);

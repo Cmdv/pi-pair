@@ -64,7 +64,8 @@ export function talkLines(c: Ctx, item: Said, width: number): string[] {
 		const heading = (label: string) => ` ${c.p.bold(c.p.fg("accent", label))}`;
 		const header = ` ${c.p.bold(c.p.fg(tone, title))} · Model ${time}`;
 		const followUp = report.nextSteps?.length ? ["", heading("Follow-up"), ...report.nextSteps.flatMap((text) => wrap(safeText(text), w - 4).map((line) => ` ${line}`))] : [];
-		const assessment = report.status === "implemented" ? "I’ve finished the work on this task. It’s ready for your review." : "I couldn’t finish this task.";
+		const exercise = item.home.key === "learn" && !!(item.step || item.scope?.stepId);
+		const assessment = report.status === "implemented" ? exercise ? "I’ve implemented this exercise. It’s ready for your review." : "I’ve finished the work on this task. It’s ready for your review." : exercise ? "I couldn’t finish this exercise." : "I couldn’t finish this task.";
 		// Both drivers review in the Interval panel: point to its list of changed files.
 		const pointer = "Changed files → Interval";
 		const subject = report.commitMessage?.split(/\r?\n/).find((line) => line.trim())?.trim();

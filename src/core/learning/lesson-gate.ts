@@ -7,7 +7,7 @@ export type LessonGateLinks = LessonPathLinks & { cards: Readonly<Record<string,
 export type NextLesson = LessonRevision & { lesson: string };
 
 export function tryNeedsCompletion(step: Extract<LessonStep, { kind: "try" }>, card?: Card & Partial<LessonGuidance>): boolean {
-	if (step.approved || exampleShown(step)) return false;
+	if (step.approved || step.implemented || exampleShown(step)) return false;
 	if (!card) return true;
 	// Canonical ownership coordinates are not part of the saved guidance fingerprint.
 	const { workId: _work, contextId: _context, pathId: _path, lesson: _lesson, step: _step, ...guidance } = card;

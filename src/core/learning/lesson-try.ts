@@ -23,7 +23,7 @@ export function addLessonTry(path: LessonPath, expected: LessonRevision & { less
 	if (card.done || card.kind !== "guidance" || !card.baselines) throw new Error("A Try needs open saved guidance.");
 	const next = structuredClone(path), lesson = next.lessons[next.position], showing = lesson.showTries ?? path.showTries;
 	if (showing && !example?.trim()) throw new Error("Include a worked example for this Try: the learner chose Show me.");
-	lesson.steps.push({ id: randomUUID(), kind: "try", title: title?.trim() || `Try: ${card.path}`.slice(0, 120), body: card.text, ...(example?.trim() ? { example: example.trim() } : {}), ...(showing ? { show: true } : {}), check: { id: randomUUID(), card: card.id, expect, ...baseline, attempts: [] } });
+	lesson.steps.push({ id: randomUUID(), kind: "try", title: title?.trim() || `Exercise: ${card.path}`.slice(0, 120), body: card.text, ...(example?.trim() ? { example: example.trim() } : {}), ...(showing ? { show: true } : {}), check: { id: randomUUID(), card: card.id, expect, ...baseline, attempts: [] } });
 	lesson.state = "taught"; next.revision++;
 	return checkLessonPath(next, links);
 }
@@ -37,8 +37,19 @@ export function approveLessonTry(path: LessonPath, expected: TryTarget, links: L
 	next.revision++;
 	return checkLessonPath(next, links);
 }
+/** A successful, explicitly requested model implementation ends only this exercise, without assessment evidence. */
+export function implementLessonTry(path: LessonPath, expected: TryTarget, links: LessonGateLinks): LessonPath {
+	const original = lessonTry(path, expected, links);
+	if (!tryNeedsCompletion(original, links.cards[original.check.card])) throw new Error("This exercise is already complete.");
+	const next = structuredClone(path), step = next.lessons[next.position].steps.find((step) => step.id === expected.step) as typeof original;
+	step.implemented = true;
+	for (const attempt of step.check.attempts) if (attempt.state === "checking") attempt.state = "cancelled";
+	next.revision++;
+	return checkLessonPath(next, links);
+}
 export function beginLessonTry(path: LessonPath, expected: TryTarget, card: Card, snapshot: Snapshot, links: LessonPathLinks): LessonPath {
 	const original = lessonTry(path, expected, links);
+	if (original.implemented) throw new Error("The model implemented this exercise; no practice check is needed.");
 	if (original.approved) throw new Error("This Try was approved without a check.");
 	if (original.show) throw new Error("Choose Let me try this step before checking changes.");
 	if (original.check.card !== card.id || card.done || card.kind !== "guidance" || !validSourceSnapshot(snapshot)) throw new Error("The Try's saved guidance or source changed.");

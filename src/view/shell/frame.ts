@@ -45,8 +45,8 @@ export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 	const direct = native?.lesson ? readingOf(display) : undefined, selected = !lessonChat ? direct?.selected : undefined;
 	const lesson = !lessonChat && open?.passage && (open.thread.lesson || card && !open.card?.reference) ? open.passage.id : undefined;
 	return { place: c.s.place, ...(subject ? { subject } : {}), ...(route?.kind === "work" ? { contextId: display.shell.work(c.ctx.cwd).origin?.contextId ?? route.contextId } : {}), preview: !ownsView(c) && subject?.kind !== "work", ...(task ? { task: { id: task.id, name: task.name } } : {}),
-		...(native?.lesson ? { pathId: native.path!.id, step: native.index + 1, lesson: native.lesson.id, ...(selected ? { stepId: selected.id } : {}), lessonLabel: selected ? `Step ${direct!.steps.indexOf(selected) + 1} · ${safeText(selected.title)}` : `Lesson ${native.index + 1} · ${safeText(native.lesson.title)}` } : {}),
-		...(open?.step ? { step: open.stepIndex + 1, stepId: open.step.id, lessonLabel: !lessonChat && open.card ? `Step ${open.card.n} · ${safeText(open.card.title)}` : `Lesson ${open.stepIndex + 1} · ${safeText(open.step.title)}`, ...(lesson ? { lesson } : {}), ...(card && open.card?.reference ? { reference: true as const } : {}) } : {}), ...(card ? { card } : {}) };
+		...(native?.lesson ? { pathId: native.path!.id, step: native.index + 1, lesson: native.lesson.id, ...(selected ? { stepId: selected.id } : {}), lessonLabel: selected ? `Step ${direct!.steps.indexOf(selected) + 1}` : `Lesson ${native.index + 1}` } : {}),
+		...(open?.step ? { step: open.stepIndex + 1, stepId: open.step.id, lessonLabel: !lessonChat && open.card ? `Step ${open.card.n}` : `Lesson ${open.stepIndex + 1}`, ...(lesson ? { lesson } : {}), ...(card && open.card?.reference ? { reference: true as const } : {}) } : {}), ...(card ? { card } : {}) };
 }
 /** The chosen item's identity is separate from the stable, nameless tabs. */
 function itemTitle(c: Ctx): { name: string; detail: string } {

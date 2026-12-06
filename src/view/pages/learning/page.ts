@@ -39,21 +39,21 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 		const target = { workId: path.workId, contextId: path.contextId, pathId: path.id, revision: path.revision, lesson: lesson.id };
 		const tryStep = reading.selected?.saved?.kind === "try" ? reading.selected.saved : undefined, guide = tryStep && work.cards[tryStep.check.card];
 		const approval = current && tryStep && tryNeedsCompletion(tryStep, guide) ? { ...target, step: tryStep.id, check: tryStep.check.id } : undefined;
-		const changes = current && tryStep && !tryStep.approved && !tryStep.show && guide && !guide.done && guide.baselines ? savedTryChangesFor(c, guide, tryStep) : undefined;
+		const changes = current && tryStep && !tryStep.approved && !tryStep.implemented && !tryStep.show && guide && !guide.done && guide.baselines ? savedTryChangesFor(c, guide, tryStep) : undefined;
 		const preparing = lessonNeedsPreparation(path, lesson), writingThis = writing && run?.scope.lesson === lesson.id;
 		const remaining = reading.summary?.remaining ?? 0;
-		const nextReason = preparing ? writingThis ? "Pair is preparing this lesson…" : lesson.state === "untaught" ? "Choose Start lesson to prepare its Steps." : "Choose Start lesson to prepare a Try or Question." : remaining ? `${remaining} check${remaining === 1 ? "" : "s"} remaining.` : undefined;
-		const labels = [...(!goal ? ["Lessons"] : []), ...(current ? ["Next lesson", ...(preparing && !writingThis ? ["Start lesson"] : [])] : []), ...(current && question && !question.attempt ? ["Choose answer"] : []), ...(changes ? ["Check my changes"] : []), ...(approval ? ["Approve Try"] : [])];
-		return { step: { ...base, labels, ready: can ? preparing ? "Start lesson" : "Next lesson" : undefined, reasons: { "Next lesson": nextReason, "Check my changes": changes?.reason ?? (changes?.active ? undefined : changes?.hint) }, disabled: labels.filter((label) => !can && !canStartElsewhere(c) && label !== "Lessons" || label === "Check my changes" && (!changes?.active || !!changes.reason || actualShell(shell).checking) || label === "Approve Try" && actualShell(shell).checking || label === "Next lesson" && !!nextReason), act(label) {
+		const nextReason = preparing ? writingThis ? "Pair is preparing this lesson…" : lesson.state === "untaught" ? "Choose Start lesson to prepare its Steps." : "Choose Start lesson to prepare an Exercise or Question." : remaining ? `${remaining} check${remaining === 1 ? "" : "s"} remaining.` : undefined;
+		const labels = [...(!goal ? ["Lessons"] : []), ...(current ? ["Next lesson", ...(preparing && !writingThis ? ["Start lesson"] : [])] : []), ...(current && question && !question.attempt ? ["Choose answer"] : []), ...(changes ? ["Check my changes"] : []), ...(approval ? ["Approve step"] : [])];
+		return { step: { ...base, labels, ready: can ? preparing ? "Start lesson" : "Next lesson" : undefined, reasons: { "Next lesson": nextReason, "Check my changes": changes?.reason ?? (changes?.active ? undefined : changes?.hint) }, disabled: labels.filter((label) => !can && !canStartElsewhere(c) && label !== "Lessons" || label === "Check my changes" && (!changes?.active || !!changes.reason || actualShell(shell).checking) || label === "Approve step" && actualShell(shell).checking || label === "Next lesson" && !!nextReason), act(label) {
 			if (label === "Lessons") return nav.lesson();
 			if (label === "Complete task") return nav.work(label);
 			if (label === "Choose answer") return nav.lessonChoice?.();
 			if (isPresentation(shell)) return nav.learningAction?.(label);
 			if (label === "Start lesson") { void shell.startNativeLesson(ctx, target).catch(nav.error); return; }
-			if (label === "Approve Try" && approval && tryStep) {
+			if (label === "Approve step" && approval && tryStep) {
 				const captured = shell.nativeTryTarget(ctx.cwd, approval);
-				return nav.modal({ kind: "choice", title: "Approve this Try?", text: `${safeText(tryStep.title)}\n\nUse this when the requested change is no longer needed. Pair won't record a pass, change files, or advance the Lesson. You can't undo this approval.`,
-					options: [["Approve Try", () => shell.approveNativeTry(ctx, captured)], ["Cancel", () => {}]], selected: 1 });
+				return nav.modal({ kind: "choice", title: "Approve this step?", text: `${safeText(tryStep.title)}\n\nUse this when the requested change is no longer needed. Pair won't record a pass, change files, or advance the Lesson. You can't undo this approval.`,
+					options: [["Approve step", () => shell.approveNativeTry(ctx, captured)], ["Cancel", () => {}]], selected: 1 });
 			}
 			if (label === "Check my changes" && changes?.active && tryStep) {
 				const check = shell.nativeTryTarget(ctx.cwd, { ...target, step: tryStep.id, check: tryStep.check.id });
@@ -125,7 +125,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 		else if (label === WRITE) shell.dispatch(ctx, "I'll write this one. Keep my profile as it is: turn this step into a code step with guidance pinned where I write, then I'll use Check my changes.", { key: "learn", place: "learn", label: `Step ${stepIndex + 1}`, stepId: step!.id }, "guide", { subject: shell.subject, task, stepId: step!.id }, WRITE);
 	}
 	const nextSteps = card?.kind === "write" && last?.state === "failed" ? nextStepsAfter(work, task, `${last.id}:result`, last.result?.nextSteps) : undefined;
-	const nextReason = !ready ? writing ? "Pair is preparing this lesson…" : "Choose Start lesson to finish preparing this Lesson." : !eligible ? step.expectation === "read" ? "This checked Lesson needs a Try or Question before Next." : "1 check remaining." : undefined;
+	const nextReason = !ready ? writing ? "Pair is preparing this lesson…" : "Choose Start lesson to finish preparing this Lesson." : !eligible ? step.expectation === "read" ? "This checked Lesson needs an Exercise or Question before Next." : "1 check remaining." : undefined;
 	return { ...(goal && eligible && can && !card ? { continueGoal: () => void advance().catch(nav.error) } : {}), step: { ...base, labels, disabled, ready: can ? ready ? "Next lesson" : "Start lesson" : undefined, nextSteps, reasons: { "Next lesson": nextReason, "Check my changes": reason }, act }, content: readerContent(c, nav, ready ? "" : writing && isCurrent ? "Pair is preparing this lesson…" : taught(step) ? `Start lesson will finish the ${step.expectation === "code" ? "code guidance" : "question"}.` : "This lesson has no teaching yet. Choose Start lesson to begin.") };
 }
 

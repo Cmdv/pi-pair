@@ -46,6 +46,15 @@ export class Run {
 	}
 	/** Captured lesson position; updated only by this request's successful guarded saves. */
 	lesson?: { revision: number; step?: string; native?: true; pathId?: string; lesson?: string; planning?: true };
+	/** One explicit Exercise implementation. Never restored, inferred from chat, or shared with another Run. */
+	implementation?: import("../../core/learning/lesson-try.ts").TryTarget;
+	get implementsStep() {
+		const target = this.implementation, binding = this.binding;
+		return !!target && this.purpose === "work" && binding?.operation === "implement-step" && binding.owner.kind === "work"
+			&& binding.owner.workId === target.workId && binding.contextId === target.contextId
+			&& this.scope.workId === target.workId && this.scope.contextId === target.contextId
+			&& this.scope.pathId === target.pathId && this.scope.lesson === target.lesson && this.scope.stepId === target.step;
+	}
 	/** Missing Try examples requested by a user handoff, never restored from history. */
 	examples?: string[];
 	/** Captured memory revisions, never restored or exposed as teaching context. */

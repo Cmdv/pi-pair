@@ -13,7 +13,8 @@ implementation driver and with or without a Plan.
 With **Code writer: Human**, you write the code with guidance. With **Model**,
 practice normally asks you to explain or predict what the model's code does;
 you can offer to write an exercise yourself. Learning never silently changes
-the driver or authorizes implementation: ask separately for code changes.
+the driver or authorizes implementation. Ask separately for code changes, or choose
+**Implement me this step** on a coding Exercise for a one-step handoff.
 
 When you write the code, **Help level** controls how answers begin: **Hints**,
 **Examples** or **Solution**. Switching to Model keeps that preference but does not use it. You can still ask for a clearer explanation or more help.
@@ -41,7 +42,7 @@ button or use the same action in the page bar. A Lesson can contain:
 | **Read** | Read an explanation or example. |
 | **Code** | Inspect a source example; Enter opens its location in a connected editor. |
 | **Question** | Choose one answer and read the feedback. |
-| **Try** | Make the guided change yourself, then check your saved files. |
+| **Exercise** | Make the guided change yourself, then check your saved files. |
 
 Use arrows to move through the reader and **Page Up / Page Down** to scroll.
 The page bar shows the actions available for the selected Step. Ask questions in
@@ -57,28 +58,33 @@ answer and feedback remain visible afterwards.
 Either outcome finishes that Question. A wrong answer does not automatically
 insert a review Lesson or advance you; ask about the feedback if it is unclear.
 
-## Watch or try a coding Step
+## Hand over one coding Step
 
-Choose **Show me this step** beneath a native Try to see a worked example and an
-explanation instead of writing the change. The button follows short text and
-stays visible at the bottom when the text scrolls. **Let me try this step**
-restores the exercise. On the task overview, the current Lesson and task have
-broader handoffs. A task choice also applies to Tries in newly taught Lessons;
-a Step choice does not change its siblings. Past Lessons remain read-only.
+Choose **Implement me this step** beneath a pending native Exercise to have Pair
+implement its guidance in the actual project files. The button follows short
+text and stays visible at the bottom when the text scrolls. This hands over only
+that Exercise, not its siblings, and does not change the Work's driver.
 
-Pair can prepare a missing example for an older native Try. The Try stops
-blocking Next only once the example is available. Showing never changes your
-files, submits a check, or counts as a pass. Questions keep their own checks.
+A successful implementation marks it **implemented**, without a practice pass,
+assessment evidence or automatic advancement. A stopped or blocked request leaves
+it pending. You still choose **Next lesson** yourself. Past Lessons remain read-only.
 
-## Complete a Try
+On the task overview, **Show me this lesson** and **Show me this task** still show
+worked examples rather than changing files. A task choice also applies to Exercises
+in newly taught Lessons. **Let me try this step** restores an exercise from a worked
+example. A missing example must be prepared before it stops blocking Next. Showing
+an example never changes files, submits a check or counts as a pass. Questions keep
+their own checks.
+
+## Complete an Exercise
 
 1. Read the guidance and open the named file. You write the requested change.
 2. Save the files you changed. Nothing is assessed merely because you saved.
 3. Choose **Check my changes**. Pair checks the saved code and leaves feedback.
    If the result needs changes, discuss it or update your code and check again.
 
-If a native Try's requested change is no longer needed, choose **Approve Try**
-from its page bar and confirm. Pair marks that Try as approved without changing
+If a native Exercise's requested change is no longer needed, choose **Approve step**
+from its page bar and confirm. Pair marks that Exercise as approved without changing
 files or recording a pass. Its guidance and any earlier feedback stay available.
 You still choose **Next lesson** yourself.
 
@@ -102,8 +108,8 @@ Use Up and Down in the Lesson reader’s left rail to show another available Les
 and its chat. Browsing does not advance the path or unlock future Lessons.
 
 **Next lesson** turns green when it’s ready to use. Every Question needs an
-answer. A native Try stops blocking Next with a valid pass, a prepared worked
-example, or your explicit approval. Read and Code Steps need no submission.
+answer. A native Exercise stops blocking Next with a valid pass, a successful model
+implementation, a prepared worked example, or your explicit approval. Read and Code Steps need no submission.
 Choosing **Next lesson** opens the next Lesson and starts preparing it. It does
 not finish the Work task or make a Git commit.
 
