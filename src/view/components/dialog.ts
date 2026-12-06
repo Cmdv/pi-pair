@@ -14,9 +14,9 @@ export function dialogOptions(options: Action[]): Action[] {
 	if (main.length === 1 && main[0][0] === "Close" && !cancel) return main;
 	return [...main, [main.length ? "Cancel" : "Close", cancel?.[1] ?? noop]];
 }
-export function dialogRow(c: Pick<Ctx, "p">, labels: string[], selected: number, width: number, disabled: readonly string[] = [], offset = 0) {
+export function dialogRow(c: Pick<Ctx, "p">, labels: string[], selected: number, width: number, disabled: readonly string[] = [], offset = 0, ready?: string) {
 	const sheet = new Sheet();
-	const row = chipRow(c.p, labels.map((label, i) => ({ label, focused: selected === offset + i, disabled: disabled.includes(label), danger: /^(Delete|Forget|Remove)(?:$|…| )/.test(label) })), width);
+	const row = chipRow(c.p, labels.map((label, i) => ({ label, focused: selected === offset + i, disabled: disabled.includes(label), ready: label === ready, danger: /^(Delete|Forget|Remove)(?:$|…| )/.test(label) })), width);
 	sheet.add(row.lines);
 	row.places.forEach((r, i) => { if (!disabled.includes(labels[i])) { sheet.place(`opt:${offset + i}`, r.y, r.x, r.w, r.h); sheet.rects.at(-1)!.row = "actions"; } });
 	return sheet;

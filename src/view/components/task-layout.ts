@@ -11,7 +11,7 @@ import { taskCompleted } from "../../core/work/status.ts";
 import { isLabel, stateMark } from "./status.ts";
 import { workspaceColumns, workspaceList, wideTalkLeft, foldedPanel, laneHeading, centreHeading, centreFocused, shortTaskName, type ListRow } from "./workspace-layout.ts";
 
-export type Step = { title: string; lines: string[]; nextSteps?: readonly string[]; chatNote?: string; handback?: string; hideStatus?: boolean; labels: string[]; disabled?: string[]; reasons?: Record<string, string | undefined>; keys?: Record<string, string>; act: (label: string) => void };
+export type Step = { title: string; lines: string[]; nextSteps?: readonly string[]; chatNote?: string; handback?: string; hideStatus?: boolean; labels: string[]; disabled?: string[]; ready?: string; reasons?: Record<string, string | undefined>; keys?: Record<string, string>; act: (label: string) => void };
 export type Actions = { labels: string[]; reserve?: string[]; disabled?: string[]; keys?: Record<string, string>; act: (label: string) => void };
 export type Mode = "work" | "learn";
 export const WIDE = 96;
@@ -105,7 +105,7 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 		: mode === "learn" && task && entry.open && !taskCompleted(record, task.id) && step.labels.includes("Start learning") ? "Start learning" : undefined;
 	if (start) {
 		const top = new Sheet();
-		chips({ ...c, w: cols.centre }, top, [display(start)], () => step.act(start), { id: "task-start", keys, plain: true, disabled: [...step.disabled ?? [], ...footer.disabled ?? []].map(display) });
+		chips({ ...c, w: cols.centre }, top, [display(start)], () => step.act(start), { id: "task-start", keys, plain: true, ready: step.ready === start ? display(start) : undefined, disabled: [...step.disabled ?? [], ...footer.disabled ?? []].map(display) });
 		const y = sheet.sticky.length;
 		sheet.sticky.push(...top.lines, "");
 		// The page bar owns the shortcut; this is only a second mouse target for the same action.
@@ -139,7 +139,7 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	chips({ ...c, w: w - 2 }, sheet.fixed, labels.map(display), (shown) => {
 		const label = labels.find((label) => display(label) === shown)!;
 		return step.labels.includes(label) ? step.act(label) : footer.act(label);
-	}, { id: "foot", pageBar: true, plain: true, keys, disabled: [...step.disabled ?? [], ...footer.disabled ?? []].map(display) });
+	}, { id: "foot", pageBar: true, plain: true, keys, ready: step.ready && step.ready !== start ? display(step.ready) : undefined, disabled: [...step.disabled ?? [], ...footer.disabled ?? []].map(display) });
 	// Hidden first-card controls must not move the page bar or the code beneath it.
 	if (footer.reserve) {
 		const reserve = new Sheet();

@@ -139,7 +139,7 @@ export const diff = (c: Pick<Ctx, "p" | "w">, text: string, w = c.w) => text.spl
 /** Maximum pinned page-bar height, leaving at least three rows for the page. */
 export const pageBarRoom = (pageRows = Infinity) => Math.max(0, pageRows - 3);
 /** Page and card actions share their paint. Footer navigation can still be mouse/shortcut-only. */
-export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: string) => void, opts: { reserved?: string[]; keys?: Record<string, string>; id?: string; chosen?: string; lead?: string; noKeys?: boolean; plain?: boolean; focusable?: boolean; disabled?: readonly string[]; pageBar?: boolean } = {}) {
+export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: string) => void, opts: { reserved?: string[]; keys?: Record<string, string>; id?: string; chosen?: string; lead?: string; noKeys?: boolean; plain?: boolean; focusable?: boolean; disabled?: readonly string[]; ready?: string; pageBar?: boolean } = {}) {
 	const bound = Object.fromEntries(Object.entries(opts.keys ?? {}).filter(([label]) => labels.includes(label)));
 	const auto = opts.noKeys ? new Map<string, number>() : hotkeys(labels.filter((l) => !bound[l]), [...(opts.reserved ?? []), ...Object.values(bound)]);
 	const focusable = opts.focusable ?? !opts.plain;
@@ -150,7 +150,7 @@ export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: strin
 		const initial = key && /^[a-z]$/.test(key) ? [...label.matchAll(/\b[a-z]/gi)].find(m => m[0].toLowerCase() === key)?.index
 			?? (label.toLowerCase().includes(key) ? label.toLowerCase().indexOf(key) : undefined) : undefined;
 		return { id, label, focused: focusable && isOn(c, id), keyAt: initial, prefixKey: initial !== undefined ? undefined : key && /^[A-Z]$/.test(key) ? `⇧${key}` : key,
-			key, disabled: opts.disabled?.includes(label), selected: opts.chosen === undefined ? undefined : opts.chosen === label };
+			key, disabled: opts.disabled?.includes(label), ready: label === opts.ready, selected: opts.chosen === undefined ? undefined : opts.chosen === label };
 	});
 	const row = chipRow(c.p, items, c.w, opts.lead ? fitTo(` ${c.p.fg("muted", opts.lead)}`, 12) : opts.lead === "" || opts.id === "foot" || opts.id === "reserve" ? "" : " ");
 	// Measure the gap with the buttons so wrapping, mouse targets and scrolling all agree.

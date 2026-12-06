@@ -1104,6 +1104,15 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (matchesKey(data, Key.enter) || data === " ") { run(() => chooseLesson(id.slice(5))); return true; }
 		}
 		const options = open.native ? { native: true as const } : {};
+		if (s.listFocus && id.startsWith("rail-step:") && (dir === "up" || dir === "down")) {
+			const lessons = open.path?.lessons ?? open.legacy.journey?.steps;
+			const focused = lessons?.findIndex((lesson) => `rail-step:${lesson.id}` === id) ?? -1;
+			// Browse available lessons without leaving the rail or moving saved progress.
+			const at = Math.max(0, Math.min(open.position, (focused < 0 ? open.index : focused) + (dir === "up" ? -1 : 1)));
+			const next = lessons?.[at];
+			if (next && (next.id !== open.lesson.id || id !== `rail-step:${next.id}`)) openLesson(next.id, undefined, { ...options, subject: "step" });
+			return true;
+		}
 		if (matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown) || inText && !id.startsWith("qopt:") && (dir === "up" || dir === "down")) {
 			if (selected) { const key = readingTextKey(open.key, selected), rect = s.rects.find((r) => r.id === "viewport:reading"), page = matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown); scrollTo(view, key, (s.scroll[key] ?? 0) + (dir === "up" || matchesKey(data, Key.pageUp) ? -1 : 1) * (page ? Math.max(1, (rect?.h ?? 5) - 1) : 1)); }
 			return true;

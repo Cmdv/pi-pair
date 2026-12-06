@@ -153,7 +153,8 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 				}
 				const hint = typing ? "Enter to answer · Shift+Enter new line · Esc to go back" : `↑↓ row · Enter select · ${tabbed ? "Tab/←→ question · " : ""}Esc cancel`;
 				body.aboveFooter = new Sheet(); body.aboveFooter.add(wrap(p.fg("dim", hint), inner).map((line) => ` ${line}`));
-				body.fixed = dialogRow({ p }, question ? typing ? ["Answer", "Back"] : ["Cancel"] : SUBMIT, question ? -1 : row, width - 2);
+				const ready = !question && answers.every(Boolean) ? SUBMIT[0] : undefined;
+				body.fixed = dialogRow({ p }, question ? typing ? ["Answer", "Back"] : ["Cancel"] : SUBMIT, question ? -1 : row, width - 2, [], 0, ready);
 				// Submit-tab buttons keep their normal option indices. On answer tabs the footer mirrors Enter/Esc.
 				if (question) body.fixed.rects.forEach((r, i) => {
 					r.id = `ask-action:${i}`; r.act = typing && i === 0 ? () => this.handleInput("\r") : () => this.handleInput("\x1b");

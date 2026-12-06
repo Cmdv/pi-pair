@@ -3,7 +3,7 @@ import { stripVTControlCharacters } from "node:util";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { foregroundAnsi, backgroundAnsi, mixColors, rgbColor, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { paletteFor, type PageColour } from "./palette.ts";
-export type Tone = "workTeal" | "pageHeading" | "pageBorder" | "pageAccent" | "success" | "accent" | "warning" | "muted" | "dim" | "error" | "text" | "notice" | "focus" | "key" | "buttonText" | "danger" | "selection" | "controlFocus" | "controlBorder" | "controlText" | "controlDescription" | "paused" | "taskGreen";
+export type Tone = "workTeal" | "pageHeading" | "pageBorder" | "pageAccent" | "success" | "accent" | "warning" | "muted" | "dim" | "error" | "text" | "notice" | "focus" | "key" | "buttonText" | "readyText" | "readyKey" | "danger" | "selection" | "controlFocus" | "controlBorder" | "controlText" | "controlDescription" | "paused" | "taskGreen";
 export type Status = { glyph: string; word: string; tone: Tone };
 export const SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
 /** Short dashed rules: terminal cells are taller than wide, so use more vertical segments. */
@@ -84,6 +84,7 @@ export function painter(theme: Theme, active: boolean, page?: PageColour) {
 		if (tone === "key") return theme.style(text, { fg: palette.key });
 		if (tone === "danger") return theme.style(text, { fg: palette.danger });
 		if (tone === "buttonText") return theme.style(text, { fg: palette.buttonText });
+		if (tone === "readyText" || tone === "readyKey") return theme.style(text, { fg: palette.ready[tone === "readyText" ? "fg" : "key"] });
 		if (tone === "selection") return theme.style(text, { fg: palette.control.selection });
 		if (tone === "controlFocus") return theme.style(text, { fg: palette.control.focus });
 		if (tone === "controlBorder") return theme.style(text, { fg: palette.control.border });
@@ -118,6 +119,7 @@ export function painter(theme: Theme, active: boolean, page?: PageColour) {
 		bg: (tone: "selectedBg" | "customMessageBg" | "toolPendingBg" | "toolSuccessBg" | "toolErrorBg" | "userMessageBg", text: string) => active ? theme.bg(tone, text) : text,
 		/** ALT is the quieter fill a list of choices alternates with, so neighbouring options stay distinct. */
 		chipFill: (text: string, width: number, focused: boolean, selected: boolean, alt = false) => surface(text, width, selected ? palette.control.selected : focused && active ? palette.chipFocus : alt ? palette.chipAlt : palette.chip),
+		readyChipFill: (text: string, width: number) => surface(text, width, palette.ready.bg),
 		/** The fill behind text fields and dropdown values. */
 		controlFill: (text: string, width: number) => surface(text, width, palette.control.bg),
 		/** An open dropdown's highlighted row: reversed control text, bold. Highlighting never chooses. */

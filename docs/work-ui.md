@@ -35,7 +35,8 @@ tests after each change. Permissions are separate from these preferences.
 ## Make a Plan first
 
 1. On Home, choose **New plan** (`Shift+P`) and describe your goal.
-2. Read the proposed tasks. Answer their saved questions and **Submit answers**.
+2. Read the proposed tasks. Answer their saved questions and choose **Submit answers**
+   once it turns green. Saving an answer does not submit it.
 3. Review each task's description, research and implementation brief. Discuss
    changes in the Plan conversation, then **Accept** each ready task.
 4. Once the Plan's tasks are accepted, choose **New work** to use it.

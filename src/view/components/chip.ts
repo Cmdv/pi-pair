@@ -3,17 +3,19 @@ import { truncateToWidth } from "@earendil-works/pi-tui";
 import { fitTo, safeText, W, wrap, type Paint } from "../theme/paint.ts";
 
 /** WIDTH widens a chip so a list of choices lines up; ALT gives it the list's alternate fill. */
-export type Chip = { label: string; focused?: boolean; selected?: boolean; disabled?: boolean; danger?: boolean; keyAt?: number; prefixKey?: string; width?: number; alt?: boolean };
+export type Chip = { label: string; focused?: boolean; selected?: boolean; disabled?: boolean; danger?: boolean; ready?: boolean; keyAt?: number; prefixKey?: string; width?: number; alt?: boolean };
 /** The rulebook's filled chip: a focus cell (an amber ▏ while focused), the label and one more cell of fill.
  * Unfocused labels use the quieter button text; focus adds the lighter fill and bold control text. Chosen is the blue
  * fill with blue bold text, unavailable keeps the fill with dim text and no key, and destructive text is red.
- * Setting `selected` (true or false) adds the ●/○ choice mark. A wrapped label hangs under its first line's text. */
+ * Ready highlights an available next action in green. Setting `selected` adds the ●/○ choice mark.
+ * A wrapped label hangs under its first line's text. */
 export function filledChip(p: Paint, item: Chip, maxWidth: number, maxLines = 1): string[] {
 	const focused = p.active && !!item.focused && !item.disabled, selected = item.selected === true, chosen = selected && !item.disabled;
-	const tone = item.disabled ? "dim" : item.danger ? "danger" : selected ? "selection" : focused ? "controlText" : "buttonText";
+	const ready = p.active && item.ready && !item.disabled && !item.danger && item.selected === undefined;
+	const tone = item.disabled ? "dim" : item.danger ? "danger" : selected ? "selection" : ready ? "readyText" : focused ? "controlText" : "buttonText";
 	const ink = (text: string) => text ? p.fg(tone, focused || chosen ? p.bold(text) : text) : "";
 	const label = safeText(item.label).replace(/\s+/g, " "), at = item.disabled ? undefined : item.keyAt;
-	const key = (text: string) => p.bold(p.fg("key", text));
+	const key = (text: string) => p.bold(p.fg(ready ? "readyKey" : "key", text));
 	const word = at !== undefined && at >= 0 && at < label.length && p.active ? ink(label.slice(0, at)) + key(label[at]) + ink(label.slice(at + 1)) : ink(label);
 	const prefix = (item.selected !== undefined ? ink(selected ? "● " : "○ ") : "") + (item.prefixKey && !item.disabled ? `${key(item.prefixKey)} ` : "");
 	const width = Math.max(1, Math.min(maxWidth, Math.max(item.width ?? 0, W(prefix) + W(word) + 2))), room = Math.max(1, width - 2), hang = W(prefix) < room / 2 ? W(prefix) : 0;
@@ -21,7 +23,8 @@ export function filledChip(p: Paint, item: Chip, maxWidth: number, maxLines = 1)
 	const lines = parts.length > maxLines ? [...parts.slice(0, maxLines - 1), parts.slice(maxLines - 1).join(" ")] : parts;
 	return lines.map((line, i) => {
 		const text = truncateToWidth(`${i ? " ".repeat(hang) : prefix}${line}`, room, "…");
-		return p.chipFill(`${focused && !i ? p.bold(p.fg("controlFocus", "▏")) : " "}${fitTo(text, room)} `, width, focused, chosen, !!item.alt);
+		const lineWithGutter = `${focused && !i ? p.bold(p.fg("controlFocus", "▏")) : " "}${fitTo(text, room)} `;
+		return ready ? p.readyChipFill(lineWithGutter, width) : p.chipFill(lineWithGutter, width, focused, chosen, !!item.alt);
 	});
 }
 /** Wrap the button row as a unit and return its actual cell bounds for navigation and mouse hit tests. */

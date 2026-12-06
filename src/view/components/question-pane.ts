@@ -158,7 +158,9 @@ export function questionPane(c: Ctx, m: Ask, width: number, nav: Nav, focused = 
 	if (saving(m, m.tab)) text("Saving this answer to the Plan…");
 	if (!m.inline && m.saved && !m.reviewOnly && m.answers.every(Boolean) && !m.answers.some((_, i) => saving(m, i)))
 		text(unsent.size ? `${plural(unsent.size, "answer")} not submitted yet` : "All submitted. Change an answer to submit it again.");
-	sheet.fixed = m.inline ? submitRow(c, m, width, focused) : dialogRow(c, foot(m), s.modalSel, width, submitReady(m) ? [] : ["Submit answers"], footerAt(m));
+	const ready = submitReady(m);
+	sheet.fixed = m.inline ? submitRow(c, m, width, focused, ready)
+		: dialogRow(c, foot(m), s.modalSel, width, ready ? [] : ["Submit answers"], footerAt(m), ready ? "Submit answers" : undefined);
 	const x = listW + 3, divider = p.fg("borderMuted", "│"), margin = " ".repeat(listW + 1) + divider + " ";
 	if (bounded) {
 		// Reserve both frame edges, footer rule and action row before allocating text and answer space.
@@ -227,22 +229,22 @@ export function gradedQuestionPane(c: Ctx, q: GradedQuestion, width: number, cho
 	if (q.attempt) {
 		const y = sheet.lines.length;
 		text(q.attempt.correct ? "Correct." : "Not correct.", (line) => p.bold(p.fg(q.attempt!.correct ? "success" : "danger", line)));
-		text(q.options.find((option) => option.id === q.attempt!.choice)?.feedback ?? "");
 		if (!q.attempt.correct) text(`Answer: ${q.options.find((option) => option.id === q.correct)?.text ?? ""}`, (line) => p.bold(p.fg("text", line)));
+		text(q.options.find((option) => option.id === q.attempt!.choice)?.feedback ?? "");
 		sheet.place(`qresult:${q.id}`, y, 0, width, 1); sheet.rects.at(-1)!.reading = true;
 	} else text(pending ? "Saving your answer…" : editable ? "Choose one answer. One attempt; Enter, Space or click submits." : "This saved Question is read-only.");
 	sheet.lines = sheet.lines.map((line) => p.surface(fitTo(line, width), width, fill));
 	return sheet;
 }
 /** Under saved Plan questions: Submit answers and how many are waiting, or, once every answer is submitted, how to change one. */
-function submitRow(c: Ctx, m: Ask, width: number, focused: boolean): Sheet {
+function submitRow(c: Ctx, m: Ask, width: number, focused: boolean, ready: boolean): Sheet {
 	const { p, s } = c, sheet = new Sheet(), labels = foot(m), unsent = m.unsent?.().length ?? 0, left = m.answers.filter((answer) => !answer).length;
 	// Read-only while the task is being drafted (or the Plan isn't open): say what is waiting, not how to change it.
 	if (!labels.length) {
 		const status = !m.reviewOnly ? "All submitted. Change an answer to submit it again." : [unsent ? `${plural(unsent, "answer")} not submitted yet` : left ? `${left} still to answer` : "All submitted.", m.blocked?.()].filter(Boolean).join(" · ");
 		sheet.add(wrap(p.fg("dim", status), Math.max(1, width - 2)).map((line) => ` ${line}`)); return sheet;
 	}
-	const ready = submitReady(m), row = chipRow(p, [{ label: labels[0], focused: focused && s.modalSel === footerAt(m), disabled: !ready }], width);
+	const row = chipRow(p, [{ label: labels[0], focused: focused && s.modalSel === footerAt(m), disabled: !ready, ready }], width);
 	const why = !left ? m.blocked?.() : undefined;
 	const note = [unsent ? `${p.bold(p.fg("warning", "●"))} ${p.fg("muted", `${plural(unsent, "answer")} not submitted yet`)}` : left ? p.fg("dim", `${left} still to answer`) : "", why ? p.italic(p.fg("dim", why)) : ""].filter(Boolean).join(p.fg("dim", " · "));
 	const line = row.lines[0] ?? " ", fits = W(line) + 2 + W(note) <= width;

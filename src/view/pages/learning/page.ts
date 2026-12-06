@@ -15,7 +15,7 @@ import { readerContent, stepsRail } from "./reader.ts";
 import { readingOf, readingQuestion } from "./steps.ts";
 import { taskView, workTaskRows, type Actions, type Content, type Mode, type Step } from "../../components/task-layout.ts";
 import { canStartElsewhere, manage, workBusy } from "../work/page.ts";
-import { ownsView, showsItem, subjectOf, type Ctx, type Nav } from "../../shell/state.ts";
+import { foreignWork, ownsView, showsItem, subjectOf, type Ctx, type Nav } from "../../shell/state.ts";
 
 export function learnPage(c: Ctx, nav: Nav): Sheet {
 	if (!showsItem(c)) throw new Error("Choose a Work on Home first.");
@@ -41,7 +41,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 		const remaining = reading.summary?.remaining ?? 0;
 		const nextReason = preparing ? lesson.state === "untaught" ? "Choose Write lesson to prepare its Steps." : "Choose Write lesson to prepare a Try or Question." : remaining ? `${remaining} check${remaining === 1 ? "" : "s"} remaining.` : undefined;
 		const labels = [...(!goal ? ["Lessons"] : []), ...(current ? ["Next lesson", ...(preparing ? ["Write lesson"] : [])] : []), ...(current && question && !question.attempt ? ["Choose answer"] : []), ...(changes ? ["Check my changes"] : [])];
-		return { step: { ...base, labels, reasons: { "Next lesson": nextReason, "Check my changes": changes?.reason ?? (changes?.active ? undefined : changes?.hint) }, disabled: labels.filter((label) => !can && !canStartElsewhere(c) && label !== "Lessons" || label === "Check my changes" && (!changes?.active || !!changes.reason || actualShell(shell).checking) || label === "Next lesson" && !!nextReason), act(label) {
+		return { step: { ...base, labels, ready: can ? "Next lesson" : undefined, reasons: { "Next lesson": nextReason, "Check my changes": changes?.reason ?? (changes?.active ? undefined : changes?.hint) }, disabled: labels.filter((label) => !can && !canStartElsewhere(c) && label !== "Lessons" || label === "Check my changes" && (!changes?.active || !!changes.reason || actualShell(shell).checking) || label === "Next lesson" && !!nextReason), act(label) {
 			if (label === "Lessons") return nav.lesson();
 			if (label === "Complete task") return nav.work(label);
 			if (label === "Choose answer") return nav.lessonChoice?.();
@@ -64,8 +64,10 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	if (!step || !journey) {
 		const overview = lessonOverview(work, task, shell.readCards(ctx.cwd)), hi = highlightedLesson(c, overview);
 		const enter = (row: LessonSummary) => { if (overview.rows.indexOf(row) <= overview.position) nav.lesson(row.id, undefined, overview.native ? { native: true } : undefined); };
-		const labels = [...(overview.saved ? ["Open lesson"] : ["Start learning"]), ...(def && !taskCompleted(work, def.id) ? ["Complete task"] : [])];
-		return { step: { ...base, labels, disabled: labels.filter((label) => label === "Open lesson" ? !hi || overview.rows.indexOf(hi) > overview.position : !can && !(label === "Start learning" && canStartElsewhere(c))), act(label) {
+		const incomplete = def && !taskCompleted(work, def.id);
+		const labels = [...(overview.saved ? ["Open lesson"] : ["Start learning"]), ...(incomplete ? ["Complete task"] : [])];
+		const ready = incomplete && !overview.saved && can && record.status === "open" && !foreignWork(c) ? "Start learning" : undefined;
+		return { step: { ...base, labels, ready, disabled: labels.filter((label) => label === "Open lesson" ? !hi || overview.rows.indexOf(hi) > overview.position : !can && !(label === "Start learning" && canStartElsewhere(c))), act(label) {
 			if (label === "Open lesson") { if (hi) enter(hi); }
 			else if (label === "Complete task") nav.work(label);
 			else if (def) nav.work("Start learning");
@@ -114,7 +116,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	}
 	const nextSteps = card?.kind === "write" && last?.state === "failed" ? nextStepsAfter(work, task, `${last.id}:result`, last.result?.nextSteps) : undefined;
 	const nextReason = !ready ? "Choose Write lesson to finish preparing this Lesson." : !eligible ? step.expectation === "read" ? "This checked Lesson needs a Try or Question before Next." : "1 check remaining." : undefined;
-	return { ...(goal && eligible && can && !card ? { continueGoal: () => void advance().catch(nav.error) } : {}), step: { ...base, labels, disabled, nextSteps, reasons: { "Next lesson": nextReason, "Check my changes": reason }, act }, content: readerContent(c, nav, ready ? "" : writing && isCurrent ? "Pair is writing this lesson…" : taught(step) ? `Write lesson will finish the ${step.expectation === "code" ? "code guidance" : "question"}.` : "This lesson has no teaching yet. Choose Write lesson to begin.") };
+	return { ...(goal && eligible && can && !card ? { continueGoal: () => void advance().catch(nav.error) } : {}), step: { ...base, labels, disabled, ready: "Next lesson", nextSteps, reasons: { "Next lesson": nextReason, "Check my changes": reason }, act }, content: readerContent(c, nav, ready ? "" : writing && isCurrent ? "Pair is writing this lesson…" : taught(step) ? `Write lesson will finish the ${step.expectation === "code" ? "code guidance" : "question"}.` : "This lesson has no teaching yet. Choose Write lesson to begin.") };
 }
 
 export const LEARNING_OFF = "Turn learning off for this task", LEARNING_ON = "Turn learning on for this task";

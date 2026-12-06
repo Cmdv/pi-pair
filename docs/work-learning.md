@@ -23,6 +23,8 @@ When you write the code, **Help level** controls how answers begin: **Hints**,
 With Learning on, each task opens on its Lessons. A standalone goal can have
 Lessons without a task list. Pair uses your goal and the task brief, and asks
 what you want to learn if the outcome is unclear. There is no setup to accept.
+On a fresh task, the **Start learning** button above the brief turns green when
+it's ready. Browsing the task does not start learning.
 
 Choose **Turn learning off for this task** to open its normal chat. This sends
 nothing, leaves sibling tasks alone and does not change who writes the code.
@@ -90,9 +92,13 @@ understand the subject.
 
 ## Move on when ready
 
-**Next lesson** is your action. It becomes available after every Question has an
-answer and every Try has a valid pass or is set to a prepared worked example; Read and Code Steps need no submission.
-It does not finish the Work task or make a Git commit.
+Use Up and Down in the Lesson reader’s left rail to show another available Lesson
+and its chat. Browsing does not advance the path or unlock future Lessons.
+
+**Next lesson** turns green when it’s ready to use. Every Question needs an
+answer and every Try needs a valid pass or a prepared worked example; Read and
+Code Steps need no submission. Choosing **Next lesson** does not finish the Work
+task or make a Git commit.
 
 Changing the learning preference does not remove checks from an existing Lesson.
 Turning Learning off keeps saved Lessons and feedback readable, without teaching
