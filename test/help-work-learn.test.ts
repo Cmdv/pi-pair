@@ -50,7 +50,8 @@ test("Work rail opens at the task, goal, report, interval or dialog being read",
 	assert.match(rail(h)["work-result"], /report never completes a task/);
 	assert.deepEqual(binding(h), owner); assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0);
 	await h.edit(s => s.saveLocal(scope(s, h.workId), { progress: "handed-back" }));
-	assert.match(first(h), /Handed back means Pair has a result for you to review/);
+	assert.match(first(h), /Handed back means Pair has file changes for you to review/);
+	assert.match(first(h), /Research and read-only reviews show their findings as the reply, without a separate handback/);
 	const goal = (await h.edit(s => s.createWork({ title: "Only a goal" }))).value;
 	const route = { routes: { work: { kind: "work" as const, workId: goal.id, contextId: goal.selectedContextId, panel: "conversation" as const } } };
 	assert.match(first(h, route), /do not need a Plan or a task list/); assert.equal(rail(h, route)["work-tasks"], undefined);

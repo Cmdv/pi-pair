@@ -66,11 +66,18 @@ for (const driver of ["user", "model"] as const) for (const linked of [false, tr
 	assert.match(h.text(), /Configuration determines the next connection/); assert.doesNotMatch(h.text(), /Do it myself|╌╌ Next/);
 	assert.deepEqual([64, 80, 130].map(barRow), rows, "changing cards does not change the reader level");
 	const turns = h.state.contracts.length;
-	h.click("Next lesson", true); await h.turn(); assert.equal(path().position, 1);
-	assert.equal(h.state.contracts.length, turns, "Next opens the untaught Lesson without asking the model");
-	assert.equal(path().lessons[1].state, "untaught");
-	h.state.script = [[call("next-reading", "pair_lesson", { action: "teach", content: [{ kind: "read", title: "Connection", body: "The parsed configuration supplies the connection details." }] })], []];
-	await h.settledRequest("next reading", () => h.click("Write lesson", true));
+	const teaching = [call("next-reading", "pair_lesson", { action: "teach", content: [{ kind: "read", title: "Connection", body: "The parsed configuration supplies the connection details." }] })];
+	h.state.script = linked ? [teaching, []] : [[]];
+	await h.settledRequest("advance to connection lesson", () => h.click("Next lesson", true));
+	assert.equal(path().position, 1); assert.ok(h.state.contracts.length > turns);
+	if (!linked) {
+		const afterAdvance = h.state.contracts.length;
+		assert.equal(path().lessons[1].state, "untaught", "preparation can stop without saving teaching");
+		await open(h, e.id); e.go("Open step");
+		assert.equal(h.state.contracts.length, afterAdvance, "opening the saved Lesson is passive");
+		h.state.script = [teaching, []];
+		await h.settledRequest("start the saved lesson", () => h.click("Start lesson"));
+	}
 	assert.equal(h.result("next-reading")?.isError, false); assert.equal(path().lessons[1].state, "taught");
 	assert.deepEqual(e.record().evidence, {}); assert.equal(e.record().completedTasks, undefined);
 	await open(h, e.id); assert.equal(path().position, 1); assert.equal(first().steps.length, 2);

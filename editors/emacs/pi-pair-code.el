@@ -76,8 +76,8 @@ They close when the highlight moves on.")
                                     (equal (car (buffer-local-value 'pi-pair-code--preview-of buffer)) path)))
               pi-pair-code--temporary))
 
-(defun pi-pair-code--preview (path)
-  "A read-only copy of PATH in its major mode's colours, for highlighting only.
+(defun pi-pair-code--preview (path root)
+  "A read-only copy of PATH, named relative to ROOT, for highlighting only.
 It does not visit the file and runs none of the mode's hooks, so no LSP server,
 linter or version-control gutter starts for every card passed on the way; Edit
 file opens the real file with all of them."
@@ -85,7 +85,7 @@ file opens the real file with all of them."
         (buffer (pi-pair-code--preview-for path)))
     (unless (and buffer (equal (cdr (buffer-local-value 'pi-pair-code--preview-of buffer)) modtime))
       (unless buffer
-        (setq buffer (generate-new-buffer (format "%s · Pair" (file-name-nondirectory path))))
+        (setq buffer (generate-new-buffer (format "%s · Pair" (file-relative-name path root))))
         (push buffer pi-pair-code--temporary))
       (with-current-buffer buffer
         (let ((inhibit-read-only t) (enable-local-variables nil))
@@ -180,7 +180,7 @@ would show the most recent buffer there instead, which is the Pair terminal."
           (dolist (range (nreverse prepared))
             (pcase-let ((`(,path ,start ,end) range))
               ;; A file the user has open is highlighted there; any other gets a light preview.
-              (let ((buffer (if (find-buffer-visiting path) (pi-pair-code--visit path) (pi-pair-code--preview path))))
+              (let ((buffer (if (find-buffer-visiting path) (pi-pair-code--visit path) (pi-pair-code--preview path root))))
                 (push buffer shown)
                 (with-current-buffer buffer
                   (save-excursion

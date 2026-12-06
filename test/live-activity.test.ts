@@ -531,11 +531,11 @@ test("Work restores the active feed on detours and clears its failure warning af
 		[call("viewport-report", "pair_report", { status: "reviewed", findings: "The context references missing.txt, but that file is absent." })]);
 	assert.equal(h.result("viewport-report")?.isError, false, `${JSON.stringify(h.result("viewport-report"))}\n${h.text()}`);
 	assert.equal(h.result("handback-missing").isError, true);
-	assert.match(h.text(), /missing\.txt, but that file is absent[\s\S]*✓ Handed back/);
-	assert.doesNotMatch(h.text(), /Commit message|Changed files → Interval|No checks were reported/);
-	assert.doesNotMatch(h.text(), /!!  read missing\.txt failed\s+View/, "a completed handback clears its tool warning too");
+	assert.match(h.text(), /missing\.txt, but that file is absent/);
+	assert.doesNotMatch(h.text(), /Handed back|Findings delivered|Commit message|Changed files → Interval|No checks were reported/);
+	assert.doesNotMatch(h.text(), /!!  read missing\.txt failed\s+View/, "completed read-only findings clear their tool warning too");
 	assert.doesNotMatch(h.text(), /╌╌ Next/); assert.match(h.text(), /Complete task/);
-	const next = viewport(); assert.equal(next.top, next.total - next.height, "the handback and its short chat note share the conversation viewport");
+	const next = viewport(); assert.equal(next.top, next.total - next.height, "the findings stay in the conversation viewport without a separate handback");
 	const release = h.block("release", [{ type: "text", text: "Viewport tail marker." }]);
 	const followup = h.say("Continue the conversation", release.step);
 	try {

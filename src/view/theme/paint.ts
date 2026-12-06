@@ -84,7 +84,8 @@ export function painter(theme: Theme, active: boolean, page?: PageColour) {
 		if (tone === "key") return theme.style(text, { fg: palette.key });
 		if (tone === "danger") return theme.style(text, { fg: palette.danger });
 		if (tone === "buttonText") return theme.style(text, { fg: palette.buttonText });
-		if (tone === "readyText" || tone === "readyKey") return theme.style(text, { fg: palette.ready[tone === "readyText" ? "fg" : "key"] });
+		if (tone === "readyText") return theme.style(text, { fg: palette.ready.fg });
+		if (tone === "readyKey") return theme.style(text, { fg: palette.ready.key, bold: true, underline: true });
 		if (tone === "selection") return theme.style(text, { fg: palette.control.selection });
 		if (tone === "controlFocus") return theme.style(text, { fg: palette.control.focus });
 		if (tone === "controlBorder") return theme.style(text, { fg: palette.control.border });

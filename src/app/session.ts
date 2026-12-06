@@ -16,9 +16,10 @@ import { appendHistory, changeLabel, historyFor, type ChatChange, type HistoryEn
 import { fileChangeId, savedWorkChat } from "./work-chat.ts";
 import * as saved from "../core/work/saved.ts";
 import { sha256 } from "../core/files/hash.ts";
-import { viewLessonPath } from "../core/learning/lesson-model.ts";
+import { currentLesson, expectLessonRevision, viewLessonPath } from "../core/learning/lesson-model.ts";
+import { lessonNeedsPreparation } from "../core/learning/lesson-gate.ts";
 import { answerLessonQuestion, type QuestionTarget } from "../core/learning/lesson-question.ts";
-import { beginLessonTry, finishLessonTry, lessonTry, type TryTarget } from "../core/learning/lesson-try.ts";
+import { approveLessonTry, beginLessonTry, finishLessonTry, lessonTry, type TryTarget } from "../core/learning/lesson-try.ts";
 import { handoff, type Handoff } from "../core/learning/handoff.ts";
 import { withTryHistory } from "./learning/try.ts";
 import { referenceIds, sameThread } from "../core/learning/subjects.ts";
@@ -423,6 +424,22 @@ export class Shell {
 		await this.saveWork(ctx.cwd, { ...work, lessonPath: next }, record.id, target.binding);
 		return lessonStart(next);
 	}
+	/** Explicit Start, or the preparation requested by an explicit Next after its destination is saved. */
+	async startNativeLesson(ctx: ExtensionContext, target: NextLesson) {
+		const work = this.work(ctx.cwd), path = work.lessonPath, lesson = path && currentLesson(path);
+		if (!path || target.workId !== this.subject || work.origin?.contextId !== target.contextId || lesson?.id !== target.lesson) throw new Error("The current Lesson changed. Open it again before starting.");
+		expectLessonRevision(path, target);
+		if (!lessonNeedsPreparation(path, lesson)) return;
+		this.requireIdle(ctx);
+		const binding = this.runtime(ctx.cwd).capture({ owner: { kind: "work", workId: target.workId }, contextId: target.contextId, operation: "teach" });
+		const where = { pathId: path.id, lesson: lesson.id };
+		const run = await this.newRun(ctx.cwd, "Prepare this current Lesson. Keep its existing Steps; teach Read/Code content only where needed and prepare a Try or Question for Guided practice. Do not repeat saved teaching or advance.",
+			{ key: "learn", place: "learn", label: `Lesson ${path.position + 1}`, ...where }, "guide", { subject: target.workId, task: work.selection, ...where, write: true }, binding);
+		try {
+			if (!ctx.isIdle() || this.runs.serving?.open || this.runs.pending.some((pending) => pending.open && pending !== run) || this.queue.length || this.checking) throw new Error(busyMessage());
+			this.send(run, "Start lesson");
+		} catch (error) { run.close(); throw error; }
+	}
 	async handoffTry(ctx: ExtensionContext, target: Handoff) {
 		const { binding } = this.nextLessonTarget(ctx.cwd, target); this.uiIdle(ctx, binding);
 		if (this.checking) throw new Error("Wait for the saved-file check to finish.");
@@ -469,6 +486,17 @@ export class Shell {
 		if (expected.workId !== this.subject || expected.contextId !== origin.contextId || expected.pathId !== work.lessonPath?.id) throw new Error("This Try belongs to another Work/context/path.");
 		const step = lessonTry(work.lessonPath, expected, { workId: origin.record.id, contextId: origin.contextId, evidence: origin.record.evidence, cards: origin.record.cards });
 		return { ...expected, binding: this.runtime(cwd).capture({ owner: { kind: "work", workId: expected.workId }, contextId: expected.contextId, operation: "teach", cardIds: [step.check.card] }) };
+	}
+	/** User-confirmed, saved as an override rather than assessed evidence. */
+	async approveNativeTry(ctx: ExtensionContext, target: NativeTryTarget) {
+		this.requireIdle(ctx);
+		this.runtime(ctx.cwd).validate(target.binding);
+		const work = this.work(ctx.cwd), origin = work.origin!, path = work.lessonPath;
+		if (!path || target.workId !== this.subject || target.contextId !== origin.contextId) throw new Error("This Try's owning context changed.");
+		const record = origin.record, context = record.contexts[origin.contextId];
+		checkLessonHistory(record, context);
+		const next = approveLessonTry(path, target, { workId: record.id, contextId: context.id, evidence: record.evidence, cards: record.cards });
+		await this.saveWork(ctx.cwd, withTryHistory(work, next, target), target.workId, target.binding);
 	}
 	async checkNativeTry(ctx: ExtensionContext, target: NativeTryTarget, signal?: AbortSignal) {
 		this.uiIdle(ctx, target.binding);

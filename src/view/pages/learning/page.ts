@@ -1,8 +1,9 @@
 /** Tasks show saved Lessons; goals enter Learning directly. Browsing is presentation,
  * separate from check submissions, lesson advancement and explicit task completion. */
-import { checked, currentStep, journeyFor, taught, type Journey } from "../../../core/learning/lesson.ts";
+import { checked, currentStep, journeyFor, lessonNeedsPreparation, taught, type Journey } from "../../../core/learning/lesson.ts";
 import { guidanceVersion } from "../../../core/learning/code.ts";
-import { savedChangesFor } from "../../components/saved-changes.ts";
+import { tryNeedsCompletion } from "../../../core/learning/lesson-gate.ts";
+import { savedChangesFor, savedTryChangesFor } from "../../components/saved-changes.ts";
 import { centreFocused } from "../../components/workspace-layout.ts";
 import { taskCompleted } from "../../../core/work/status.ts";
 import { nextStepsAfter } from "../../../core/work/history.ts";
@@ -24,7 +25,7 @@ export function learnPage(c: Ctx, nav: Nav): Sheet {
 	return taskView(c, nav, "learn", step, taskFooter(c, nav, "learn"), content);
 }
 const WRITE = "Do it myself";
-const KEYS: Record<string, string> = { Lessons: "l", "Open lesson": "o", "Start learning": "l", "Write lesson": "t", "Next lesson": "n", "Complete task": "c", "Choose answer": "enter", "Check my changes": "k", [WRITE]: "d" };
+const KEYS: Record<string, string> = { Lessons: "l", "Open lesson": "o", "Start learning": "l", "Start lesson": "t", "Next lesson": "n", "Complete task": "c", "Choose answer": "enter", "Check my changes": "k", [WRITE]: "d" };
 
 export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; continueGoal?: () => void } {
 	const { shell, ctx, s } = c, { work, task, goal, journey, step, stepIndex, card } = lessonOf(c), def = shell.selectedTask(ctx.cwd);
@@ -34,30 +35,39 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	const run = actualShell(shell).runs.serving, writing = run?.open && run.scope.workId === record.id && run.scope.contextId === work.origin!.contextId && run.home.key === "learn" && !!(run.scope.write || !journey || run.lesson && !run.scope.card && !run.scope.lesson && !taught(current));
 	const native = nativeLessonOf(c);
 	if (native.path && native.lesson) {
-		const lesson = native.lesson, current = native.index === native.path.position, reading = readingOf(c), question = readingQuestion(reading);
+		const { path, lesson } = native, current = native.index === path.position, reading = readingOf(c), question = readingQuestion(reading);
+		const target = { workId: path.workId, contextId: path.contextId, pathId: path.id, revision: path.revision, lesson: lesson.id };
 		const tryStep = reading.selected?.saved?.kind === "try" ? reading.selected.saved : undefined, guide = tryStep && work.cards[tryStep.check.card];
-		const changes = current && !tryStep?.show && guide && !guide.done && guide.baselines ? savedChangesFor(c, guide, tryStep!.check.attempts, tryStep!.id) : undefined;
-		const preparing = lesson.state === "untaught" || native.path.approach === "checked" && !lesson.steps.some((step) => step.kind === "try" || step.kind === "question");
+		const approval = current && tryStep && tryNeedsCompletion(tryStep, guide) ? { ...target, step: tryStep.id, check: tryStep.check.id } : undefined;
+		const changes = current && tryStep && !tryStep.approved && !tryStep.show && guide && !guide.done && guide.baselines ? savedTryChangesFor(c, guide, tryStep) : undefined;
+		const preparing = lessonNeedsPreparation(path, lesson), writingThis = writing && run?.scope.lesson === lesson.id;
 		const remaining = reading.summary?.remaining ?? 0;
-		const nextReason = preparing ? lesson.state === "untaught" ? "Choose Write lesson to prepare its Steps." : "Choose Write lesson to prepare a Try or Question." : remaining ? `${remaining} check${remaining === 1 ? "" : "s"} remaining.` : undefined;
-		const labels = [...(!goal ? ["Lessons"] : []), ...(current ? ["Next lesson", ...(preparing ? ["Write lesson"] : [])] : []), ...(current && question && !question.attempt ? ["Choose answer"] : []), ...(changes ? ["Check my changes"] : [])];
-		return { step: { ...base, labels, ready: can ? "Next lesson" : undefined, reasons: { "Next lesson": nextReason, "Check my changes": changes?.reason ?? (changes?.active ? undefined : changes?.hint) }, disabled: labels.filter((label) => !can && !canStartElsewhere(c) && label !== "Lessons" || label === "Check my changes" && (!changes?.active || !!changes.reason || actualShell(shell).checking) || label === "Next lesson" && !!nextReason), act(label) {
+		const nextReason = preparing ? writingThis ? "Pair is preparing this lesson…" : lesson.state === "untaught" ? "Choose Start lesson to prepare its Steps." : "Choose Start lesson to prepare a Try or Question." : remaining ? `${remaining} check${remaining === 1 ? "" : "s"} remaining.` : undefined;
+		const labels = [...(!goal ? ["Lessons"] : []), ...(current ? ["Next lesson", ...(preparing && !writingThis ? ["Start lesson"] : [])] : []), ...(current && question && !question.attempt ? ["Choose answer"] : []), ...(changes ? ["Check my changes"] : []), ...(approval ? ["Approve Try"] : [])];
+		return { step: { ...base, labels, ready: can ? preparing ? "Start lesson" : "Next lesson" : undefined, reasons: { "Next lesson": nextReason, "Check my changes": changes?.reason ?? (changes?.active ? undefined : changes?.hint) }, disabled: labels.filter((label) => !can && !canStartElsewhere(c) && label !== "Lessons" || label === "Check my changes" && (!changes?.active || !!changes.reason || actualShell(shell).checking) || label === "Approve Try" && actualShell(shell).checking || label === "Next lesson" && !!nextReason), act(label) {
 			if (label === "Lessons") return nav.lesson();
 			if (label === "Complete task") return nav.work(label);
 			if (label === "Choose answer") return nav.lessonChoice?.();
 			if (isPresentation(shell)) return nav.learningAction?.(label);
-			if (label === "Write lesson") {
-				shell.dispatch(ctx, "Finish preparing this current Lesson. Keep its existing Steps; teach Read/Code content only where needed, and prepare its independent checks for Guided practice. Do not repeat saved teaching or advance.", { key: "learn", place: "learn", label: `Lesson ${native.index + 1}`, lesson: lesson.id }, "guide", { subject: shell.subject, task, pathId: native.path!.id, lesson: lesson.id, write: true }, label); return;
+			if (label === "Start lesson") { void shell.startNativeLesson(ctx, target).catch(nav.error); return; }
+			if (label === "Approve Try" && approval && tryStep) {
+				const captured = shell.nativeTryTarget(ctx.cwd, approval);
+				return nav.modal({ kind: "choice", title: "Approve this Try?", text: `${safeText(tryStep.title)}\n\nUse this when the requested change is no longer needed. Pair won't record a pass, change files, or advance the Lesson. You can't undo this approval.`,
+					options: [["Approve Try", () => shell.approveNativeTry(ctx, captured)], ["Cancel", () => {}]], selected: 1 });
 			}
 			if (label === "Check my changes" && changes?.active && tryStep) {
-				const target = shell.nativeTryTarget(ctx.cwd, { workId: native.path!.workId, contextId: native.path!.contextId, pathId: native.path!.id, revision: native.path!.revision, lesson: lesson.id, step: tryStep.id, check: tryStep.check.id });
-				void shell.checkNativeTry(ctx, target).catch(nav.error); return;
+				const check = shell.nativeTryTarget(ctx.cwd, { ...target, step: tryStep.id, check: tryStep.check.id });
+				void shell.checkNativeTry(ctx, check).catch(nav.error); return;
 			}
 			if (label === "Next lesson") void (async () => {
-				const target = shell.nextLessonTarget(ctx.cwd, { workId: native.path!.workId, contextId: native.path!.contextId, pathId: native.path!.id, revision: native.path!.revision, lesson: lesson.id });
-				const next = await shell.nextLesson(ctx, target);
-				if (next.lesson) nav.lesson(next.lesson, next.step, { native: true, fresh: true });
-				else if (!goal) nav.lesson();
+				const from = s.lesson, generation = shell.generation;
+				const next = await shell.nextLesson(ctx, shell.nextLessonTarget(ctx.cwd, target));
+				if (shell.generation !== generation) return;
+				if (!s.modal && s.place === "learn" && s.lesson === from && s.routes?.work?.workId === record.id && (!s.browseTask || s.browseTask.id === task)) {
+					if (next.lesson) nav.lesson(next.lesson, next.step, { native: true, fresh: true });
+					else if (!goal) nav.lesson();
+				}
+				if (next.lesson) await shell.startNativeLesson(ctx, { ...target, revision: path.revision + 1, lesson: next.lesson });
 			})().catch(nav.error);
 		} }, content: readerContent(c, nav, "") };
 	}
@@ -97,7 +107,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	if (!goal) labels.push("Lessons");
 	if (def && !taskCompleted(work, def.id)) labels.push("Complete task");
 	if (isCurrent) labels.push("Next lesson");
-	if (!ready && isCurrent) labels.push("Write lesson");
+	if (!ready && isCurrent && !writing) labels.push("Start lesson");
 	if (isCurrent && card?.kind === "question" && !step.check?.attempt) labels.push("Choose answer");
 	else if (isCurrent && card?.kind === "write" && guide && !guide.done) labels.push("Check my changes");
 	if (model && isCurrent && step.expectation === "answer" && !step.check?.attempt && !card?.reference) labels.push(WRITE);
@@ -111,12 +121,12 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 		if (label === "Next lesson") void advance().catch(nav.error);
 		else if (label === "Choose answer") nav.lessonChoice?.();
 		else if (label === "Check my changes") void shell.lessonCode(ctx, shell.lessonTarget(ctx.cwd, journey!.revision, step!.id, step!.code!.card)).catch(nav.error);
-		else if (label === "Write lesson") shell.continueTeaching(ctx, { subject: shell.subject!, task });
+		else if (label === "Start lesson") shell.continueTeaching(ctx, { subject: shell.subject!, task });
 		else if (label === WRITE) shell.dispatch(ctx, "I'll write this one. Keep my profile as it is: turn this step into a code step with guidance pinned where I write, then I'll use Check my changes.", { key: "learn", place: "learn", label: `Step ${stepIndex + 1}`, stepId: step!.id }, "guide", { subject: shell.subject, task, stepId: step!.id }, WRITE);
 	}
 	const nextSteps = card?.kind === "write" && last?.state === "failed" ? nextStepsAfter(work, task, `${last.id}:result`, last.result?.nextSteps) : undefined;
-	const nextReason = !ready ? "Choose Write lesson to finish preparing this Lesson." : !eligible ? step.expectation === "read" ? "This checked Lesson needs a Try or Question before Next." : "1 check remaining." : undefined;
-	return { ...(goal && eligible && can && !card ? { continueGoal: () => void advance().catch(nav.error) } : {}), step: { ...base, labels, disabled, ready: "Next lesson", nextSteps, reasons: { "Next lesson": nextReason, "Check my changes": reason }, act }, content: readerContent(c, nav, ready ? "" : writing && isCurrent ? "Pair is writing this lesson…" : taught(step) ? `Write lesson will finish the ${step.expectation === "code" ? "code guidance" : "question"}.` : "This lesson has no teaching yet. Choose Write lesson to begin.") };
+	const nextReason = !ready ? writing ? "Pair is preparing this lesson…" : "Choose Start lesson to finish preparing this Lesson." : !eligible ? step.expectation === "read" ? "This checked Lesson needs a Try or Question before Next." : "1 check remaining." : undefined;
+	return { ...(goal && eligible && can && !card ? { continueGoal: () => void advance().catch(nav.error) } : {}), step: { ...base, labels, disabled, ready: can ? ready ? "Next lesson" : "Start lesson" : undefined, nextSteps, reasons: { "Next lesson": nextReason, "Check my changes": reason }, act }, content: readerContent(c, nav, ready ? "" : writing && isCurrent ? "Pair is preparing this lesson…" : taught(step) ? `Start lesson will finish the ${step.expectation === "code" ? "code guidance" : "question"}.` : "This lesson has no teaching yet. Choose Start lesson to begin.") };
 }
 
 export const LEARNING_OFF = "Turn learning off for this task", LEARNING_ON = "Turn learning on for this task";

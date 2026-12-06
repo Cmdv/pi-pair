@@ -1,6 +1,7 @@
 /** Independent native Try checks. A provisional answer never settles or advances a Lesson. */
 import { randomUUID } from "node:crypto";
 import { guidanceVersion } from "./code.ts";
+import { tryNeedsCompletion, type LessonGateLinks } from "./lesson-gate.ts";
 import { checkLessonPath, expectLessonRevision, type LessonPath, type LessonPathLinks, type LessonRevision, type LessonStep } from "./lesson-model.ts";
 import { validSourceSnapshot } from "./source-check.ts";
 import type { Card } from "../work/cards.ts";
@@ -26,8 +27,19 @@ export function addLessonTry(path: LessonPath, expected: LessonRevision & { less
 	lesson.state = "taught"; next.revision++;
 	return checkLessonPath(next, links);
 }
+/** A learner's explicit override ends the requirement, not the assessment or the Lesson. */
+export function approveLessonTry(path: LessonPath, expected: TryTarget, links: LessonGateLinks): LessonPath {
+	const original = lessonTry(path, expected, links);
+	if (!tryNeedsCompletion(original, links.cards[original.check.card])) throw new Error("This Try is already complete.");
+	const next = structuredClone(path), step = next.lessons[next.position].steps.find((step) => step.id === expected.step) as typeof original;
+	step.approved = true;
+	for (const attempt of step.check.attempts) if (attempt.state === "checking") attempt.state = "cancelled";
+	next.revision++;
+	return checkLessonPath(next, links);
+}
 export function beginLessonTry(path: LessonPath, expected: TryTarget, card: Card, snapshot: Snapshot, links: LessonPathLinks): LessonPath {
 	const original = lessonTry(path, expected, links);
+	if (original.approved) throw new Error("This Try was approved without a check.");
 	if (original.show) throw new Error("Choose Let me try this step before checking changes.");
 	if (original.check.card !== card.id || card.done || card.kind !== "guidance" || !validSourceSnapshot(snapshot)) throw new Error("The Try's saved guidance or source changed.");
 	const next = structuredClone(path), step = next.lessons[next.position].steps.find((step) => step.id === expected.step) as typeof original;

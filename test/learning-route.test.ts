@@ -45,7 +45,7 @@ for (const goal of [true, false]) test(`${goal ? "standalone goal" : "mixed Plan
 	const before = store.loadWork(cwd, workId), legacy = planPath(before, before.selection, 0, "Apply the length prediction", [root.id], steps);
 	await h.edit((storage) => storage.saveLocal(scope(storage, workId), store.localDelta(before, legacy)));
 	h.state.script = [[lesson("first", { action: "teach", title: "Boundaries", body: "Lengths delimit fields." })], []];
-	if (!goal) h.key("o"); h.click("Write lesson", true);
+	if (!goal) h.key("o"); h.click("Start lesson", true);
 	await until(() => !!h.result("first") && !h.session.isStreaming); await h.turn(); ok("first");
 	if (!goal) assert.match(h.text(), /Lessons[\s\S]*Read lengths/);
 	assert.match(h.text(), /Lengths delimit fields/); assert.doesNotMatch(h.text(), /Cards \(|References/); assert.equal(path().position, 0);

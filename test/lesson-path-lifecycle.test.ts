@@ -19,9 +19,12 @@ for (const driver of ["user", "model"] as const) test(`Guided walkthrough under 
 	assert.ok(h.result("write")?.isError); assert.equal(h.read("a.txt"), "before\n");
 	await h.say("Now I want optional reading practice: a binding is separate from its value", plan(h.cwd, e.id, e.task), teach, []);
 	assert.equal(h.result("plan")?.isError, false); assert.equal(e.work().lessonPath!.position, 0);
-	const turns = h.state.contracts.length;
-	h.key("o"); h.key("n"); await h.turn(); assert.equal(e.work().lessonPath!.position, 1);
-	assert.equal(h.state.contracts.length, turns, "Next does not automatically teach an untaught Lesson");
+	h.key("o"); h.draw();
+	h.state.script = [[call("teach-next", "pair_lesson", { action: "teach", content: [{ kind: "read", title: "A new binding", body: "Rebinding one name leaves the other name alone." }] })], []];
+	await h.settledRequest("Next lesson preparation", () => h.key("n"));
+	const path = e.work().lessonPath!;
+	assert.equal(path.position, 1); assert.equal(path.lessons[1].steps[0]?.title, "A new binding"); assert.equal(h.result("teach-next")?.isError, false);
+	assert.ok(h.state.tools.at(-1)!.includes("pair_lesson")); assert.ok(!h.state.tools.at(-1)!.includes("write"));
 	assert.deepEqual(e.work().cards, {}); assert.ok(!Object.values(e.record().evidence).some((x) => x.kind === "code" || x.kind === "question")); assert.deepEqual(h.errors, []);
 });
 for (const driver of ["user", "model"] as const) test(`checked ${driver} begins explicitly, captures an ungraded probe and saves a code-free path`, async (t) => {

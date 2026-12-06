@@ -24,7 +24,7 @@ export const lessonStepSchema = Type.Union([
 	Type.Object({ id, title, kind: Type.Literal("read"), body }, strict),
 	/** A fenced example in Read prose is not a source preview. Code always names a real range. */
 	Type.Object({ id, title, kind: Type.Literal("code"), body, at: sourceRangeSchema }, strict),
-	Type.Object({ id, title, kind: Type.Literal("try"), body, check: sourceCheckSchema, example: Type.Optional(body), show: Type.Optional(Type.Boolean()) }, strict),
+	Type.Object({ id, title, kind: Type.Literal("try"), body, check: sourceCheckSchema, example: Type.Optional(body), show: Type.Optional(Type.Boolean()), approved: Type.Optional(Type.Literal(true)) }, strict),
 	Type.Object({ id, title, kind: Type.Literal("question"), question: questionSchema }, strict),
 ]);
 export const pathLessonSchema = Type.Union([
@@ -52,7 +52,7 @@ export type LessonGuidance = Pick<Subject, "workId" | "contextId" | "pathId" | "
 export type LessonPathLinks = LessonOwner & { evidence: Readonly<Record<string, LessonEvidence>>; cards: Readonly<Record<string, LessonGuidance>> };
 const sameOwner = (a: LessonOwner, b: LessonOwner) => a.workId === b.workId && a.contextId === b.contextId;
 export const exampleShown = (step: LessonStep) => step.kind === "try" && !!step.show && !!step.example?.trim();
-const done = (step: LessonStep) => step.kind === "question" ? !!step.question.attempt : step.kind !== "try" || exampleShown(step) || step.check.attempts.at(-1)?.state === "passed";
+const done = (step: LessonStep) => step.kind === "question" ? !!step.question.attempt : step.kind !== "try" || step.approved || exampleShown(step) || step.check.attempts.at(-1)?.state === "passed";
 
 /** Validate without rewriting, flattening, advancing, marking read or consulting current files. */
 export function checkLessonPath(value: unknown, links: LessonPathLinks): LessonPath {

@@ -27,7 +27,8 @@ export function workFacts(s: State, record: WorkRecord, plan?: PlanRecord) {
 		savedPath: !!reading, lesson: lesson && reading && { current: reading.index === reading.position,
 			remaining: reading.summary?.remaining ?? 0, taught: !!reading.summary?.taught,
 			needsCheck: (context?.lessonPath ?? context?.path)?.approach === "checked" && !reading.steps.some(step => step.kind === "question" || step.kind === "try"),
-			...(reading.native ? { native: true } : {}), ...(selected?.saved?.kind === "try" && selected.saved.show ? { example: selected.saved.example ? "shown" as const : "pending" as const } : {}),
+			...(reading.native ? { native: true } : {}),
+			...(selected?.saved?.kind === "try" && (selected.saved.approved ? { approved: true } : selected.saved.show ? { example: selected.saved.example ? "shown" as const : "pending" as const } : {})),
 			kind: selected?.kind, done: selected?.done },
 	};
 }

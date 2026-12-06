@@ -32,8 +32,9 @@ Turn learning back on to resume your saved lessons and checks.
 
 ## Read a Lesson
 
-Select a Lesson to see its Steps and conversation. **Write lesson** prepares an
-untaught Lesson. A Lesson can contain:
+Select a Lesson to see its Steps and conversation without starting a request. If
+the current Lesson still needs preparation, choose the green **Start lesson**
+button or use the same action in the page bar. A Lesson can contain:
 
 | Step | What you do |
 | --- | --- |
@@ -76,6 +77,11 @@ files, submits a check, or counts as a pass. Questions keep their own checks.
 3. Choose **Check my changes**. Pair checks the saved code and leaves feedback.
    If the result needs changes, discuss it or update your code and check again.
 
+If a native Try's requested change is no longer needed, choose **Approve Try**
+from its page bar and confirm. Pair marks that Try as approved without changing
+files or recording a pass. Its guidance and any earlier feedback stay available.
+You still choose **Next lesson** yourself.
+
 With an editor companion, Pair confirms buffer state before checking. Unsaved
 buffers, a disconnected expected editor or missing buffer-check support block
 the check; save, reconnect or update the companion first.
@@ -96,9 +102,10 @@ Use Up and Down in the Lesson reader’s left rail to show another available Les
 and its chat. Browsing does not advance the path or unlock future Lessons.
 
 **Next lesson** turns green when it’s ready to use. Every Question needs an
-answer and every Try needs a valid pass or a prepared worked example; Read and
-Code Steps need no submission. Choosing **Next lesson** does not finish the Work
-task or make a Git commit.
+answer. A native Try stops blocking Next with a valid pass, a prepared worked
+example, or your explicit approval. Read and Code Steps need no submission.
+Choosing **Next lesson** opens the next Lesson and starts preparing it. It does
+not finish the Work task or make a Git commit.
 
 Changing the learning preference does not remove checks from an existing Lesson.
 Turning Learning off keeps saved Lessons and feedback readable, without teaching

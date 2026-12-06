@@ -6,7 +6,7 @@ import { actualShell } from "../../shell/presentation.ts";
 import type { Ctx, Nav } from "../../shell/state.ts";
 
 export function handoffButton(c: Ctx, nav: Nav, path: LessonPath, scope: Handoff["scope"], stepId?: string): Sheet | undefined {
-	const lesson = path.lessons[path.position], tries = lesson?.steps.filter(step => step.kind === "try");
+	const lesson = path.lessons[path.position], tries = lesson?.steps.filter(step => step.kind === "try" && !step.approved);
 	if (!lesson || !tries?.length) return;
 	const step = tries.find(step => step.id === stepId);
 	if (scope === "step" && step?.kind !== "try") return;

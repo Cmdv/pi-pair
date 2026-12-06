@@ -8,7 +8,7 @@ export function handoff(path: LessonPath, target: Handoff) {
 	const next = structuredClone(path), lesson = next.lessons[next.position];
 	if (!lesson || lesson.id !== target.lesson) throw new Error("This Lesson is no longer current.");
 	if (next.revision === Number.MAX_SAFE_INTEGER) throw new Error("The lesson revision is exhausted.");
-	const tries = lesson.steps.filter(step => step.kind === "try" && (target.scope !== "step" || step.id === target.step));
+	const tries = lesson.steps.filter(step => step.kind === "try" && !step.approved && (target.scope !== "step" || step.id === target.step));
 	if (!tries.length) throw new Error("There is no coding exercise here to hand over.");
 	if (target.scope === "task") { next.showTries = target.show; delete lesson.showTries; }
 	if (target.scope === "lesson") lesson.showTries = target.show;
@@ -25,6 +25,6 @@ export function handoff(path: LessonPath, target: Handoff) {
 export function supplyExample(path: LessonPath, target: LessonRevision & { lesson: string; step: string }, body: string): LessonPath {
 	expectLessonRevision(path, target);
 	const next = structuredClone(path), lesson = next.lessons[next.position], step = lesson?.steps.find(step => step.id === target.step);
-	if (lesson?.id !== target.lesson || step?.kind !== "try" || !step.show || step.example || !body.trim() || body.length > 16000 || next.revision === Number.MAX_SAFE_INTEGER) throw new Error("This Try is not waiting for a worked example.");
+	if (lesson?.id !== target.lesson || step?.kind !== "try" || step.approved || !step.show || step.example || !body.trim() || body.length > 16000 || next.revision === Number.MAX_SAFE_INTEGER) throw new Error("This Try is not waiting for a worked example.");
 	step.example = body.trim(); next.revision++; return next;
 }

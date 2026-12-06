@@ -89,7 +89,7 @@ test("guidance for a file the user has yet to create links its code step; files 
 		[call("guidance", "pair_card", { path: "a.txt", start_line: 1, kind: "guidance", files: ["params.rs"], text: "Use this as a template; write yours in params.rs." })],
 		async () => [call("revise", "pair_card", { id: note().id, path: "a.txt", start_line: 1, files: ["editor.rs"], text: "Write yours in params.rs; editor.rs comes later." })],
 		async () => [call("link", "pair_lesson", { action: "code", card: note().id, expect: ["Declares struct Params in params.rs."] })]];
-	h.key("o"); h.click("Write lesson", true); await until(() => !h.session.isStreaming && !!h.result("link")); await h.turn();
+	h.key("o"); h.click("Start lesson", true); await until(() => !h.session.isStreaming && !!h.result("link")); await h.turn();
 	assert.equal(h.result("link")?.isError, false, h.result("link")?.content?.[0]?.text);
 	// The step's notes were already saved, so the request finishes it rather than teaching them again.
 	assert.match(JSON.stringify(h.session.messages.filter((message) => message.role === "custom")), /Finish step 1[^"]*do not teach them again/);
@@ -167,9 +167,9 @@ test("a passed check keeps its card and the next step can be browsed while Pair 
 	try {
 		h.key(KEY.esc);
 		const text = h.text(); assert.match(text, /Lessons[\s\S]*1\/2 done/); assert.match(text, /1\s+Predict assignment.*Done/); assert.match(text, /2\s+Explain the repair.*Later/); assert.match(text, /0 steps · Not taught yet/);
-		h.click("2  Explain the repair"); assert.match(h.text(), /Write lesson/); assert.equal(e.path()!.position, 1);
+		h.click("2  Explain the repair"); assert.match(h.text(), /Pair is preparing this lesson/); assert.doesNotMatch(h.text(), /Start lesson/); assert.equal(e.path()!.position, 1);
 	} finally { block.release(); await until(() => !h.session.isStreaming, "step request ended"); await h.turn(); }
-	assert.doesNotMatch(h.text(), /writing…/); assert.deepEqual(h.errors, []);
+	assert.doesNotMatch(h.text(), /Pair is preparing this lesson/); assert.match(h.text(), /Start lesson/); assert.deepEqual(h.errors, []);
 });
 test("a card reply cannot assess code that was not captured, and cannot move the code card", async (t) => {
 	const e = await learning(t, { editor: true }), { h } = e; await prepare(e, "code"); const note = e.step().code!.card;

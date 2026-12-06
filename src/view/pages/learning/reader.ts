@@ -1,7 +1,7 @@
 /** One Lesson reader: independent Lessons, compact Steps and reading-text lanes. */
 import { Sheet } from "../../components/sheet.ts";
 import { gradedQuestionPane } from "../../components/question-pane.ts";
-import { checkNotice, savedChangesFor } from "../../components/saved-changes.ts";
+import { checkNotice, savedTryChangesFor } from "../../components/saved-changes.ts";
 import { exampleShown } from "../../../core/learning/lesson-model.ts";
 import { lessonReadKey } from "../../../core/storage/model.ts";
 import { centreHeading, workspaceList, type ListRow } from "../../components/workspace-layout.ts";
@@ -38,17 +38,20 @@ export function readerContent(c: Ctx, nav: Nav, note: string): Content {
 			list.sticky = [centreHeading(left, counts, w, listFocus, W(counts) + W(state) + 4 <= w ? p.fg("dim", state) : "")];
 			for (const [i, step] of steps.entries()) {
 				const chosen = step === selected, id = `read-step:${step.id}`, lead = chosen ? p.fg(listFocus ? "controlFocus" : "muted", "▌") : " ";
-				const check = step.kind === "try" || step.kind === "question", shown = step.saved && exampleShown(step.saved), status = shown ? "Example · shown" : `${stepKind[step.kind]}${check ? step.done ? " · done ✓" : " · to do" : ""}`;
+				const check = step.kind === "try" || step.kind === "question", approved = step.saved?.kind === "try" && step.saved.approved, shown = step.saved && exampleShown(step.saved);
+				const status = approved ? "Try · approved" : shown ? "Example · shown" : `${stepKind[step.kind]}${check ? step.done ? " · done ✓" : " · to do" : ""}`;
 				const chip = step.fresh ? `${p.surface(p.fg("text", " new "), 5, paletteFor(c.t).notice)} ` : "";
-				const badge = `${chip}${p.fg(check && !step.done && !shown ? "warning" : "dim", status)}`, right = W(badge) + 8 < w ? badge : p.fg("dim", shown ? "Shown" : stepKind[step.kind]);
+				const badge = `${chip}${p.fg(check && !step.done && !shown ? "warning" : "dim", status)}`, right = W(badge) + 8 < w ? badge : p.fg("dim", approved ? "Approved" : shown ? "Shown" : stepKind[step.kind]);
 				const row = `${fitTo(`${lead}${p.fg("dim", `${i + 1}`)} ${p.fg("muted", stepGlyph[step.kind])} ${safeText(step.title)}`, Math.max(1, w - W(right) - 1))} ${right}`;
 				list.add([chosen && p.active ? p.surface(row, w, paletteFor(c.t).focus) : row], id, () => pick(step.id)); list.rects.at(-1)!.current = chosen;
 			}
 			if (!steps.length) list.add([` ${p.fg("muted", "Not taught yet")}`]);
 			if (selected) {
 				const check = selected.kind === "try" || selected.kind === "question";
-				const watching = selected.saved?.kind === "try" && selected.saved.show, shown = selected.saved && exampleShown(selected.saved);
-				text.sticky = [centreHeading(left, watching ? "‹› Worked example" : `${stepGlyph[selected.kind]} ${stepKind[selected.kind]}`, w, focused && !listFocus, !current ? p.fg("dim", "Read-only") : shown ? p.fg("muted", "shown") : check ? p.fg(selected.done ? "success" : "warning", selected.done ? "done ✓" : "to do") : ""), ""];
+				const approved = selected.saved?.kind === "try" && selected.saved.approved;
+				const watching = !approved && selected.saved?.kind === "try" && selected.saved.show, shown = selected.saved && exampleShown(selected.saved);
+				const status = approved ? p.fg("muted", "approved") : !current ? p.fg("dim", "Read-only") : shown ? p.fg("muted", "shown") : check ? p.fg(selected.done ? "success" : "warning", selected.done ? "done ✓" : "to do") : "";
+				text.sticky = [centreHeading(left, watching ? "‹› Worked example" : `${stepGlyph[selected.kind]} ${stepKind[selected.kind]}`, w, focused && !listFocus, status), ""];
 				text.stickyRects = [{ id: "reading-heading", x: 0, y: 0, w, h: 1, region: "page", act: () => {}, reading: true }];
 				if (selected.legacy) cardBody(left, text, selected.legacy, open.legacy.cards, open.legacy.step!, work, nav);
 				else if (selected.saved) {
@@ -57,18 +60,19 @@ export function readerContent(c: Ctx, nav: Nav, note: string): Content {
 						const pane = gradedQuestionPane(left, step.question, w, (id) => nav.lessonChoice?.(id), current, s.lessonSubmission?.question === step.question.id);
 						text.take(pane, 0, text.lines.length, w); text.add(pane.lines);
 					} else {
-						const body = step.kind === "try" && step.show ? step.example ?? "No worked example saved yet. If preparation stopped, choose Let me try, then Show me to retry." : step.body;
+						const body = step.kind === "try" && watching ? step.example ?? "No worked example saved yet. If preparation stopped, choose Let me try, then Show me to retry." : step.body;
+						if (approved) text.add([...wrap(p.fg("muted", "You approved this Try without passing a check."), w - 2).map((line) => ` ${line}`), ""]);
 						text.add(markdown(body, w - 2).map((line) => ` ${line}`));
-						if (step.kind === "try" && !step.show) {
-							const a = step.check.attempts.at(-1), card = work.cards[step.check.card], notice = checkNotice(c, a);
+						if (step.kind === "try" && !watching) {
+							const a = step.check.attempts.at(-1), card = work.cards[step.check.card], notice = approved ? undefined : checkNotice(c, a);
 							if (notice) text.add(["", ...wrap(p.fg("warning", notice), w - 2).map((line) => ` ${line}`)]);
-							else if (a?.state === "checking") text.add(["", p.fg("muted", "Checking your saved changes…")]);
+							else if (!approved && a?.state === "checking") text.add(["", p.fg("muted", "Checking your saved changes…")]);
 							else if (a?.result && (a.state === "passed" || a.state === "failed")) {
 								text.add(["", p.fg(a.state === "passed" ? "success" : "error", a.state === "passed" ? "✓ Check passed" : "✗ Not yet"), ...markdown(a.result.feedback, w - 2)]);
 								if (a.state === "failed" && a.result.nextSteps?.length) text.add(["", ...markdown(a.result.nextSteps.map((step) => `- ${step}`).join("\n"), w - 2)]);
 							}
-							if (current && card && !card.done && card.baselines) {
-								const changes = savedChangesFor(c, card, step.check.attempts, step.id);
+							if (current && !approved && card && !card.done && card.baselines) {
+								const changes = savedTryChangesFor(c, card, step);
 								if (changes.active) text.add(["", ...wrap(p.fg("accent", safeText(changes.hint)), w - 2).map((line) => ` ${line}`)]);
 							}
 						}

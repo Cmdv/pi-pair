@@ -100,20 +100,23 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	const display = actionLabel;
 	const keys = Object.fromEntries(Object.entries({ ...footer.keys, ...step.keys }).map(([label, key]) => [display(label), display(label) === label ? key : display(label)[0].toLowerCase()]));
 	if (mode === "work" && !s.workCards && labels.includes("Check my changes")) keys["Check my changes"] = "k";
-	// Mirror the task's start action above its brief or chat. Browsing alone never starts it.
+	// Mirror the explicit start action near its brief or reading. The page bar owns the shortcut.
 	const start = mode === "work" && !content && step.labels.includes("Start task") ? "Start task"
-		: mode === "learn" && task && entry.open && !taskCompleted(record, task.id) && step.labels.includes("Start learning") ? "Start learning" : undefined;
-	if (start) {
+		: mode === "learn" && step.labels.includes("Start lesson") ? "Start lesson"
+			: mode === "learn" && task && entry.open && !taskCompleted(record, task.id) && step.labels.includes("Start learning") ? "Start learning" : undefined;
+	if (start === "Start lesson" && labels.includes("Tasks")) keys.Tasks = "a";
+	function mirrorStart(into: Sheet, label: string, gap: boolean) {
 		const top = new Sheet();
-		chips({ ...c, w: cols.centre }, top, [display(start)], () => step.act(start), { id: "task-start", keys, plain: true, ready: step.ready === start ? display(start) : undefined, disabled: [...step.disabled ?? [], ...footer.disabled ?? []].map(display) });
-		const y = sheet.sticky.length;
-		sheet.sticky.push(...top.lines, "");
-		// The page bar owns the shortcut; this is only a second mouse target for the same action.
-		sheet.stickyRects.push(...top.rects.map((rect) => ({ ...rect, y: rect.y + y, key: undefined, label: undefined })));
+		chips({ ...c, w: cols.centre }, top, [display(label)], () => step.act(label), { id: "task-start", keys, plain: true, ready: step.ready === label ? display(label) : undefined, disabled: [...step.disabled ?? [], ...footer.disabled ?? []].map(display) });
+		const y = into.sticky.length;
+		into.sticky.push(...top.lines, ...(gap ? [""] : []));
+		into.stickyRects.push(...top.rects.map((rect) => ({ ...rect, y: rect.y + y, key: undefined, label: undefined })));
 	}
+	if (start && start !== "Start lesson") mirrorStart(sheet, start, true);
 	if (mode === "learn" || content) {
 		if (content) {
 			content.body({ ...c, w: cols.centre }, sheet);
+			if (start === "Start lesson" && sheet.stepReader) mirrorStart(sheet.stepReader.text, start, false);
 			if (mode === "work" && step.lines.length) sheet.add(["", ...wrap(step.lines.join(" "), cols.centre - 2).map((line) => ` ${line}`)]);
 		}
 		else sheet.add(wrap(p.fg("muted", "Start learning on the page bar, or send a prompt about this task."), cols.centre - 1).map((line) => ` ${line}`));

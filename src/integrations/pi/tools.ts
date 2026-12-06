@@ -373,7 +373,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				if (permissions.requireRun(ctx.cwd, id, "pair_report") !== run) throw new Error("This report request has ended.");
 				signal?.throwIfAborted();
 				const report = { status: params.status, summary: reviewed ? "Findings delivered." : params.summary!, ...(reviewed ? {} : { checks: params.checks }), changes, ...(commitMessage ? { commitMessage } : {}), ...(params.nextSteps ? { nextSteps: params.nextSteps.map((line) => line.trim()) } : {}) };
-				const outcome = [findings, reviewed ? "Handed back for your review." : reportLead(report.status), ...(commitMessage ? [`Commit message:\n${commitMessage}`] : [])].filter(Boolean).join("\n\n");
+				const outcome = [findings, reportLead(report.status), ...(commitMessage ? [`Commit message:\n${commitMessage}`] : [])].filter(Boolean).join("\n\n");
 				const subject = run.scope.subject, channel = run.home.key;
 				if (subject && (channel === "work" || channel === "learn")) {
 					const work = shell.work(ctx.cwd, subject, run.scope.contextId);

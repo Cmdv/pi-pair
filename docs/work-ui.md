@@ -97,10 +97,11 @@ when reviewing everything in your checkout.
 ## Finish and return later
 
 A model report says the work is ready for review or explains an obstacle. It does
-not accept a task for you. For a read-only review, the findings appear in the
-conversation first, followed by a short handback. If nothing was found, the
-answer says what was reviewed. There is no changed-files list, checks section
-or suggested commit for a read-only handback.
+not accept a task for you. For research or a read-only review, the complete
+findings appear as the reply, without a separate **Handed back** message. If
+nothing was found, the answer says what was reviewed. Only completed file
+changes get a handback with checks and a suggested commit; read-only replies
+do not create a code-review interval.
 
 - Choose **Complete task** when you accept that task's work in this Work.
 - Choose **Finish Work** when you are done with the Work. It may offer separate
