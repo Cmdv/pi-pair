@@ -89,7 +89,7 @@ test("guidance for a file the user has yet to create links its code step; files 
 		[call("guidance", "pair_card", { path: "a.txt", start_line: 1, kind: "guidance", files: ["params.rs"], text: "Use this as a template; write yours in params.rs." })],
 		async () => [call("revise", "pair_card", { id: note().id, path: "a.txt", start_line: 1, files: ["editor.rs"], text: "Write yours in params.rs; editor.rs comes later." })],
 		async () => [call("link", "pair_lesson", { action: "code", card: note().id, expect: ["Declares struct Params in params.rs."] })]];
-	h.key("o"); h.click("Start lesson", true); await until(() => !h.session.isStreaming && !!h.result("link")); await h.turn();
+	e.go("Open step"); h.click("Start lesson", true); await until(() => !h.session.isStreaming && !!h.result("link")); await h.turn();
 	assert.equal(h.result("link")?.isError, false, h.result("link")?.content?.[0]?.text);
 	// The step's notes were already saved, so the request finishes it rather than teaching them again.
 	assert.match(JSON.stringify(h.session.messages.filter((message) => message.role === "custom")), /Finish step 1[^"]*do not teach them again/);

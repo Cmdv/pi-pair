@@ -46,15 +46,25 @@ export class Run {
 	}
 	/** Captured lesson position; updated only by this request's successful guarded saves. */
 	lesson?: { revision: number; step?: string; native?: true; pathId?: string; lesson?: string; planning?: true };
-	/** One explicit Exercise implementation. Never restored, inferred from chat, or shared with another Run. */
-	implementation?: import("../../core/learning/lesson-try.ts").TryTarget;
+	/** One explicit source handoff. Never restored, inferred from chat, or shared with another Run. */
+	implementation?: { kind: "exercises"; targets: import("../../core/learning/lesson-try.ts").TryTarget[] } | { kind: "task"; target: import("../../core/learning/handoff.ts").TaskHandoff };
 	get implementsStep() {
-		const target = this.implementation, binding = this.binding;
-		return !!target && this.purpose === "work" && binding?.operation === "implement-step" && binding.owner.kind === "work"
-			&& binding.owner.workId === target.workId && binding.contextId === target.contextId
-			&& this.scope.workId === target.workId && this.scope.contextId === target.contextId
-			&& this.scope.pathId === target.pathId && this.scope.lesson === target.lesson && this.scope.stepId === target.step;
+		const targets = this.implementation?.kind === "exercises" ? this.implementation.targets : [], binding = this.binding;
+		return targets.length > 0 && new Set(targets.map(target => target.step)).size === targets.length && this.purpose === "work" && binding?.operation === "implement-step" && binding.owner.kind === "work"
+			&& targets.every(target => binding.owner.kind === "work" && binding.owner.workId === target.workId && binding.contextId === target.contextId
+				&& this.scope.workId === target.workId && this.scope.contextId === target.contextId
+				&& this.scope.pathId === target.pathId && this.scope.lesson === target.lesson
+				&& (this.scope.stepId === undefined || targets.length === 1 && this.scope.stepId === target.step));
 	}
+	get implementsTask() {
+		const target = this.implementation?.kind === "task" ? this.implementation.target : undefined, binding = this.binding;
+		return !!target && this.purpose === "work" && binding?.operation === "implement-task" && binding.owner.kind === "work"
+			&& binding.owner.workId === target.workId && binding.contextId === target.contextId
+			&& this.scope.workId === target.workId && this.scope.contextId === target.contextId && this.scope.task === target.task
+			&& (binding.planSnapshot?.taskId === target.task && binding.planSnapshot.taskHash === target.definition && binding.planSnapshot.revision === target.planRevision
+				|| !binding.planSnapshot && binding.taskSnapshot?.taskId === target.task && binding.taskSnapshot.taskHash === target.definition);
+	}
+	get implementsHandoff() { return this.implementsStep || this.implementsTask; }
 	/** Missing Try examples requested by a user handoff, never restored from history. */
 	examples?: string[];
 	/** Captured memory revisions, never restored or exposed as teaching context. */

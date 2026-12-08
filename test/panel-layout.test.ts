@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { learning, prepare, call, KEY } from "./fixtures/learning.ts";
+import { learning, prepare, call, KEY, open } from "./fixtures/learning.ts";
 import { harness, until } from "./fixtures/shell.ts";
 
 type Harness = Awaited<ReturnType<typeof harness>>;
@@ -162,6 +162,8 @@ test("learning opens the task without a setup row", async (t) => {
 
 for (const current of [true, false]) test(`a task's learning switch is passive (${current ? "current" : "captured"} Work)`, async (t) => {
 	const e = await learning(t, { outline: true, driver: "model", approach: "explain" }), { h } = e;
+	// Preserve a previously disabled task: its Build footer can still resume Learning.
+	await h.edit(s => s.setTaskFocus({ workId: e.id, revision: e.record().revision }, e.task!, "build")); await open(h, e.id);
 	let other = "";
 	if (!current) {
 		await h.edit(async (s) => { other = (await s.createWork({ title: "Other Work" })).value.id; });
@@ -169,7 +171,6 @@ for (const current of [true, false]) test(`a task's learning switch is passive (
 		h.key("h"); await h.pick("Bindings");
 	}
 	const before = e.record(), count = h.state.contracts.length;
-	await h.pick("Turn learning off for this task", true);
 	assert.match(h.text(), /Interval/); assert.doesNotMatch(h.text(), /Which Pi session/);
 	await h.pick("Turn learning on for this task", true);
 	assert.match(h.text(), /Start learning/); assert.equal(h.state.contracts.length, count);

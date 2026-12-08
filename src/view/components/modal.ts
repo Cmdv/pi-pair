@@ -19,6 +19,7 @@ import { fieldKey, inputField } from "./text-input.ts";
 import { formColumn, formRow } from "./form.ts";
 import { reviewCard } from "./review/navigator.ts";
 import { briefCard } from "../pages/plans/brief.ts";
+import { scopedDialog } from "./scoped-dialog.ts";
 
 type Choice = Extract<Modal, { kind: "choice" }>;
 const readers = new WeakMap<Choice, { theme: Ctx["t"]; text: string; body: Markdown }>();
@@ -73,6 +74,7 @@ function listCard(c: Ctx, m: Extract<Modal, { kind: "list" | "rules" | "projects
 export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet {
 	const { p, s } = c, m = s.modal!, sheet = new Sheet(), tw = Math.max(1, width - 4);
 	if (m.kind === "choice" && m.anchor) return dropdownCard(c, m, width);
+	if (m.kind === "choice" && m.dialog) return scopedDialog(c, m, width);
 	if (m.kind === "review") return reviewCard(c, m, width, maxH, nav.close);
 	if (m.kind === "plan-brief") return briefCard(c, m, width);
 	if (m.kind === "action-panel") return panelCard(c, m, width, maxH);
@@ -125,7 +127,12 @@ export function choose(s: State, nav: Nav, i: number) {
 		const choice = m.choices?.[i];
 		if (choice) { choice.selected = !choice.selected; choice.set(choice.selected); return; }
 		const option = m.options[i - (m.choices?.length ?? 0)];
-		if (option && !m.disabled?.includes(option[0])) { if (m.closeOnChoose !== false) nav.close(); return option[1](); } return;
+		if (option && !m.disabled?.includes(option[0])) {
+			// Keep the menu alive while its confirmation captures Back/Cancel's exact parent.
+			if (m.dialog?.kind === "menu" && option[0] !== "Close") { s.modalSel = i; return option[1](); }
+			if (m.closeOnChoose !== false) nav.close(m.dialog?.kind === "confirm" && option[0] !== "Cancel" ? false : true);
+			return option[1]();
+		} return;
 	}
 	if (m.kind === "grade") {
 		const option = m.options[i]; if (option) { m.selected = option.id; s.modalSel = m.options.length; return; }

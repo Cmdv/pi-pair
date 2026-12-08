@@ -67,7 +67,7 @@ export class Sheet {
 	/** Reserved modal body space, independent of actual content and its scroll range. */
 	minBodyRows?: number;
 	/** A framed modal's edge colour, redrawn around every scrolled row. */
-	edge?: "pageBorder" | "controlFocus";
+	edge?: "pageBorder" | "controlFocus" | "borderMuted";
 	/** A short dim key hint at the right of the shell's trail row, left out when it doesn't fit (Home only). */
 	hint?: string;
 	/** Show "↑ more"/"↓ more" on the rows just outside a scrolled list: the sticky's last blank row and `aboveFooter`'s first. */

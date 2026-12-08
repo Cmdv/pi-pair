@@ -53,10 +53,13 @@ export async function learning(t: TestContext, options: { driver?: Profile["driv
 	const reason = async (text = "Assignment rebinds a name, rather than mutating its previous value.") => {
 		const historyId = randomUUID(); await save((w) => appendHistory(w, { id: historyId, task, time: 1, channel: "learn", kind: "message", who: "You", text }) as store.WorkView); return historyId;
 	};
-	const go = (...labels: string[]) => { for (const original of labels) { if (original === "Open step") { h.key("o"); continue; } const label = actionLabel(original); if (h.text().includes(label)) h.click(label, true); } h.draw(); };
+	const go = (...labels: string[]) => { for (const original of labels) { if (original === "Open step") { collection(); continue; } const label = actionLabel(original); if (h.text().includes(label)) h.click(label, true); } h.draw(); };
 	// Visit the current step by its row, not by progressing a reading or submitting a check.
 	const collection = () => {
-		if (!h.text().split("\n")[2].includes("→ Lesson")) h.key("o");
+		if (!h.text().split("\n")[2].includes("→ Lesson")) {
+			const saved = work().lessonPath ?? path()!, at = saved.position, row = "lessons" in saved ? saved.lessons[at] : saved.steps[at];
+			h.click(`${at + 1}  ${row.title}`);
+		}
 	};
 	const to = (test: RegExp) => { collection(); for (let i = 0; i < 12 && !test.test(h.text()); i++) h.key(">"); };
 	const answer = () => to(/Choose answer/), code = () => to(/Check my changes|Check passed|Checking…/);

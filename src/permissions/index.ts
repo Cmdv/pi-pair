@@ -115,7 +115,7 @@ export class Permissions {
     if (run.append && run.binding?.operation === "append") wanted.push("pair_add_tasks");
     if (["work", "guide", "feedback"].includes(purpose) || run?.scope.workCard) wanted.push("pair_card");
     if (run.lesson && shell.canTeach(ctx.cwd, run)) wanted.push("pair_lesson");
-    if (purpose === "work" && (shell.settings(ctx.cwd).driver === "model" || run.implementsStep)) wanted.push("edit", "write", "pair_report");
+    if (purpose === "work" && (shell.settings(ctx.cwd).driver === "model" || run.implementsHandoff)) wanted.push("edit", "write", "pair_report");
     pi.setActiveTools([...new Set(wanted)]);
   }
   listRules(ctx: ExtensionContext, scope: ConfigScope): PermissionRule[] {

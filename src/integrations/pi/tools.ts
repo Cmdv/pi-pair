@@ -19,7 +19,7 @@ import { lessonDraftSchema, planLessons } from "../../core/learning/lesson-plan.
 import { conversationStepSchema, editLessonConversation } from "../../core/learning/lesson-conversation.ts";
 import { addLessonQuestion } from "../../core/learning/lesson-question.ts";
 import { supplyExample } from "../../core/learning/handoff.ts";
-import { addLessonTry, assessLessonTry, implementLessonTry } from "../../core/learning/lesson-try.ts";
+import { addLessonTry, assessLessonTry, implementLessonTries } from "../../core/learning/lesson-try.ts";
 import { lessonHistoryId, lessonQuestionText } from "../../core/storage/lesson-history.ts";
 import { beginCode, codeGuidance, guidanceVersion, linkCode, recordCode } from "../../core/learning/code.ts";
 import { codeBaseline } from "../../core/files/changed.ts";
@@ -362,7 +362,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			if (params.status === "implemented" && !commitMessage) throw new Error("A completed report requires a nonblank commitMessage.");
 			if (params.status === "blocked" && params.commitMessage !== undefined) throw new Error("An incomplete report cannot include a commitMessage.");
 			if (run.scope.subject && store.entryOf(ctx.cwd, run.scope.subject)?.onPlan && !run.scope.task) throw new Error("There is no approved task selected to report on.");
-			if (run.implementsStep && params.status === "implemented" && !run.slice?.after.size) throw new Error("No source changes were recorded for this Exercise. Leave it pending, or use Approve step if the change is no longer needed.");
+			if (run.implementsHandoff && params.status === "implemented" && !run.slice?.after.size) throw new Error("No source changes were recorded for this handoff. Report read-only findings instead; learning checks stay pending.");
 			const changes = params.changes ?? [];
 			if (changes.some((change) => !isProjectPath(change.path))) throw new Error("Report changed files by project-relative path.");
 			if (params.status === "implemented" && !changes.length && !run.slice?.after.size) {
@@ -383,8 +383,8 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 					const answered = findings ? appendHistory(work, { ...row, id: `${run.historyId}:${id}:findings`, text: findings }) : work;
 					const next = appendHistory(answered, { ...row, id: `${run.historyId}:${id}:report`, report,
 						text: reviewed ? report.summary : `${report.status === "blocked" ? "Blocked" : "Handed back"}: ${report.summary}\nChecks: ${report.checks}\n${outcome}` });
-					const lessonPath = run.implementsStep && params.status === "implemented"
-						? implementLessonTry(work.lessonPath!, run.implementation!, { workId: work.origin!.record.id, contextId: work.origin!.contextId, evidence: work.origin!.record.evidence, cards: work.origin!.record.cards }) : work.lessonPath;
+					const lessonPath = run.implementsStep && run.implementation?.kind === "exercises" && params.status === "implemented"
+						? implementLessonTries(work.lessonPath!, run.implementation.targets, { workId: work.origin!.record.id, contextId: work.origin!.contextId, evidence: work.origin!.record.evidence, cards: work.origin!.record.cards }) : work.lessonPath;
 					if (next !== work) await shell.saveWork(ctx.cwd, { ...next, ...(lessonPath ? { lessonPath } : {}), ...(run.implementsStep ? {} : { progress: { ...next.progress, [run.scope.task ?? store.WORK_TASK]: { started: true, outcome: params.status === "blocked" ? "interrupted" : "ready" } } }) }, subject, run);
 				}
 				run.report = report;

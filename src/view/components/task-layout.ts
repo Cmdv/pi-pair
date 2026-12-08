@@ -99,6 +99,8 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 	const labels = [...new Set([...step.labels, ...footer.labels])];
 	const display = actionLabel;
 	const keys = Object.fromEntries(Object.entries({ ...footer.keys, ...step.keys }).map(([label, key]) => [display(label), display(label) === label ? key : display(label)[0].toLowerCase()]));
+	if (labels.includes("Complete task")) keys[display("Complete task")] = "c";
+	if (labels.includes("Reopen task")) keys[display("Reopen task")] = "c";
 	if (mode === "work" && !s.workCards && labels.includes("Check my changes")) keys["Check my changes"] = "k";
 	// Mirror the explicit start action near its brief or reading. The page bar owns the shortcut.
 	const start = mode === "work" && !content && step.labels.includes("Start task") ? "Start task"

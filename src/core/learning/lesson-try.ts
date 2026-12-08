@@ -37,15 +37,23 @@ export function approveLessonTry(path: LessonPath, expected: TryTarget, links: L
 	next.revision++;
 	return checkLessonPath(next, links);
 }
-/** A successful, explicitly requested model implementation ends only this exercise, without assessment evidence. */
-export function implementLessonTry(path: LessonPath, expected: TryTarget, links: LessonGateLinks): LessonPath {
-	const original = lessonTry(path, expected, links);
-	if (!tryNeedsCompletion(original, links.cards[original.check.card])) throw new Error("This exercise is already complete.");
-	const next = structuredClone(path), step = next.lessons[next.position].steps.find((step) => step.id === expected.step) as typeof original;
-	step.implemented = true;
-	for (const attempt of step.check.attempts) if (attempt.state === "checking") attempt.state = "cancelled";
+/** Publish the whole captured handoff atomically; implementation never creates assessment evidence. */
+export function implementLessonTries(path: LessonPath, expected: readonly TryTarget[], links: LessonGateLinks): LessonPath {
+	if (!expected.length || new Set(expected.map(target => target.step)).size !== expected.length) throw new Error("Choose distinct coding Exercises to implement.");
+	for (const target of expected) {
+		const original = lessonTry(path, target, links);
+		if (!tryNeedsCompletion(original, links.cards[original.check.card])) throw new Error("This exercise is already complete.");
+	}
+	const next = structuredClone(path), ids = new Set(expected.map(target => target.step));
+	for (const step of next.lessons[next.position].steps) if (step.kind === "try" && ids.has(step.id)) {
+		step.implemented = true;
+		for (const attempt of step.check.attempts) if (attempt.state === "checking") attempt.state = "cancelled";
+	}
 	next.revision++;
 	return checkLessonPath(next, links);
+}
+export function implementLessonTry(path: LessonPath, expected: TryTarget, links: LessonGateLinks): LessonPath {
+	return implementLessonTries(path, [expected], links);
 }
 export function beginLessonTry(path: LessonPath, expected: TryTarget, card: Card, snapshot: Snapshot, links: LessonPathLinks): LessonPath {
 	const original = lessonTry(path, expected, links);

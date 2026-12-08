@@ -79,6 +79,13 @@ for (const linked of [false, true]) for (const driver of ["model", "user"] as co
 		assert.match(contract, new RegExp(`Driving: ${driver === "model" ? "Model drives" : "You drive"}`));
 		assert.match(contract, new RegExp(`Learning: ${learning === "off" ? "Off" : learning === "explain" ? "Guided walkthrough" : "Guided practice"}`));
 		assert.match(contract, linked ? /Goal: Evaluate an argument/ : /Explicit Work intent: Compare deductive/);
+		assert.match(contract, /Answer questions directly; a question, request for advice or design discussion is not an instruction to implement your conclusion/);
+		assert.match(contract, /In a mixed message, answer the questions and implement only the changes explicitly requested/);
+		assert.match(contract, /If implementation intent is unclear, ask and wait before changing files/);
+		if (driver === "model" && learning === "off") {
+			assert.match(contract, /You may change source only for changes explicitly requested/);
+			assert.doesNotMatch(contract, /You may change source in this request\./);
+		}
 		if (learning !== "off") { assert.match(contract, /not demonstrated prior knowledge/); assert.match(contract, /focused clarification questions with pair_ask/); }
 		if (learning === "explain") assert.match(contract, /without mandatory understanding gates/);
 		if (learning === "checked") assert.match(contract, /With Guided practice: before saving a small path, use a few relevant ungraded reasoning probes/);

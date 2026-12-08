@@ -7,7 +7,7 @@ const names: Record<string, string> = {
 	"View changes": "See changes",
 	"View task plan": "Consult task Plan",
 	"Reopen work": "Continue Work",
-	"Reopen task": "Continue task",
+	"Complete task": "Mark task completed",
 	"Reopen": "Continue writing",
 	"Mark done": "Done writing",
 };

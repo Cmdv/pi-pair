@@ -67,7 +67,7 @@ for (const owner of ["goal", "outline", "plan"] as const) test(`native Next pers
 	assert.ok(saved.read![record.id].includes(lessonReadKey(read)));
 });
 
-for (const outline of [false, true]) test(`Complete task counts unread steps without advancing the path (${outline ? "Work outline" : "Plan tasks"})`, async (t) => {
+for (const outline of [false, true]) test(`Mark task completed counts remaining lessons without advancing the path (${outline ? "Work outline" : "Plan tasks"})`, async (t) => {
 	const e = await learning(t, { approach: "explain", outline }), { h } = e;
 	await e.save((w) => planPath(w, e.task, 0, "Two readings", [], ["First reading", "Second reading"].map((title) => ({ title, expectation: "read" }))));
 	const done = () => e.task ? e.record().completedTasks?.includes(e.task) : undefined;
@@ -75,11 +75,12 @@ for (const outline of [false, true]) test(`Complete task counts unread steps wit
 		await e.save((w) => teachStep(w, e.task, e.path()!.revision, e.step().id, [{ title: "Read", body: "A concrete example." }]));
 		await e.save((w) => readNext(w, e.task, e.path()!.revision));
 	};
-	h.key("c"); assert.match(h.text(), /2 steps unread\. Complete the task anyway\?/); assert.ok(!done());
-	h.key(KEY.right); h.key(KEY.enter); await h.turn(); assert.ok(!done()); assert.equal(e.path()!.position, 0);
-	await readOne(); h.key("c"); assert.match(h.text(), /1 step unread\. Complete the task anyway\?/);
-	if (outline) { h.key(KEY.enter); await h.turn(); assert.equal(e.path()!.position, 1); }
-	else { h.key(KEY.esc); await readOne(); h.key("c"); await h.turn(); assert.equal(e.path()!.position, 2); }
+	await h.pick("Manage task"); await h.pick("Mark task completed", true);
+	assert.match(h.text(), /2 Lessons remain/); assert.ok(!done());
+	h.key(KEY.enter); await h.turn(); assert.ok(!done()); assert.equal(e.path()!.position, 0); h.key(KEY.esc);
+	await readOne(); await h.pick("Manage task"); await h.pick("Mark task completed", true); assert.match(h.text(), /1 Lesson remains/);
+	if (outline) { await h.pick("Mark task completed", true); assert.equal(e.path()!.position, 1); }
+	else { h.key(KEY.esc); h.key(KEY.esc); await readOne(); await h.pick("Manage task"); await h.pick("Mark task completed", true); await h.pick("Mark task completed", true); assert.equal(e.path()!.position, 2); }
 	assert.equal(done(), true); assert.equal(e.record().status, "open"); assert.deepEqual(h.errors, []);
 });
 
@@ -101,7 +102,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 	await h.say("Why can another binding keep the old value?", [{ type: "text", text: "The two associations are independent." }]); assert.equal(path().position, 0);
 
 	// Explicit Next opens and prepares the new Lesson in one action.
-	h.key("o");
+	e.go("Open step");
 	h.state.script = [[call("code-teaching", "pair_lesson", { action: "teach", cards: [{ title: "Lesson", body: "Apply rebinding while preserving the other association. Implementation is a separate request." }] })],
 		[call("read-source", "read", { path: "a.txt" })], [call("guidance", "pair_card", { path: "a.txt", start_line: 1, text: "Change one binding while preserving the other association.", kind: "guidance" })],
 		async () => [call("link", "pair_lesson", { action: "code", card: Object.values(e.work().cards)[0].id, expect: ["Changes one binding and keeps the other."] })], []];

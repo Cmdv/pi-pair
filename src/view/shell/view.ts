@@ -66,7 +66,7 @@ export type PairView = ReturnType<typeof createView>;
 type LearningSelection = LessonPlace & { step: string; pathRevision: number; pathId?: string };
 type WorkCardSelection = { group: string; card: string; revision: number };
 type Handoff = import("../../core/learning/handoff.ts").Handoff;
-type Interaction = { id: string; resume?: string; created?: true; place: Place; task?: string; contextId?: string; lesson?: LearningSelection; workCard?: WorkCardSelection; outline?: boolean; retryRevision?: number; answer?: true | string[]; send?: PromptRequest; action?: { kind: "work" | "learning" | "work-card" | "lesson-choice"; label: string; handoff?: Handoff }; input?: Pick<InputEvent, "text" | "images"> };
+type Interaction = { id: string; resume?: string; created?: true; place: Place; task?: string; contextId?: string; lesson?: LearningSelection; workCard?: WorkCardSelection; outline?: boolean; retryRevision?: number; answer?: true | string[]; send?: PromptRequest; action?: { kind: "work" | "learning" | "work-card" | "lesson-choice"; label: string; handoff?: Handoff; taskHandoff?: import("../../core/learning/handoff.ts").TaskHandoff }; input?: Pick<InputEvent, "text" | "images"> };
 class SavedWorkActivationError extends Error {
 	readonly item: store.Entry;
 	readonly cwd: string;
@@ -213,7 +213,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (modal?.kind === "settings") modal.top = s.scroll.modal ?? 0;
 		s.modal = undefined; s.modalSel = 0; delete s.scroll.modal; delete s.scroll.modalChoice; delete s.scroll.modalTab;
 		if (modal?.kind === "choice" || modal?.kind === "review") modal.close?.();
-		if (restore && modal?.returnSetup) {
+		if (restore && modal?.kind === "choice" && modal.returnChoice) {
+			s.modal = modal.returnChoice.modal; s.modalSel = modal.returnChoice.selected; s.scroll.modal = modal.returnChoice.top; s.scroll.modalChoice = s.modalSel;
+		} else if (restore && modal?.returnSetup) {
 			s.modal = modal.returnSetup.draft; s.modalSel = modal.returnSetup.selected; s.scroll.modal = modal.returnSetup.top;
 		} else if (restore && modal?.returnSettings) {
 			s.modal = modal.returnSettings; s.scroll.modal = modal.returnSettings.top;
@@ -291,10 +293,12 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function askModal(modal: Modal) {
 		if (modal.kind === "ask") { presentedAsk = modal; s.prompt = false; }
+		const parent = modal.kind === "choice" && modal.dialog?.kind === "confirm" && s.modal?.kind === "choice" && s.modal.dialog?.kind === "menu" ? { modal: s.modal, selected: s.modalSel, top: s.scroll.modal ?? 0 } : undefined;
 		const settings = s.modal?.kind === "settings" ? s.modal : s.modal?.returnSettings;
 		const setup = s.modal?.kind === "work-setup" ? { draft: s.modal, selected: s.modalSel, top: s.scroll.modal ?? 0 } : s.modal?.returnSetup;
 		close(false); modal.returnSettings = settings; modal.returnSetup = setup; s.modal = modal;
-		if (modal.kind === "choice" && !modal.anchor && !modal.reading) modal.options = dialogOptions(modal.options);
+		if (modal.kind === "choice" && parent) modal.returnChoice = parent;
+		if (modal.kind === "choice" && !modal.anchor && !modal.reading && !modal.dialog) modal.options = dialogOptions(modal.options);
 		s.modalSel = modal.kind === "choice" ? modal.anchor ? modal.selected ?? 0 : modal.choices?.length ? 0 : modal.selected !== undefined && modal.options[modal.selected] && !modal.disabled?.includes(modal.options[modal.selected][0]) ? modal.selected : Math.max(0, modal.options.findIndex(([label]) => !modal.disabled?.includes(label))) : 0;
 		if (modal.kind === "action-panel") s.modalSel = modal.selected;
 		if (modal.kind === "ask") openQuestionsPane(s, modal, modal.tab >= modal.questions.length);
@@ -677,6 +681,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			return workCard(request.action.label, request.workCard.card);
 		}
 		if (request.action?.handoff) return shell.handoffTry(ctx!, request.action.handoff);
+		if (request.action?.taskHandoff) return shell.handoffTask(ctx!, request.action.taskHandoff);
 		if (request.action?.kind === "lesson-choice") return chooseLesson(request.action.label || undefined);
 		if (request.action?.kind === "learning") {
 			const { step, continueGoal } = lessonView(c(), nav);
@@ -1098,6 +1103,14 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			}
 			return false;
 		}
+		// Removed reader buttons keep their navigation shortcuts without adding hint rows.
+		if (data === "l" && open.task) { nav.lesson(); return true; }
+		if ((data === "t" || data === "a") && open.task && view.shell.load(ctx!.cwd).tasks.length > 1) {
+			const labels = lessonView(view, nav).step.labels, taskKey = labels.includes("Start lesson") ? labels.includes("Approve step") ? undefined : "a" : "t";
+			if (data === taskKey) {
+				askModal({ kind: "choice", helpTopic: "dialog:work-tasks", title: "Tasks", text: "", options: workTaskRows(view, nav).filter(row => row.id.startsWith("work-task:")).map(row => [row.name, row.act]) }); return true;
+			}
+		}
 		const selected = open.selected, question = readingQuestion(open), inText = /^(reading-|detail:|qopt:|qresult:)/.test(id), titles = id.startsWith("read-step:");
 		if (question && /^[0-9]$/.test(data)) return true;
 		if (id.startsWith("qopt:") && question && !question.attempt && open.index === open.position) {
@@ -1309,6 +1322,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		handoff(target) { run(() => {
 			if (ownsView(c()) || displaysCurrentContext(presentWork(c()))) return shell.handoffTry(ctx!, target);
 			const item = subjectOf(c()); if (item?.kind === "work" && item.id === target.workId) openItem(item, { action: { kind: "learning", label: `Handoff ${target.scope}`, handoff: target } });
+		}); },
+		implementTask(target) { run(() => {
+			if (foreignWork(c())) throw new Error("Switch to this Work's project first.");
+			if (ownsView(c()) || displaysCurrentContext(presentWork(c()))) return shell.handoffTask(ctx!, target);
+			const item = subjectOf(c()); if (item?.kind === "work" && item.id === target.workId) openItem(item, { action: { kind: "work", label: "Model implements task", taskHandoff: target } });
 		}); },
 		learningAction(action) { run(() => {
 			if (ownsView(c()) || displaysCurrentContext(presentWork(c()))) {

@@ -27,7 +27,7 @@ async function seed(h: Harness, unfinished = false) {
 		await storage.saveLocal(scope(storage, h.workId), delta);
 	});
 	mkdirSync(dirname(join(h.cwd, "src/example.ts")), { recursive: true }); h.write("src/example.ts", "const revision = 2;"); h.click("1  First"); h.draw();
-	if (unfinished) { h.key("o"); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw(); }
+	if (unfinished) { h.click(`2  ${pathOf(h).steps[1].title}`); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw(); }
 }
 
 test("New work creates a Work draft with independent Model driving and optional checked learning", async (t) => {

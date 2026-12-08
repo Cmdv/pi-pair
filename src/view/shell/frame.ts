@@ -423,13 +423,15 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		}
 		const anchor = dropdown && rects.find((rect) => rect.id === dropdown.anchor && (rect.region === "page" || rect.region === "place"));
 		const bounds = anchor && dropdown && dropdownBounds(anchor, [...(dropdown.choices?.map((choice) => choice.label) ?? []), ...dropdown.options.map(([label]) => label)], w, h, headerH, footerH);
+		const scoped = s.modal.kind === "choice" ? s.modal.dialog : undefined;
+		if (scoped) out = out.map(line => t.fg("dim", stripTerminalSequences(line)));
 		const questionModal = s.modal.kind === "ask" || s.modal.kind === "grade";
 		// Questions use a fixed share of the whole Pair window, bounded by its page area.
-		const modalH = bounds ? bounds.h : questionModal ? Math.min(bodyH, Math.max(1, Math.floor(h * .55))) : bodyH;
-		const mp = painter(t, true, pageColour(s.place, s.modal)), mw = bounds ? bounds.w : Math.max(20, Math.min(isListModal(s.modal) || s.modal.kind === "action-panel" || s.modal.kind === "settings" || s.modal.kind === "work-setup" || s.modal.kind === "review" ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: mp, w }, mw, modalH, nav);
+		const modalH = bounds ? bounds.h : scoped ? h - 2 : questionModal ? Math.min(bodyH, Math.max(1, Math.floor(h * .55))) : bodyH;
+		const mp = painter(t, true, pageColour(s.place, s.modal)), mw = bounds ? bounds.w : Math.max(20, Math.min(scoped?.kind === "menu" ? 64 : isListModal(s.modal) || s.modal.kind === "action-panel" || s.modal.kind === "settings" || s.modal.kind === "work-setup" || s.modal.kind === "review" ? 110 : 76, w - (scoped ? 4 : 6))), card = modalCard({ ...pc, p: mp, w }, mw, modalH, nav);
 		const selected = s.modal.kind === "form" ? s.modal.field : s.modalSel, tab = s.modal.kind === "ask" || s.modal.kind === "plan-brief" ? s.modal.tab : undefined;
 		const state = { top: s.scroll.modal ?? 0, end: 0, rows: 0, choice: s.scroll.modalChoice, tab: s.scroll.modalTab };
-		const shown = modalViewport(mp, card, mw, modalH, state, { choice: selected, tab, owner: bounds ? undefined : s.modal,
+		const shown = modalViewport(mp, card, mw, modalH, state, { choice: selected, tab, owner: bounds ? undefined : s.modal, revealOnResize: !!scoped,
 			target: s.modal.kind === "form" && selected < 2 ? `field:${selected}` : `opt:${s.modal.kind === "form" ? selected - 2 : s.modalSel}`,
 			reveal: s.reveal, caret: s.reveal && (s.modal.kind === "form" || s.modal.kind === "work-setup" || s.modal.kind === "ask" && !!s.modal.input),
 			minBodyRows: questionModal ? modalH : undefined,
@@ -439,7 +441,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		if (tab === undefined) delete s.scroll.modalTab; else s.scroll.modalTab = tab;
 		s.modal.controlsRect = [...card.rects, ...(card.fixed?.rects ?? [])];
 		if (isListModal(s.modal)) { s.modal.top = state.top; s.modal.rows = state.rows; }
-		const ch = shown.lines.length, row = bounds ? bounds.y : headerH + Math.floor((bodyH - ch) / 2), col = bounds ? bounds.x : Math.floor((w - mw) / 2);
+		const ch = shown.lines.length, row = bounds ? bounds.y : scoped ? Math.floor((h - ch) / 2) : headerH + Math.floor((bodyH - ch) / 2), col = bounds ? bounds.x : Math.floor((w - mw) / 2);
 		// Selection/copy belongs to the visible body, never the pinned frame or another page.
 		areas.splice(0, areas.length, textArea({ key: `modal:${s.modal.kind}:${"title" in s.modal ? s.modal.title : ""}`, scroll: actual.error ? "error" : "modal",
 			x: col, y: row + shown.bodyY, w: mw, h: shown.bodyH, top: state.top, inset: 0 }, card.lines, copyText));

@@ -1,7 +1,9 @@
 /** A learner can watch a coding exercise without submitting work or changing the path position. */
 import { expectLessonRevision, type LessonPath, type LessonRevision } from "./lesson-model.ts";
 
-export type Handoff = LessonRevision & { lesson: string; scope: "task" | "lesson" | "step"; step?: string; show: boolean; /** Explicit per-Step source request, never an example preference. */ implement?: true };
+export type Handoff = LessonRevision & { lesson: string; scope: "task" | "lesson" | "step"; step?: string; show: boolean; /** Explicit source request for captured Exercises, never an example preference. */ implement?: true; exercises?: { step: string; check: string; guidance: string }[] };
+/** A task brief frozen when the user opens its confirmation; not execution authority. */
+export type TaskHandoff = { workId: string; contextId: string; task: string; definition: string; planRevision?: number };
 /** Materialize the choice on existing Tries, so later task defaults can never rewrite visited Lessons. */
 export function handoff(path: LessonPath, target: Handoff) {
 	expectLessonRevision(path, target);

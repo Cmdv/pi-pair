@@ -122,10 +122,11 @@ test("goal-only Work cards explain the current driver without inventing a Plan o
 	assert.deepEqual(binding(h), owner); assert.equal(h.state.contracts.length, 0);
 });
 
-test("Learning help explains the task-local switch without a setup page", async t => {
+test("Learning help explains task management and scope without a setup page", async t => {
 	const { h, id } = await learning(t);
 	const view: Partial<State> = { place: "learn", workTask: true, browseTask: { workId: id, id: "1" } };
-	assert.match(first(h, view), /turn learning off just for this task/);
+	assert.match(first(h, view), /Manage task.*Model implements task/);
+	assert.match(first(h, view), /does not complete learning checks or accept the task/);
 	assert.match(rail(h, view)["learning-memory"], /review each proposed note before it is saved/);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

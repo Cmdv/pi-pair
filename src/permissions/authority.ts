@@ -42,6 +42,6 @@ export function refusal(run: Run | undefined, tool: string, driver: Settings["dr
 	if (tool === "pair_add_tasks" && run.purpose === "plan" && run.scope.step !== "append") return "Add task needs its own explicit request; ordinary Plan drafting does not grant batch addition authority.";
 	if (tool === "pair_read_task" || tool === "pair_read") return undefined;
 	if (!run.open) return "This request has ended or its work was handed back; the user must send another before anything more can change.";
-	if (EDIT_TOOLS.includes(tool) && !run.implementsStep && (run.settings.driver !== "model" || driver !== "model")) return "The user is writing the code; suggest the change instead of making it.";
+	if (EDIT_TOOLS.includes(tool) && !run.implementsHandoff && (run.settings.driver !== "model" || driver !== "model")) return "The user is writing the code; suggest the change instead of making it.";
 	return undefined;
 }
