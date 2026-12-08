@@ -14,7 +14,7 @@ import { learning, prepare, sibling, assess, held, call, until, deferred, draft,
 import { harness, modalWords } from "./fixtures/shell.ts";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-const savedChange = (h: Awaited<ReturnType<typeof harness>>) => until(() => h.text().includes("Saved change found in"), "named saved-byte change");
+const savedChange = (h: Awaited<ReturnType<typeof harness>>, surface: "lesson" | "work" = "lesson") => until(() => h.text().includes(surface === "work" ? "Saved change found in" : "Saved change detected."), "named saved-byte change");
 const check = async (h: Awaited<ReturnType<typeof harness>>) => { await savedChange(h); h.key("k"); };
 for (const driver of ["user", "model"] as const) test(`${driver}: a source pass settles only into its Work, stays unknown-authored, and waits for explicit Next after settlement`, async (t) => {
 	const e = await learning(t, { driver, editor: true }), { h } = e, b = await sibling(e); await prepare(e, "code"); const note = structuredClone(Object.values(e.work().cards)[0]);
@@ -80,7 +80,7 @@ test("editor waits do not hold the storage queue and recheck changed guidance be
 	await until(() => h.text().includes("This changed while you were looking at it"), "changed guidance refusal settles before teardown");
 	await h.turn(); assert.equal(e.step().code!.attempts.length, 0); assert.deepEqual(h.errors, []);
 });
-test("guidance for a file the user has yet to create links its code step; files named in a revision count as changed", async (t) => {
+test("guidance keeps absent reference files as check context but watches only its pinned file", async (t) => {
 	const e = await learning(t, { editor: true }), { h } = e, evidence = await e.reason();
 	await e.save((w) => planPath(w, e.task, 0, "Write the new parameter section", [evidence], [{ title: "Write the struct", expectation: "code" }]) as WorkView);
 	await e.save((w) => teachStep(w, e.task, 1, e.step().id, [{ title: "A struct", body: "A struct describes the container." }]) as WorkView);
@@ -93,11 +93,13 @@ test("guidance for a file the user has yet to create links its code step; files 
 	assert.equal(h.result("link")?.isError, false, h.result("link")?.content?.[0]?.text);
 	// The step's notes were already saved, so the request finishes it rather than teaching them again.
 	assert.match(JSON.stringify(h.session.messages.filter((message) => message.role === "custom")), /Finish step 1[^"]*do not teach them again/);
-	// A file named only in a revision gets no baseline, so whatever the user already wrote there still counts as changed.
+	// Reference baselines keep assessed absence distinct from a later, unassessed file.
 	assert.equal(note().baselines?.["params.rs"], null); assert.equal(Object.hasOwn(note().baselines!, "editor.rs"), false); assert.ok(note().baselines?.["a.txt"]);
 	assert.equal(e.step().code?.card, note().id);
-	// Creating the file is the change a check looks for.
-	h.write("params.rs", "struct Params;\n"); e.code(); await until(() => /Saved change found in.*params\.rs/.test(h.text()), "absent file created");
+	// Creating a reference file cannot wake a Step pinned to the template.
+	h.write("params.rs", "struct Params;\n"); e.code(); await new Promise((resolve) => setTimeout(resolve, 550));
+	assert.match(h.text(), /Save a change to a\.txt first\./); assert.doesNotMatch(h.text(), /Saved change detected\./);
+	h.write("a.txt", "changed pin\n"); await until(() => /Saved change detected\./.test(h.text()), "pinned file changed");
 });
 test("Check my changes is one lean request: the card, its answer key and the changed files, without the session's history; the verdict ends it", async (t) => {
 	const e = await learning(t, { editor: true }), { h } = e, git = (...args: string[]) => execFileSync("git", args, { cwd: h.cwd });
@@ -190,7 +192,7 @@ async function editorCheck(t: import("node:test").TestContext, kind: "lesson" | 
 	const h = await harness(t, options); await h.setSettings({ driver: "user" });
 	await h.say("Guide this change", [call("source", "read", { path: "a.txt" })], [call("guide", "pair_card", { path: "a.txt", start_line: 1, kind: "guidance", text: "Change the binding." })]);
 	const note = Object.values(h.work().cards)[0]; h.key(KEY.right); h.key(KEY.right); h.key(KEY.enter); h.write("a.txt", "saved\n");
-	await savedChange(h);
+	await savedChange(h, "work");
 	return { h, e: undefined, note, press: () => h.key("c"), feedback: (id: string) => [call(id, "pair_card", { id: note.id, path: "a.txt", start_line: 1, text: "The saved change matches." })] };
 }
 
@@ -205,7 +207,7 @@ for (const kind of ["lesson", "work"] as const) test(`${kind}: absent editor def
 	await h.settledRequest("disk-only check", () => h.click("Check saved files only", true)); assert.equal(h.result("disk-pass")?.isError, false);
 	if (e) { assert.equal(e.step().code!.attempts.at(-1)!.state, "failed"); assert.equal(e.path()!.position, 0); }
 	else assert.notDeepEqual(h.work().cards[note.id].baselines, initial);
-	h.write("a.txt", "another saved change\n"); await savedChange(h); press(); await until(() => h.text().includes("No editor attached")); h.key(KEY.esc); await h.turn();
+	h.write("a.txt", "another saved change\n"); await savedChange(h, kind); press(); await until(() => h.text().includes("No editor attached")); h.key(KEY.esc); await h.turn();
 	if (e) {
 		await h.say("Check it again in chat", assess(true, "no-reused-consent")); assert.equal(h.result("no-reused-consent")?.isError, true); assert.match(h.result("no-reused-consent")?.content?.[0]?.text, /Connect your editor/);
 		h.state.script = [assess(true, "fresh-disk-pass")]; press(); await until(() => h.text().includes("No editor attached"));

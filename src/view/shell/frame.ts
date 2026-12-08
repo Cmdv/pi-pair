@@ -217,7 +217,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		const key = part.scrollKey ?? scrollKey(pc, part.scrollAs ?? area), overlay = workspace || part.chat || name === "side" && (!!sheet.side?.chat || sheet.side?.area === "talkrail");
 		// Small terminals lose heading spacing before content, and retain the final status row.
 		const tail = rows >= 2 ? part.tailAction : undefined;
-		if (tail) rows--; // Keep a real, non-scrolling row for the local button, even on a short screen.
+		const tailGap = tail ? Math.min(part.tailGap, rows - 2) : 0;
+		if (tail) rows -= 1 + tailGap; // Keep the local button and its spacing outside the scrolling text.
 		const heading = headingRows(part, rows);
 		const stickyH = heading.length, sticky = heading.map(({ line }) => fitTo(line, width) + (overlay ? "" : " "));
 		if (area !== "talkrail" && width > 0 && rows > 0) {
@@ -307,8 +308,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 			? `${compositeTuiLine(line, cursor, focused.x, 1, drawW)}\x1b[0m` : line) : lines;
 		if (tail) {
 			const at = Math.min(content.length, rows);
-			painted.splice(at, 0, fitTo(tail.lines[0], drawW));
-			for (const r of tail.rects) { const hit = { ...r, x: left + r.x, y: top + at, w: Math.min(r.w, width - r.x), scroll: key }; navRects.push(hit); rects.push(hit); }
+			painted.splice(at, 0, ...Array.from({ length: tailGap }, () => fitTo("", drawW)), fitTo(tail.lines[0], drawW));
+			for (const r of tail.rects) { const hit = { ...r, x: left + r.x, y: top + at + tailGap, w: Math.min(r.w, width - r.x), scroll: key }; navRects.push(hit); rects.push(hit); }
 		}
 		return [...sticky, ...painted];
 	};

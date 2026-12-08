@@ -64,24 +64,30 @@ export function readerContent(c: Ctx, nav: Nav, note: string): Content {
 						if (implemented || approved) text.add([...wrap(p.fg("muted", implemented ? "The model implemented this Exercise. No practice pass was recorded." : "You approved this Exercise without passing a check."), w - 2).map((line) => ` ${line}`), ""]);
 						text.add(markdown(body, w - 2).map((line) => ` ${line}`));
 						if (step.kind === "try" && !watching) {
-							const a = step.check.attempts.at(-1), card = work.cards[step.check.card], notice = approved || implemented ? undefined : checkNotice(c, a);
+							const a = step.check.attempts.at(-1), notice = approved || implemented ? undefined : checkNotice(c, a);
 							if (notice) text.add(["", ...wrap(p.fg("warning", notice), w - 2).map((line) => ` ${line}`)]);
 							else if (!approved && !implemented && a?.state === "checking") text.add(["", p.fg("muted", "Checking your saved changes…")]);
 							else if (a?.result && (a.state === "passed" || a.state === "failed")) {
 								text.add(["", p.fg(a.state === "passed" ? "success" : "error", a.state === "passed" ? "✓ Check passed" : "✗ Not yet"), ...markdown(a.result.feedback, w - 2)]);
 								if (a.state === "failed" && a.result.nextSteps?.length) text.add(["", ...markdown(a.result.nextSteps.map((step) => `- ${step}`).join("\n"), w - 2)]);
 							}
-							if (current && !approved && !implemented && card && !card.done && card.baselines) {
-								const changes = savedTryChangesFor(c, card, step);
-								if (changes.active) text.add(["", ...wrap(p.fg("accent", safeText(changes.hint)), w - 2).map((line) => ` ${line}`)]);
-							}
 						}
 					}
-					if (selected.at) text.add(["", ` ${p.fg("muted", `↗ ${spot(selected.at)} · Enter opens the real file`)}`]);
+					if (selected.at) text.add(["", ...wrap(p.fg("muted", `↗ ${spot(selected.at)}`), w - 2).map((line) => ` ${line}`)]);
+					if (step.kind === "try" && !watching && current && !approved && !implemented) {
+						const card = work.cards[step.check.card];
+						if (card && !card.done && card.baselines) {
+							const changes = savedTryChangesFor(c, card, step);
+							if (changes.active) text.add(wrap(p.fg("accent", safeText(changes.hint)), w - 2).map((line) => ` ${line}`));
+						}
+					}
 				}
 				if (selected.at) { const unavailable = actualShell(c.shell).editor.unavailable("show"); if (unavailable) text.add(["", ...wrap(p.fg("muted", "Editor preview unavailable. Connect a supporting editor; Enter opens the real file when supported."), w - 2).map((line) => ` ${line}`)]); }
 				if (note) text.add(["", ...wrap(p.fg("muted", note), w - 2).map((line) => ` ${line}`)]);
-				if (current && open.path && selected.kind === "try") text.tailAction = handoffButton(left, nav, open.path, "step", selected.id);
+				if (current && open.path && selected.kind === "try") {
+					text.tailAction = handoffButton(left, nav, open.path, "step", selected.id);
+					text.tailGap = 1;
+				}
 				text.rects.unshift({ id: "reading-text", x: 0, y: 0, w, h: Math.max(1, text.lines.length), region: "page", reading: true, act: () => {} });
 				if (open.path) text.cardDetail = { id: lessonReadKey({ workId: open.path.workId, contextId: open.path.contextId, pathId: open.path.id, lesson: lesson!.id, step: selected.id }), first: 0, rows: Math.max(1, text.lines.length) };
 				else if (selected.legacy && !selected.id.startsWith("prose:")) text.cardDetail = { id: selected.id, first: 0, rows: Math.max(1, text.lines.length) };

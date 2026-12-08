@@ -125,7 +125,7 @@ async function seedCode(h: Harness) {
 	});
 	mkdirSync(dirname(join(h.cwd, "src/example.ts")), { recursive: true }); h.write("src/example.ts", "const revision = 2;"); h.click("1  First"); h.draw();
 	h.click(`2  ${pathOf(h).steps[1].title}`); h.key(">");
-	await until(() => h.text().includes("Saved change found in src/example.ts."), "named saved change enables the Try check");
+	await until(() => h.text().includes("Saved change detected."), "named saved change enables the Try check");
 }
 const pathOf = (h: Harness) => h.record().contexts[h.record().selectedContextId].path!;
 

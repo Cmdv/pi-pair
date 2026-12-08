@@ -112,7 +112,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 	h.write("a.txt", "saved application preserving the other binding\n");
 	// A passing check settles evidence but only explicit Next asks for step 3.
 	h.state.script = [[call("assess", "pair_lesson", { action: "assess", passed: true, feedback: "The saved artifact changes one association independently." })], []];
-	e.code(); await until(() => h.text().includes("Saved change found in a.txt.")); await h.settledRequest("check saved code", () => h.key("k")); assert.equal(code().attempts.at(-1)?.state, "passed");
+	e.code(); await until(() => h.text().includes("Saved change detected.")); await h.settledRequest("check saved code", () => h.key("k")); assert.equal(code().attempts.at(-1)?.state, "passed");
 	assert.equal(path().position, 1);
 	h.state.script = [[call("prediction", "pair_lesson", { action: "teach", content: [{ kind: "read", title: "Lesson", body: "Predict which association survives." }] })], [call("question", "pair_lesson", { action: "question", question: {
 		text: "Which association changes when x is rebound?", correct: 1, options: [{ text: "Both associations", feedback: "Rebinding does not mutate both associations." }, { text: "Only x's association", feedback: "Only the rebound name changes; the other association survives." }],

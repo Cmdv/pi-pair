@@ -110,7 +110,7 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	if (isCurrent && card?.kind === "question" && !step.check?.attempt) labels.push("Choose answer");
 	else if (isCurrent && card?.kind === "write" && guide && !guide.done) labels.push("Check my changes");
 	if (model && isCurrent && step.expectation === "answer" && !step.check?.attempt && !card?.reference) labels.push(WRITE);
-	const changes = labels.includes("Check my changes") && guide ? savedChangesFor(c, guide, step.code!.attempts, step.id) : undefined;
+	const changes = labels.includes("Check my changes") && guide ? savedChangesFor(c, guide, step.code!.attempts, step.id, guide.path) : undefined;
 	const reason = changes?.reason ?? (changes && !changes.active ? changes.hint : undefined);
 	const disabled = labels.filter((label) => label !== "Lessons" && (!can || label === "Next lesson" && !eligible || label === "Check my changes" && !!reason));
 	function act(label: string) {

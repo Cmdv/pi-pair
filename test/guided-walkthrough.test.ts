@@ -58,7 +58,7 @@ for (const driver of ["user", "model"] as const) for (const linked of [false, tr
 	assert.match(h.state.contracts.at(-1)!, /Guided walkthrough/); assert.match(h.state.contracts.at(-1)!, /evidence: \[\]/);
 	assert.ok(!h.state.tools.at(-1)!.includes("write")); assert.equal(h.read("a.txt"), "before\n");
 	e.go("Open step"); assert.match(h.text(), /2 steps · 0 to do/);
-	assert.match(h.text(), /a\.txt:1/); assert.match(h.text(), /Enter opens the real file/);
+	assert.match(h.text(), /a\.txt:1/); assert.doesNotMatch(h.text(), /a\.txt:1 · Enter/);
 	assert.doesNotMatch(h.text(), /Do it myself|Previous card|╌╌ Next/);
 	const barRow = (width: number) => h.text(width).split("\n").findIndex((line) => line.includes("→ Lesson"));
 	const rows = [64, 80, 130].map(barRow);
@@ -91,7 +91,7 @@ for (const editor of [false, true]) test(`Enter on a code-linked read card ${edi
 	await e.save((w) => teachStep(w, e.task, 1, e.step().id, [{ title: "Entry", body: "Look at this saved line.", at: { path: "a.txt", start_line: 1, end_line: 1 } }]));
 	const preview = shellAction(t, "showRange", () => e.go("Open step"));
 	if (editor) await preview; else await assert.rejects(preview, /No supporting editor/);
-	assert.match(h.text(), /a\.txt:1/); assert.match(h.text(), /Enter opens the real file/);
+	assert.match(h.text(), /a\.txt:1/); assert.doesNotMatch(h.text(), /a\.txt:1 · Enter/);
 	if (editor) {
 		await shellAction(t, "editAt", () => h.key(KEY.enter));
 		assert.deepEqual(h.state.views.slice(-2), [["open_location", { path: "a.txt", start_line: 1, end_line: 1 }], ["clear", { all: true }]]);

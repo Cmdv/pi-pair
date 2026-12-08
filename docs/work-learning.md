@@ -99,6 +99,10 @@ counts as a pass. Questions keep their own checks.
 3. Choose **Check my changes**. Pair checks the saved code and leaves feedback.
    If the result needs changes, discuss it or update your code and check again.
 
+The saved-change notice and **Check my changes** availability watch only the current
+Step's pinned file. Reference files can remain assessment context without being
+watched. This also applies to existing saved Steps.
+
 If a native Exercise's requested change is no longer needed, choose **Approve step**
 from its page bar and confirm. Pair marks that Exercise as approved without changing
 files or recording a pass. Its guidance and any earlier feedback stay available.

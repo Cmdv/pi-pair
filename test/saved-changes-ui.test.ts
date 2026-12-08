@@ -13,7 +13,7 @@ import { savedLessons } from "./saved-lesson-fixtures.ts";
 import { scope } from "./workspace-fixtures.ts";
 
 type Surface = "try" | "work";
-const active = (h: Awaited<ReturnType<typeof harness>>, file = "a.txt") => until(() => h.text().includes(`Saved change found in ${file}.`), `saved ${file}`);
+const active = (h: Awaited<ReturnType<typeof harness>>, file = "a.txt") => until(() => h.work().lessonPath ? h.text().includes("Saved change detected.") && h.text().includes(`${file}:`) : h.text().includes(`Saved change found in ${file}.`), `saved ${file}`);
 const dim = async (h: Awaited<ReturnType<typeof harness>>, file = "a.txt") => { try { await until(() => h.text().includes(`Save a change to ${file} first.`), `unchanged ${file}`); } catch (error) { throw new Error(`${error}\n${h.text()}`); } };
 async function surface(t: TestContext, kind: Surface, editor = true) {
 	const e = kind === "try" ? await learning(t, { editor }) : undefined, h = e?.h ?? await harness(t, { editor });
@@ -124,7 +124,7 @@ for (const appearance of ["dark", "light"] as const) test(`Try saved/unchanged/f
 		for (const [width, height] of [[100, 30], [120, 40]]) {
 			h.resize(height - h.nativeDock(width).split("\n").length); const lines = h.draw(width), text = lines.map(stripTerminalSequences).join("\n"), complete = h.text(width).split("\n");
 			assert.ok(complete.length <= height && complete.every((line) => visibleWidth(line) <= width));
-			assert.match(text, /Check my changes/); assert.match(text, state === "saved" ? /Saved change found in a\.txt\./ : /Save a change to a\.txt first\./);
+			assert.match(text, /Check my changes/); assert.match(text, state === "saved" ? /Saved change detected\./ : /Save a change to a\.txt first\./);
 			if (state === "failed") assert.match(text, /Not yet\. Change the other binding\./);
 			assert.doesNotMatch(text, /PRIVATE_TRY_KEY|before\n|Provisional only/);
 		}

@@ -46,6 +46,8 @@ export class Sheet {
 	sticky: string[] = []; stickyRects: Rect[] = [];
 	/** Local single-row action: after the text if it fits, otherwise anchored below its viewport. */
 	tailAction?: Sheet;
+	/** Blank rows before the local action, reduced only to retain a content row on tiny panes. */
+	tailGap = 0;
 	/** Rows above the main lane and its rail, as wide as both. */
 	head?: string[]; headRects?: Rect[];
 	/** Card detail rows in this lane; a visible title or a chat overlay is not a detail receipt. */
