@@ -17,6 +17,8 @@ export function workFacts(s: State, record: WorkRecord, plan?: PlanRecord) {
 	const reading = !stale && s.place === "learn" && context && (context.lessonPath || context.path)
 		? savedReading(projectWork(record, context.id, plan), taskId, s, new Set()) : undefined;
 	const selected = reading?.selected, lesson = reading?.lesson;
+	const exercise: { approved?: true; implemented?: true; example?: "shown" | "pending" } = selected?.saved?.kind === "try"
+		? selected.saved.implemented ? { implemented: true } : selected.saved.approved ? { approved: true } : selected.saved.show ? { example: selected.saved.example ? "shown" : "pending" } : {} : {};
 	const key = s.sel?.[s.place] ?? "";
 	const pane = s.workCards ? "cards" : s.inPanel ? key.startsWith("cgroup:") ? "cards" : "files"
 		: key.startsWith("activity:") ? "activity" : s.listFocus && tasks.length ? "tasks" : undefined;
@@ -27,7 +29,8 @@ export function workFacts(s: State, record: WorkRecord, plan?: PlanRecord) {
 		savedPath: !!reading, lesson: lesson && reading && { current: reading.index === reading.position,
 			remaining: reading.summary?.remaining ?? 0, taught: !!reading.summary?.taught,
 			needsCheck: (context?.lessonPath ?? context?.path)?.approach === "checked" && !reading.steps.some(step => step.kind === "question" || step.kind === "try"),
-			...(reading.native ? { native: true } : {}), ...(selected?.saved?.kind === "try" && selected.saved.show ? { example: selected.saved.example ? "shown" as const : "pending" as const } : {}),
+			...(reading.native ? { native: true } : {}),
+			...exercise,
 			kind: selected?.kind, done: selected?.done },
 	};
 }

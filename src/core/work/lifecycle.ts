@@ -3,7 +3,7 @@ import { approved, taskHash } from "../plans/plan.ts";
 import { contextPath, fingerprint, type LocalContext, type PlanRecord, type WorkRecord, type Workspace } from "../storage/model.ts";
 import { taskCompleted } from "./status.ts";
 
-export type Operation = "plan-draft" | "implement" | "guide" | "teach" | "assess" | "feedback" | "progress" | "append";
+export type Operation = "plan-draft" | "implement" | "implement-step" | "implement-task" | "guide" | "teach" | "assess" | "feedback" | "progress" | "append";
 export type RequestBinding = {
 	workspaceId: string; canonicalRoot: string; sessionId: string; generation: number; requestId: string;
 	owner: { kind: "plan"; planId: string } | { kind: "work"; workId: string };
@@ -17,6 +17,8 @@ export function eligibility(work: Pick<WorkRecord, "status" | "profile" | "planI
 	if (operation === "progress" || operation === "append") return undefined;
 	if (operation === "teach" || operation === "assess") return !work.profile.learning.enabled ? "Turn Learning On before starting teaching or assessment." : context.focus === "build" ? "Turn learning on for this task first." : undefined;
 	if (operation === "feedback") return undefined;
+	if (operation === "implement-step" && (!work.profile.learning.enabled || context.focus === "build")) return "Turn learning on before handing over an exercise.";
+	if (operation === "implement-task" && context.binding.kind === "work") return "Choose an approved or accepted task before handing over its implementation.";
 	if (work.status !== "open") return "Delivery is finished. Reopen Work before further implementation; learning can continue separately.";
 	if (work.planId && !plan) return "Broken live Plan reference; normal execution is blocked.";
 	if (context.binding.kind !== "work" && taskCompleted(work, context.binding.taskId)) return "This task is done in this Work. Reopen task before further delivery; learning remains available.";
@@ -64,5 +66,9 @@ export function checkBinding(state: AuthorityState | undefined, binding: Request
 	const path = contextPath(context), capturedPath = binding.pathSnapshot, current = learningSnapshot(context);
 	if (capturedPath ? path?.id !== capturedPath.pathId || path.revision !== capturedPath.revision || current?.stepId !== capturedPath.stepId || current?.lessonId !== capturedPath.lessonId : !!path) stale("The captured learning path changed.");
 	for (const [id, digest] of Object.entries(binding.cards ?? {})) if (!work.cards[id] || fingerprint(work.cards[id]) !== digest) stale("The captured guidance changed.");
+	if (binding.operation === "implement-step") {
+		const cards = Object.keys(binding.cards ?? {}), lesson = context.lessonPath?.lessons[context.lessonPath.position];
+		if (!cards.length || !cards.every(card => lesson?.steps.some(step => step.kind === "try" && step.check.card === card))) stale("Exercise implementation needs captured current-Lesson Exercises and their guidance.");
+	}
 	const why = eligibility(work, context, work.planId ? state.plans[work.planId] : undefined, binding.operation); if (why) stale(why);
 }

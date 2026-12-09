@@ -45,15 +45,15 @@ test("native thread/unread identities include every stable coordinate, not label
 test("Task, Lesson and Step chats latch through chat, composer and action-bar focus", async (t) => {
 	const e = await native(t), { h } = e;
 	h.key(KEY.left); assert.match(h.text(), /Lesson chat/);
-	h.mouse({ type: "click", button: "left", x: 110, y: 15 }); assert.match(h.nativeDock(), /(?:Write|Send to).*Lesson 1/);
-	h.key("i"); assert.match(h.nativeDock(), /(?:Write|Send to).*Lesson 1/); h.key(KEY.focus);
+	h.mouse({ type: "click", button: "left", x: 110, y: 15 }); assert.match(h.nativeDock(), /\bLesson 1\b/);
+	h.key("i"); assert.match(h.nativeDock(), /\bLesson 1\b/); h.key(KEY.focus);
 	h.click("+ Help", true); assert.match(h.text(), /Close/); h.key(KEY.esc);
-	assert.match(h.nativeDock(), /(?:Write|Send to).*Lesson 1/, "the action bar does not pick a Step");
+	assert.match(h.nativeDock(), /\bLesson 1\b/, "the action bar does not pick a Step");
 	await h.say("Explain the Lesson as a whole", [said("LESSON_ONLY_REPLY")]);
 	let entry = e.record().history.find((entry) => entry.text === "LESSON_ONLY_REPLY")!;
 	assert.deepEqual([entry.contextId, entry.pathId, entry.lesson, entry.step], [e.path().contextId, e.path().id, "mixed", undefined]);
 	h.click("A fenced example"); assert.match(h.text(), /Step 1 chat/);
-	h.mouse({ type: "click", button: "left", x: 110, y: 15 }); h.key("i"); assert.match(h.nativeDock(), /(?:Write|Send to).*Step 1/); h.key(KEY.focus);
+	h.mouse({ type: "click", button: "left", x: 110, y: 15 }); h.key("i"); assert.match(h.nativeDock(), /\bStep 1\b/); h.key(KEY.focus);
 	await h.say("Explain this Step", [said("STEP_ONLY_REPLY")]);
 	entry = e.record().history.find((entry) => entry.text === "STEP_ONLY_REPLY")!;
 	assert.deepEqual([entry.lesson, entry.step], ["mixed", "read"]); assert.doesNotMatch(h.text(), /LESSON_ONLY_REPLY/);
@@ -64,7 +64,7 @@ test("Task, Lesson and Step chats latch through chat, composer and action-bar fo
 	await h.say("Discuss the Task", [said("TASK_ONLY_REPLY")]);
 	entry = e.record().history.find((entry) => entry.text === "TASK_ONLY_REPLY")!;
 	assert.deepEqual([entry.contextId, entry.pathId, entry.lesson, entry.step], [e.path().contextId, undefined, undefined, undefined]);
-	h.key("o"); assert.doesNotMatch(h.text(), /TASK_ONLY_REPLY/);
+	h.click("1  Trace and apply"); assert.doesNotMatch(h.text(), /TASK_ONLY_REPLY/);
 	assert.deepEqual(h.errors, []);
 });
 
@@ -88,7 +88,7 @@ test("arriving Steps stay on the captured Lesson, persist new across restart, an
 	const reopened = await harness(t, { reopen: { cwd, planId, workId: e.id } }); await open(reopened, e.id); reopened.key("l");
 	let view = workspace.loadWork(cwd, e.id), row = lessonOverview(view, e.task, workspace.readCards(cwd, e.id)).rows[0];
 	assert.ok(row.fresh >= 2); assert.deepEqual(workspace.workRecord(cwd, e.id), record); assert.equal(reopened.state.contracts.length, 0);
-	reopened.key("o"); assert.doesNotMatch(reopened.text(), /REVISED_UNREAD_DETAIL/);
+	reopened.click("1  Trace and apply"); assert.doesNotMatch(reopened.text(), /REVISED_UNREAD_DETAIL/);
 	assert.equal(workspace.readCards(cwd, e.id).has(e.receipt(added[0].id)), false);
 	reopened.click("Arrived Read"); assert.match(reopened.text(), /REVISED_UNREAD_DETAIL/);
 	await until(() => workspace.readCards(cwd, e.id).has(e.receipt(added[0].id)), "actual detail read receipt");
@@ -120,7 +120,7 @@ test("past Lesson replies append only there; Works with equal local Step ids sta
 	assert.equal(e.path().position, 1); assert.deepEqual(e.path().lessons[1], original.lessons[1]); assert.equal(e.path().lessons[0].steps.length, 7);
 	const other = await workspace.createWork(h.cwd, "Same local Step ids", { profile: e.record().profile, intent: "Keep the sibling's teaching separate" }), before = structuredClone(e.record());
 	await h.edit((store) => store.saveLocal(scope(store, other.id), savedLessons(store.inspect()!.works[other.id])));
-	await open(h, other.id); h.key("l"); h.key("o"); assert.doesNotMatch(h.text(), /PAST_OWNER_REPLY|PAST_NEW_DETAIL/);
+	await open(h, other.id); h.key("l"); assert.doesNotMatch(h.text(), /PAST_OWNER_REPLY|PAST_NEW_DETAIL/);
 	await open(h, e.id); h.key("l"); h.click("1  Trace and apply"); assert.match(h.text(), /PAST_OWNER_REPLY/);
 	assert.deepEqual(e.record(), before); assert.deepEqual(h.errors, []);
 });
@@ -136,13 +136,13 @@ test("native sibling task contexts with equal Lesson/Step ids never share conver
 		work = store.inspect()!.works[e.id];
 		await store.selectTask({ workId: e.id, revision: work.revision }, { planId: plan.id, revision: plan.revision }, "1");
 	});
-	h.key(KEY.esc); h.click("2  Second"); h.key("o");
+	h.key(KEY.esc); h.click("2  Second"); h.click("1  Trace and apply");
 	assert.doesNotMatch(h.text(), /FIRST_TASK_STEP_REPLY/);
 	await h.say("Second task Step question", [call("second-teach", "pair_lesson", { action: "teach", content: [{ kind: "read", title: "Second task only", body: "SECOND_TASK_DETAIL" }] })], [said("SECOND_TASK_STEP_REPLY")]);
 	assert.equal(h.result("second-teach").isError, false, JSON.stringify(h.result("second-teach")));
 	const second = e.record().history.find((entry) => entry.text === "SECOND_TASK_STEP_REPLY")!;
 	assert.notEqual(second.contextId, firstContext); assert.deepEqual([second.lesson, second.step], ["mixed", "read"]);
 	assert.deepEqual(e.record().contexts[firstContext].lessonPath, firstPath);
-	h.key(KEY.esc); h.click("1  First"); h.key("o"); assert.match(h.text(), /FIRST_TASK_STEP_REPLY/); assert.doesNotMatch(h.text(), /SECOND_TASK_STEP_REPLY|SECOND_TASK_DETAIL/);
+	h.key(KEY.esc); h.click("1  First"); h.click("1  Trace and apply"); assert.match(h.text(), /FIRST_TASK_STEP_REPLY/); assert.doesNotMatch(h.text(), /SECOND_TASK_STEP_REPLY|SECOND_TASK_DETAIL/);
 	assert.deepEqual(h.errors, []);
 });

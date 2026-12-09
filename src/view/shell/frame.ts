@@ -11,7 +11,7 @@ import { homeOf, unreadKey, type At } from "../../app/requests/routing.ts";
 import { acknowledgeReply, atQuestion, displayedReplies, pendingDestination } from "./unread.ts";
 import { replyHeader } from "./reply-header.ts";
 import { homePage } from "../pages/home/page.ts";
-import { homeWhen } from "../components/library.ts";
+import { homeWhen, moreCue } from "../components/library.ts";
 import { projectPreview } from "../pages/projects/preview.ts";
 import { projectSummary } from "../pages/projects/selector.ts";
 import { planPage, taskPage } from "../pages/plans/page.ts";
@@ -45,8 +45,8 @@ export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 	const direct = native?.lesson ? readingOf(display) : undefined, selected = !lessonChat ? direct?.selected : undefined;
 	const lesson = !lessonChat && open?.passage && (open.thread.lesson || card && !open.card?.reference) ? open.passage.id : undefined;
 	return { place: c.s.place, ...(subject ? { subject } : {}), ...(route?.kind === "work" ? { contextId: display.shell.work(c.ctx.cwd).origin?.contextId ?? route.contextId } : {}), preview: !ownsView(c) && subject?.kind !== "work", ...(task ? { task: { id: task.id, name: task.name } } : {}),
-		...(native?.lesson ? { pathId: native.path!.id, step: native.index + 1, lesson: native.lesson.id, ...(selected ? { stepId: selected.id } : {}), lessonLabel: selected ? `Step ${direct!.steps.indexOf(selected) + 1} · ${safeText(selected.title)}` : `Lesson ${native.index + 1} · ${safeText(native.lesson.title)}` } : {}),
-		...(open?.step ? { step: open.stepIndex + 1, stepId: open.step.id, lessonLabel: !lessonChat && open.card ? `Step ${open.card.n} · ${safeText(open.card.title)}` : `Lesson ${open.stepIndex + 1} · ${safeText(open.step.title)}`, ...(lesson ? { lesson } : {}), ...(card && open.card?.reference ? { reference: true as const } : {}) } : {}), ...(card ? { card } : {}) };
+		...(native?.lesson ? { pathId: native.path!.id, step: native.index + 1, lesson: native.lesson.id, ...(selected ? { stepId: selected.id } : {}), lessonLabel: selected ? `Step ${direct!.steps.indexOf(selected) + 1}` : `Lesson ${native.index + 1}` } : {}),
+		...(open?.step ? { step: open.stepIndex + 1, stepId: open.step.id, lessonLabel: !lessonChat && open.card ? `Step ${open.card.n}` : `Lesson ${open.stepIndex + 1}`, ...(lesson ? { lesson } : {}), ...(card && open.card?.reference ? { reference: true as const } : {}) } : {}), ...(card ? { card } : {}) };
 }
 /** The chosen item's identity is separate from the stable, nameless tabs. */
 function itemTitle(c: Ctx): { name: string; detail: string } {
@@ -128,9 +128,13 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const context = s.note ? p.bold(p.fg("pageHeading", s.note)) : `${p.bold(p.fg("pageHeading", title.name))}${title.detail ? `  ${p.fg("dim", title.detail)}` : ""}`;
 	const third = s.place === "talk" ? ` ${fitTo(p.bold(p.fg("pageHeading", "Pi chat")), contextW)}  ` : ` ${fitTo(context, contextW)}  `;
 	const header = replyHeader({ ...pc, w }, nav, rects, s.place === "talk" ? third : crumbs, pending, question, state);
+	const wideLeft = sheet.wideTalkLeft, wideTalk = wideLeft !== undefined;
 	// Work's card panel beside its conversation takes the arrows while the user is in it.
 	if (s.inPanel && sheet.area !== "changes" && (!sheet.chat || !sheet.side || sheet.side.chat || sheet.side.area === "talkrail")) s.inPanel = false;
-	if (sheet.chat && !s.inPanel && !s.listFocus && !s.sel[s.place]?.startsWith("now")) s.chatFocus = "main";
+	if (wideTalk) {
+		if (!sheet.rail) s.listFocus = false;
+		s.chatFocus = s.listFocus ? undefined : "side";
+	} else if (sheet.chat && !s.inPanel && !s.listFocus && !s.sel[s.place]?.startsWith("now")) s.chatFocus = "main";
 	else if (s.listFocus || !sheet.side?.chat || s.chatFocus === "main") s.chatFocus = undefined;
 	// Share the page bar's last row when Help fits. A crowded bar keeps every control and gains a separate footer row.
 	const entry = helpEntry(c, h - 1), lastBar = sheet.fixed?.lines[Math.min(sheet.fixed.lines.length, pageBarRoom(pageH)) - 1];
@@ -147,22 +151,25 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	}
 	// Beside a chat (Work's conversation) the side lane starts right after the divider and runs to the screen's edge.
 	const sideOverlay = !!sheet.side && (sheet.side.chat || sheet.side.area === "talkrail");
-	const sideW = !sheet.side ? 0 : workspace ? Math.max(1, w - sheet.split - 2) : sheet.chat ? Math.max(1, w - sheet.split - (sideOverlay ? 1 : 2)) : pc.w - sheet.split - (sideOverlay ? 0 : 2) - (chatPage(c) ? 3 : 0), fixedW = Math.max(1, w - 2);
-	const aboveFooterH = Math.min(sheet.aboveFooter?.lines.length ?? 0, Math.max(0, bodyH - 1));
+	const sideW = wideTalk ? w - wideLeft : !sheet.side ? 0 : workspace ? Math.max(1, w - sheet.split - 2) : sheet.chat ? Math.max(1, w - sheet.split - (sideOverlay ? 1 : 2)) : pc.w - sheet.split - (sideOverlay ? 0 : 2) - (chatPage(c) ? 3 : 0), fixedW = Math.max(1, w - 2);
+	const aboveFooterH = wideTalk ? 0 : Math.min(sheet.aboveFooter?.lines.length ?? 0, Math.max(0, bodyH - 1));
 	// A page head spans the main lane and its rail; the rail (a step's card list) scrolls on its own left of the main lane.
 	const railW = sheet.rail ? Math.max(1, Math.min(sheet.railW, mainW - 8)) : 0;
 	const railOff = railW ? railW + (workspace ? 3 : 2 + (sheet.chat ? 1 : 0)) : 0;
 	// Activity is outside scrolling content and side panes, immediately above the existing Next/action dock.
-	const activityRoom = bodyH - aboveFooterH;
-	const requestedActivity = Math.max(0, activityRoom - (sheet.head?.length ?? 0) - sheet.sticky.length - 3, Math.min(sheet.activityMinRows ?? 0, activityRoom - 1));
-	// The direct reader must retain compact fold controls and a minimal text pane, even at 38×12.
-	const activityBudget = sheet.stepReader ? Math.min(requestedActivity, Math.max(0, activityRoom - (sheet.head?.length ?? 0) - 3)) : requestedActivity;
-	const activity = sheet.activity?.(Math.max(1, mainW - railOff), activityBudget) ?? [];
+	const activityRoom = bodyH - aboveFooterH, activityHead = wideTalk ? 0 : sheet.head?.length ?? 0;
+	const activitySticky = wideTalk ? sheet.side?.sticky.length ?? 0 : sheet.sticky.length;
+	const requestedActivity = Math.max(0, activityRoom - activityHead - activitySticky - 3, Math.min(sheet.activityMinRows ?? 0, activityRoom - 1));
+	// Reserve room for the split Task overview before Activity, even on a short terminal.
+	const minLanes = sheet.taskLessons && !wideTalk ? 4 : wideTalk || sheet.stepReader ? 3 : 0;
+	const activityBudget = minLanes ? Math.min(requestedActivity, Math.max(0, activityRoom - activityHead - minLanes)) : requestedActivity;
+	const activityW = wideTalk ? sideW : Math.max(1, mainW - railOff);
+	const activity = sheet.activity?.(activityW, activityBudget) ?? [];
 	const activityH = activity.length, mainBodyH = bodyH - aboveFooterH - activityH;
-	const headH = Math.min(sheet.head?.length ?? 0, Math.max(0, mainBodyH - 2));
+	const headH = wideTalk ? 0 : Math.min(sheet.head?.length ?? 0, Math.max(0, mainBodyH - 2));
 	const sideTop = sheet.rail ? headH : 0, sideRoom = bodyH - sideTop, lower = sheet.side?.fixed;
 	const sideFixedH = sheet.side?.fixedRows?.(sideRoom) ?? Math.min((lower?.lines.length ?? 0) + (lower?.sticky.length ?? 0), Math.max(0, sideRoom - 3));
-	const sideBodyH = bodyH - sideFixedH;
+	const sideBodyH = bodyH - sideFixedH - (wideTalk ? activityH : 0);
 	const headingRows = (part: Sheet, rows: number) => {
 		const limit = Math.max(0, rows - 1);
 		let heading = part.sticky.map((line, y) => ({ line, y }));
@@ -170,7 +177,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		return heading.length > limit ? limit ? [...heading.slice(0, limit - 1), heading.at(-1)!] : [] : heading;
 	};
 	// Short introductory text needs no focus stop; its list below receives the keys directly.
-	const selectedIntro = sheet.rects.find(rect => rect.overflowOnly && rect.id === s.sel[s.place]);
+	const selectedIntro = !wideTalk && sheet.rects.find(rect => rect.overflowOnly && rect.id === s.sel[s.place]);
 	const readingRows = Math.max(0, mainBodyH - headH - headingRows(sheet, mainBodyH - headH).length);
 	sheet.rects = sheet.rects.filter(rect => !rect.overflowOnly || rect.h > readingRows);
 	if (selectedIntro && !sheet.rects.includes(selectedIntro)) {
@@ -180,10 +187,12 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 			return frame({ ...c, s: actual }, nav, h, native);
 		}
 	}
-	const readerRects = sheet.stepReader ? [sheet.stepReader.list, sheet.stepReader.text].flatMap((part) => [...part.rects, ...part.stickyRects]) : [];
-	const fullRects: Rect[] = [...readerRects, ...sheet.rects.map((r) => ({ ...r, w: Math.min(r.w, mainW - railOff - r.x) })), ...sheet.stickyRects.map((r) => ({ ...r, w: Math.min(r.w, mainW - railOff - r.x) })), ...(sheet.rail?.rects ?? []).map((r) => ({ ...r, w: Math.min(r.w, railW - r.x) }))];
+	const sections = sheet.stepReader ? [sheet.stepReader.list, sheet.stepReader.text] : sheet.taskLessons ? [sheet.taskLessons.list] : [];
+	const sectionRects = sections.flatMap((part) => [...part.rects, ...part.stickyRects]);
+	const fullRects: Rect[] = (sheet.rail?.rects ?? []).map((r) => ({ ...r, w: Math.min(r.w, railW - r.x) }));
+	if (!wideTalk) fullRects.unshift(...sectionRects, ...[...sheet.rects, ...sheet.stickyRects].map((r) => ({ ...r, w: Math.min(r.w, mainW - railOff - r.x) })));
 	if (sheet.side) {
-		fullRects.push(...sheet.side.rects.map((r) => ({ ...r, x: r.x + sheet.split + 2, lane: "side" as const, w: Math.min(r.w, sideW - r.x) })));
+		fullRects.push(...sheet.side.rects.map((r) => ({ ...r, x: r.x + (wideLeft ?? sheet.split + 2), lane: "side" as const, w: Math.min(r.w, sideW - r.x) })));
 		if (sideFixedH) fullRects.push(...sheet.side.fixed!.rects.map((r) => ({ ...r, x: r.x + sheet.split + 2, y: r.y + sideBodyH, lane: "side" as const, w: Math.min(r.w, sideW - r.x) })));
 	}
 	// Home's list reaches its bar with arrows; workspace footers remain click/shortcut targets.
@@ -193,9 +202,9 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	// The bar under the page belongs to its panel: arrows reach it from the page's text, not from a list or the conversation.
 	const aboveFooterRects = (sheet.aboveFooter?.rects ?? []).filter((r) => r.y >= aboveCut).map((r) => ({ ...r, x: r.x + (sheet.chat ? 0 : 1) + railOff, y: r.y - aboveCut + headerH + mainBodyH + activityH, w: Math.min(r.w, mainW - railOff - r.x), scroll: scrollKey(pc, "main") }));
 	const activityRects = (sheet.activityRects ?? []).filter((r) => r.y >= 0 && r.y < activityH).map((r) => ({ ...r,
-		x: r.x + inset + railOff, y: r.y + headerH + mainBodyH, w: Math.min(r.w, mainW - railOff - r.x) }));
+		x: r.x + (wideLeft ?? inset + railOff), y: r.y + headerH + mainBodyH, w: Math.min(r.w, activityW - r.x) }));
 	const selectable = [...fullRects, ...activityRects, ...aboveFooterRects, ...fixedRects].filter((r) => r.w > 0 && !r.mouseOnly);
-	if (selectable.length && !selectable.some((r) => r.id === s.sel[s.place])) {
+	if ((!wideTalk || s.listFocus) && selectable.length && !selectable.some((r) => r.id === s.sel[s.place])) {
 		const order = [...selectable].sort((a, b) => a.y - b.y || a.x - b.x);
 		// Index pages start on a result, not a filter; Up still reaches the filter rows.
 		s.sel[s.place] = (sheet.bottom ? order.filter((r) => r.y === order.at(-1)!.y)[0] : listy(pc) ? order.find((r) => !r.row) ?? order[0] : order[0]).id;
@@ -208,7 +217,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		const key = part.scrollKey ?? scrollKey(pc, part.scrollAs ?? area), overlay = workspace || part.chat || name === "side" && (!!sheet.side?.chat || sheet.side?.area === "talkrail");
 		// Small terminals lose heading spacing before content, and retain the final status row.
 		const tail = rows >= 2 ? part.tailAction : undefined;
-		if (tail) rows--; // Keep a real, non-scrolling row for the local button, even on a short screen.
+		const tailGap = tail ? Math.min(part.tailGap, rows - 2) : 0;
+		if (tail) rows -= 1 + tailGap; // Keep the local button and its spacing outside the scrolling text.
 		const heading = headingRows(part, rows);
 		const stickyH = heading.length, sticky = heading.map(({ line }) => fitTo(line, width) + (overlay ? "" : " "));
 		if (area !== "talkrail" && width > 0 && rows > 0) {
@@ -242,11 +252,14 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		const oldTail = actual.navRects.filter((r) => r.message && (r.lane ?? "main") === name).at(-1)?.id;
 		if (messages.length && (!messages.some((r) => r.id === selection[key]) || following && !(reveal && s.chatFocus === name) && selection[key] === oldTail)) selection[key] = messages.at(-1)!.id;
 		const message = messages.find((r) => r.id === selection[key]);
-		const chosen = area === "steps" ? part.rects.find((r) => r.current) : part.chat && s.chatFocus === name ? message : part.rects.find((r) => !r.mouseOnly && r.id === s.sel[s.place]);
+		const firstLesson = area === "task-lessons" && before === undefined;
+		const chosen = area === "steps" ? part.rects.find((r) => r.current) : part.chat && s.chatFocus === name ? message
+			: part.rects.find((r) => !r.mouseOnly && r.id === s.sel[s.place]) ?? (firstLesson ? part.rects.find((r) => r.current) : undefined);
 		const changedStep = area === "steps" && chosen && s.scroll[`${key}:choice`] !== chosen.y;
 		if (area === "steps" && chosen) s.scroll[`${key}:choice`] = chosen.y;
-		if ((reveal || changedStep || (area === "steps" || area === "changes" || part === lower || area === "reading" && chosen?.id.startsWith("qresult:")) && (rows !== s.scroll[`${key}:rows`] || width !== s.scroll[`${key}:width`])) && chosen) {
-			if (chosen.h > rows) {
+		if ((reveal || firstLesson || changedStep || (area === "steps" || area === "changes" || part === lower || area === "reading" && chosen?.id.startsWith("qresult:")) && (rows !== s.scroll[`${key}:rows`] || width !== s.scroll[`${key}:width`])) && chosen) {
+			if (area === "task-lessons" && chosen.h > rows) first = chosen.y;
+			else if (chosen.h > rows) {
 				// A partly visible long message/question need not jump to its header or tail.
 				if (chosen.y + chosen.h <= first) first = chosen.y + chosen.h - rows;
 				else if (chosen.y >= first + rows) first = chosen.y;
@@ -295,15 +308,63 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 			? `${compositeTuiLine(line, cursor, focused.x, 1, drawW)}\x1b[0m` : line) : lines;
 		if (tail) {
 			const at = Math.min(content.length, rows);
-			painted.splice(at, 0, fitTo(tail.lines[0], drawW));
-			for (const r of tail.rects) { const hit = { ...r, x: left + r.x, y: top + at, w: Math.min(r.w, width - r.x), scroll: key }; navRects.push(hit); rects.push(hit); }
+			painted.splice(at, 0, ...Array.from({ length: tailGap }, () => fitTo("", drawW)), fitTo(tail.lines[0], drawW));
+			for (const r of tail.rects) { const hit = { ...r, x: left + r.x, y: top + at + tailGap, w: Math.min(r.w, width - r.x), scroll: key }; navRects.push(hit); rects.push(hit); }
 		}
 		return [...sticky, ...painted];
 	};
 	for (const r of sheet.headRects ?? []) if (r.y < headH) { const hit = { ...r, x: inset + r.x, y: headerH + r.y }; navRects.push(hit); rects.push(hit); }
 	const lanesH = mainBodyH - headH, lanesTop = headerH + headH;
 	let body: string[];
-	if (sheet.stepReader && lanesH >= 6) {
+	if (wideTalk && sheet.side) {
+		// Keep the conversation's side scroll key, but don't mount the hidden centre's controls or copy area.
+		body = [...lane(sheet.side, "side", wideLeft, sideW, sideBodyH), ...activity.map(line => fitTo(line, sideW))];
+		if (sheet.rail) {
+			const width = wideLeft - 1, rail = lane(sheet.rail, "main", 0, width, bodyH, headerH, "rail"), edge = p.fg("borderMuted", DIVIDER);
+			body = body.map((line, i) => `${fitTo(rail[i] ?? "", width)}${edge}${line}`);
+		}
+	} else if (sheet.taskLessons && lanesH >= 2) {
+		const { list, heading } = sheet.taskLessons, width = mainW - railOff, left = inset + railOff;
+		const cap = Math.floor(lanesH / 2), wanted = list.lines.length + 1 + Number(!!list.tailAction);
+		const listH = Math.min(cap, wanted), briefRoom = lanesH - listH, top = lanesTop + briefRoom;
+		const gap = briefRoom >= 3 ? 1 : 0, briefH = briefRoom - gap;
+		// On compact screens, keep the action reachable without taking the only lesson row.
+		if (listH < 3 && list.tailAction) {
+			list.take(list.tailAction, 0, list.lines.length, width);
+			list.add(list.tailAction.lines);
+			list.tailAction = undefined;
+		}
+		const cueRow = wanted > cap && listH >= 3 + Number(!!list.tailAction) ? 1 : 0;
+		list.sticky = [heading(width)];
+		const more = (key: string) => {
+			const first = s.scroll[key] ?? 0;
+			return { up: first > 0 ? moreCue(pc, true) : "", down: first < (s.scroll[`${key}:end`] ?? 0) ? moreCue(pc, false) : "" };
+		};
+		const right = (text: string) => fitTo("", width - W(text)) + text;
+		const brief = lane(sheet, "main", left, width, briefH, lanesTop), briefMore = more(scrollKey(pc));
+		// The separator also holds the downward cue, keeping it off the final line of text.
+		const briefHeading = headingRows(sheet, briefH).findIndex(({ line }) => !stripTerminalSequences(line).trim());
+		const briefFlags = gap ? briefHeading >= 0 ? briefMore.up : "" : briefMore.up + briefMore.down;
+		if (briefFlags) {
+			const at = Math.max(0, briefHeading);
+			brief[at] = compositeTuiLine(brief[at], briefFlags, width - W(briefFlags), W(briefFlags), width);
+		}
+		if (gap) {
+			brief.push(right((briefHeading < 0 ? briefMore.up : "") + briefMore.down));
+			const viewport = rects.find((r) => r.id === "viewport:main");
+			if (viewport) viewport.h = briefRoom;
+		}
+		const lessons = lane(list, "main", left, width, listH - cueRow, top, "task-lessons");
+		const { up, down } = more(scrollKey(pc, "task-lessons")), flags = up + (cueRow ? "" : down);
+		if (flags) {
+			const room = width - W(flags);
+			lessons[0] = listH > 1 ? heading(room) + flags : compositeTuiLine(lessons[0], flags, room, W(flags), width);
+		}
+		if (cueRow) lessons.push(right(down));
+		const viewport = rects.find((r) => r.id === "viewport:task-lessons");
+		if (viewport) viewport.h = listH;
+		body = [...brief, ...lessons];
+	} else if (sheet.stepReader && lanesH >= 6) {
 		const { list, text } = sheet.stepReader, width = mainW - railOff, left = inset + railOff;
 		const listH = Math.min(Math.max(2, list.lines.length + 1), Math.max(3, Math.floor(lanesH / 3)));
 		const trailing = text.tailAction ? 0 : 1, textH = lanesH - listH - 1 - trailing;
@@ -315,10 +376,10 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		if ((s.scroll[textKey] ?? 0) > 0) cue(listH + 2, " ↑ more ");
 		if ((!text.tailAction || W(text.tailAction.lines[0]) + 8 <= width) && (s.scroll[textKey] ?? 0) < (s.scroll[`${textKey}:end`] ?? 0)) cue(body.length - 1, " ↓ more ");
 	} else body = lane(sheet.stepReader?.text ?? sheet, "main", inset + railOff, mainW - railOff, lanesH, lanesTop, sheet.area ?? "main");
-	if (workspace) body = body.map((line) => fitTo(line, mainW - railOff));
-	body.push(...activity.map((line) => fitTo(line, mainW - railOff) + (workspace || sheet.chat ? "" : " ")),
+	if (!wideTalk && workspace) body = body.map((line) => fitTo(line, mainW - railOff));
+	if (!wideTalk) body.push(...activity.map((line) => fitTo(line, mainW - railOff) + (workspace || sheet.chat ? "" : " ")),
 		...(sheet.aboveFooter?.lines.slice(aboveCut) ?? []).map((line) => fitTo(line, mainW - railOff) + (workspace || sheet.chat ? "" : " ")));
-	if (sheet.more) {
+	if (!wideTalk && sheet.more) {
 		// While a list scrolls, "↑ more" and "↓ more" sit on the blank rows just outside it, at its right.
 		const key = scrollKey(pc, sheet.area ?? "main"), first = s.scroll[key] ?? 0, last = s.scroll[`${key}:end`] ?? 0;
 		const cue = (text: string) => p.surface(p.bold(p.fg("muted", text)), W(text), paletteFor(t).list.stripe);
@@ -327,14 +388,14 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		if (first > 0 && sheet.sticky.length <= lanesH - 1) put(sheet.sticky.length - 1, " ↑ more ");
 		if (first < last) put(lanesH + activityH, " ↓ more ");
 	}
-	if (sheet.rail) {
+	if (!wideTalk && sheet.rail) {
 		// The list owns its full-height lane, including the rows beside the card's pinned dock.
 		const width = railW + (workspace ? 1 : 0);
 		const rail = lane(sheet.rail, "main", workspace ? 0 : 1, width, lanesH + activityH + aboveFooterH, lanesTop, "rail"), edge = p.fg("borderMuted", DIVIDER);
 		body = body.map((line, i) => workspace ? `${fitTo(rail[i] ?? "", width)}${edge} ${fitTo(line, mainW - railOff)}` : `${sheet.chat ? " " : ""}${rail[i]}${edge}${line}`);
 	}
 	body.unshift(...(sheet.head ?? []).slice(0, headH).map((line) => workspace ? fitTo(line, mainW) : sheet.chat ? fitTo(` ${line}`, mainW) : fitTo(line, mainW) + " "));
-	if (sheet.side) {
+	if (!wideTalk && sheet.side) {
 		// Beside a step's card list the conversation starts level with the card, so its ] sits on the list's [ line.
 		const left = sheet.split + (workspace ? 2 : sheet.chat ? 1 : 3), side = lane(sheet.side, "side", left, sideW, sideBodyH - sideTop, headerH + sideTop, sheet.side.area ?? "side");
 		side.unshift(...Array.from({ length: sideTop }, () => " ".repeat(W(side[0] ?? ""))));
@@ -363,13 +424,15 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		}
 		const anchor = dropdown && rects.find((rect) => rect.id === dropdown.anchor && (rect.region === "page" || rect.region === "place"));
 		const bounds = anchor && dropdown && dropdownBounds(anchor, [...(dropdown.choices?.map((choice) => choice.label) ?? []), ...dropdown.options.map(([label]) => label)], w, h, headerH, footerH);
+		const scoped = s.modal.kind === "choice" ? s.modal.dialog : undefined;
+		if (scoped) out = out.map(line => t.fg("dim", stripTerminalSequences(line)));
 		const questionModal = s.modal.kind === "ask" || s.modal.kind === "grade";
 		// Questions use a fixed share of the whole Pair window, bounded by its page area.
-		const modalH = bounds ? bounds.h : questionModal ? Math.min(bodyH, Math.max(1, Math.floor(h * .55))) : bodyH;
-		const mp = painter(t, true, pageColour(s.place, s.modal)), mw = bounds ? bounds.w : Math.max(20, Math.min(isListModal(s.modal) || s.modal.kind === "action-panel" || s.modal.kind === "settings" || s.modal.kind === "work-setup" || s.modal.kind === "review" ? 110 : 76, w - 6)), card = modalCard({ ...pc, p: mp, w }, mw, modalH, nav);
+		const modalH = bounds ? bounds.h : scoped ? h - 2 : questionModal ? Math.min(bodyH, Math.max(1, Math.floor(h * .55))) : bodyH;
+		const mp = painter(t, true, pageColour(s.place, s.modal)), mw = bounds ? bounds.w : Math.max(20, Math.min(scoped?.kind === "menu" ? 64 : isListModal(s.modal) || s.modal.kind === "action-panel" || s.modal.kind === "settings" || s.modal.kind === "work-setup" || s.modal.kind === "review" ? 110 : 76, w - (scoped ? 4 : 6))), card = modalCard({ ...pc, p: mp, w }, mw, modalH, nav);
 		const selected = s.modal.kind === "form" ? s.modal.field : s.modalSel, tab = s.modal.kind === "ask" || s.modal.kind === "plan-brief" ? s.modal.tab : undefined;
 		const state = { top: s.scroll.modal ?? 0, end: 0, rows: 0, choice: s.scroll.modalChoice, tab: s.scroll.modalTab };
-		const shown = modalViewport(mp, card, mw, modalH, state, { choice: selected, tab, owner: bounds ? undefined : s.modal,
+		const shown = modalViewport(mp, card, mw, modalH, state, { choice: selected, tab, owner: bounds ? undefined : s.modal, revealOnResize: !!scoped,
 			target: s.modal.kind === "form" && selected < 2 ? `field:${selected}` : `opt:${s.modal.kind === "form" ? selected - 2 : s.modalSel}`,
 			reveal: s.reveal, caret: s.reveal && (s.modal.kind === "form" || s.modal.kind === "work-setup" || s.modal.kind === "ask" && !!s.modal.input),
 			minBodyRows: questionModal ? modalH : undefined,
@@ -379,7 +442,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		if (tab === undefined) delete s.scroll.modalTab; else s.scroll.modalTab = tab;
 		s.modal.controlsRect = [...card.rects, ...(card.fixed?.rects ?? [])];
 		if (isListModal(s.modal)) { s.modal.top = state.top; s.modal.rows = state.rows; }
-		const ch = shown.lines.length, row = bounds ? bounds.y : headerH + Math.floor((bodyH - ch) / 2), col = bounds ? bounds.x : Math.floor((w - mw) / 2);
+		const ch = shown.lines.length, row = bounds ? bounds.y : scoped ? Math.floor((h - ch) / 2) : headerH + Math.floor((bodyH - ch) / 2), col = bounds ? bounds.x : Math.floor((w - mw) / 2);
 		// Selection/copy belongs to the visible body, never the pinned frame or another page.
 		areas.splice(0, areas.length, textArea({ key: `modal:${s.modal.kind}:${"title" in s.modal ? s.modal.title : ""}`, scroll: actual.error ? "error" : "modal",
 			x: col, y: row + shown.bodyY, w: mw, h: shown.bodyH, top: state.top, inset: 0 }, card.lines, copyText));

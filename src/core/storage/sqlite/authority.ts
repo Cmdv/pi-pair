@@ -45,7 +45,7 @@ export function captureSqliteBinding(db: DatabaseSync, session: Pick<RequestBind
 		if (!valid(contextSchema, context) || context.id !== contextId) throw new InvalidWorkspace("invalid SQLite context authority row.");
 		binding.contextId = context.id; binding.workEpoch = work.authorityEpoch;
 		const taskId = context.binding.kind === "plan-task" ? context.binding.taskId : undefined;
-		if (work.planId && (taskId || input.operation === "implement" || input.operation === "guide" || input.operation === "append")) {
+		if (work.planId && (taskId || input.operation === "implement" || input.operation === "implement-step" || input.operation === "implement-task" || input.operation === "guide" || input.operation === "append")) {
 			const plan = readPlan(work.planId), task = taskId && plan.tasks.find((item) => item.id === taskId);
 			binding.planSnapshot = { planId: plan.id, revision: plan.revision, ...(task ? { taskId: task.id, taskHash: taskHash(task) } : {}) };
 		}

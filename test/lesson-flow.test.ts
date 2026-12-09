@@ -67,7 +67,7 @@ for (const owner of ["goal", "outline", "plan"] as const) test(`native Next pers
 	assert.ok(saved.read![record.id].includes(lessonReadKey(read)));
 });
 
-for (const outline of [false, true]) test(`Complete task counts unread steps without advancing the path (${outline ? "Work outline" : "Plan tasks"})`, async (t) => {
+for (const outline of [false, true]) test(`Mark task completed counts remaining lessons without advancing the path (${outline ? "Work outline" : "Plan tasks"})`, async (t) => {
 	const e = await learning(t, { approach: "explain", outline }), { h } = e;
 	await e.save((w) => planPath(w, e.task, 0, "Two readings", [], ["First reading", "Second reading"].map((title) => ({ title, expectation: "read" }))));
 	const done = () => e.task ? e.record().completedTasks?.includes(e.task) : undefined;
@@ -75,11 +75,12 @@ for (const outline of [false, true]) test(`Complete task counts unread steps wit
 		await e.save((w) => teachStep(w, e.task, e.path()!.revision, e.step().id, [{ title: "Read", body: "A concrete example." }]));
 		await e.save((w) => readNext(w, e.task, e.path()!.revision));
 	};
-	h.key("c"); assert.match(h.text(), /2 steps unread\. Complete the task anyway\?/); assert.ok(!done());
-	h.key(KEY.right); h.key(KEY.enter); await h.turn(); assert.ok(!done()); assert.equal(e.path()!.position, 0);
-	await readOne(); h.key("c"); assert.match(h.text(), /1 step unread\. Complete the task anyway\?/);
-	if (outline) { h.key(KEY.enter); await h.turn(); assert.equal(e.path()!.position, 1); }
-	else { h.key(KEY.esc); await readOne(); h.key("c"); await h.turn(); assert.equal(e.path()!.position, 2); }
+	await h.pick("Manage task"); await h.pick("Mark task completed", true);
+	assert.match(h.text(), /2 Lessons remain/); assert.ok(!done());
+	h.key(KEY.enter); await h.turn(); assert.ok(!done()); assert.equal(e.path()!.position, 0); h.key(KEY.esc);
+	await readOne(); await h.pick("Manage task"); await h.pick("Mark task completed", true); assert.match(h.text(), /1 Lesson remains/);
+	if (outline) { await h.pick("Mark task completed", true); assert.equal(e.path()!.position, 1); }
+	else { h.key(KEY.esc); h.key(KEY.esc); await readOne(); await h.pick("Manage task"); await h.pick("Mark task completed", true); await h.pick("Mark task completed", true); assert.equal(e.path()!.position, 2); }
 	assert.equal(done(), true); assert.equal(e.record().status, "open"); assert.deepEqual(h.errors, []);
 });
 
@@ -100,26 +101,24 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 	assert.equal(h.result("path")?.isError, false); assert.equal(path().position, 0); assert.deepEqual(e.work().cards, {});
 	await h.say("Why can another binding keep the old value?", [{ type: "text", text: "The two associations are independent." }]); assert.equal(path().position, 0);
 
-	// Next opens the untaught Lesson. Only the user's Write lesson requests teaching.
-	h.key("o"); const turnsBeforeCode = h.state.contracts.length; h.click("Next lesson", true); await h.turn();
-	assert.equal(path().position, 1); assert.equal(current().state, "untaught"); assert.equal(h.state.contracts.length, turnsBeforeCode);
+	// Explicit Next opens and prepares the new Lesson in one action.
+	e.go("Open step");
 	h.state.script = [[call("code-teaching", "pair_lesson", { action: "teach", cards: [{ title: "Lesson", body: "Apply rebinding while preserving the other association. Implementation is a separate request." }] })],
 		[call("read-source", "read", { path: "a.txt" })], [call("guidance", "pair_card", { path: "a.txt", start_line: 1, text: "Change one binding while preserving the other association.", kind: "guidance" })],
 		async () => [call("link", "pair_lesson", { action: "code", card: Object.values(e.work().cards)[0].id, expect: ["Changes one binding and keeps the other."] })], []];
-	await h.settledRequest("write coding lesson", () => h.click("Write lesson", true)); assert.equal(path().position, 1); assert.equal(h.result("link")?.isError, false);
+	await h.settledRequest("prepare coding lesson", () => h.click("Next lesson", true)); assert.equal(path().position, 1); assert.equal(h.result("link")?.isError, false);
 	assert.deepEqual(current().steps.map((step) => step.kind), ["read", "try"]);
 	const original = structuredClone(Object.values(e.work().cards)[0]);
 	h.write("a.txt", "saved application preserving the other binding\n");
 	// A passing check settles evidence but only explicit Next asks for step 3.
 	h.state.script = [[call("assess", "pair_lesson", { action: "assess", passed: true, feedback: "The saved artifact changes one association independently." })], []];
-	e.code(); await until(() => h.text().includes("Saved change found in a.txt.")); await h.settledRequest("check saved code", () => h.key("k")); assert.equal(code().attempts.at(-1)?.state, "passed");
-	assert.equal(path().position, 1); const turnsBeforePrediction = h.state.contracts.length;
-	h.click("Next lesson", true); await h.turn(); assert.equal(path().position, 2); assert.equal(current().state, "untaught");
-	assert.equal(h.state.contracts.length, turnsBeforePrediction);
+	e.code(); await until(() => h.text().includes("Saved change detected.")); await h.settledRequest("check saved code", () => h.key("k")); assert.equal(code().attempts.at(-1)?.state, "passed");
+	assert.equal(path().position, 1);
 	h.state.script = [[call("prediction", "pair_lesson", { action: "teach", content: [{ kind: "read", title: "Lesson", body: "Predict which association survives." }] })], [call("question", "pair_lesson", { action: "question", question: {
 		text: "Which association changes when x is rebound?", correct: 1, options: [{ text: "Both associations", feedback: "Rebinding does not mutate both associations." }, { text: "Only x's association", feedback: "Only the rebound name changes; the other association survives." }],
 	} })], []];
-	await h.settledRequest("write prediction lesson", () => h.click("Write lesson", true));
+	await h.settledRequest("prepare prediction lesson", () => h.click("Next lesson", true));
+	assert.equal(path().position, 2);
 	assert.equal(h.result("question")?.isError, false); assert.equal(code().attempts.at(-1)!.state, "passed");
 	assert.deepEqual(e.work().cards[original.id].code, original.code); assert.deepEqual(e.work().cards[original.id].baselines, original.baselines);
 	assert.equal(Object.values(e.record().evidence).find((item) => item.kind === "code")!.authorship, "unknown");

@@ -121,7 +121,7 @@ function workStep(c: Ctx, nav: Nav): Step {
 	const allowed = workActions(c), labels = workActions(c, false), busy = workBusy(c), has = (label: string) => allowed.includes(label);
 	const chatNote = has("Reopen work") ? "Choose Continue Work if you want to make more changes."
 		: has("View task plan") ? "Accept its outline and brief before starting. Choose Consult task Plan to review it."
-		: has("Reopen task") ? has("Finish Work") ? "All tasks are done. Choose Finish Work, or Continue task to make more changes." : "Choose another task, or Continue task to make more changes."
+		: has("Reopen task") ? has("Finish Work") ? "All tasks are done. Choose Finish Work, or Reopen task to make more changes." : "Choose another task, or Reopen task to make more changes."
 		: has("Check my changes") ? "Write and save your code, then choose Check my changes. Ask here if you are stuck." : undefined;
 	const checkReason = actualShell(c.shell).editor.unavailable("buffer_state");
 	return { title: "", lines: [], hideStatus: true, chatNote, labels, reasons: { "Check my changes": checkReason, ...(busy && labels.includes("Start task") ? { "Start task": "Begin task once Pi has finished the current request." } : {}) }, disabled: labels.filter((label) => !allowed.includes(label) || label === "Check my changes" && !!checkReason),

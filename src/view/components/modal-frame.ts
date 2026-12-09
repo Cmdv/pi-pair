@@ -37,7 +37,7 @@ export function contentViewport(p: Paint, lines: string[], width: number, rows: 
 		: height(lines, state.rows).map((line) => fitTo(line, width));
 }
 /** A dialog's frame is page-coloured with a bold title on the left and a dim hint on the right; an open menu's frame is amber. */
-export type FrameTone = "pageBorder" | "controlFocus";
+export type FrameTone = "pageBorder" | "controlFocus" | "borderMuted";
 /** One quiet inset rule, in the same cells as the action row (width excludes any frame edges). */
 export const footerRule = (p: Paint, width: number) => ` ${p.fg("borderMuted", "─".repeat(Math.max(0, width - 2)))}`;
 /** `aboveFooter` holds pinned context; `fixed` holds actions. Menus with no actions get only the bottom edge. */
@@ -63,7 +63,7 @@ export function modalBox(p: Paint, body: Sheet, width: number, opts: { title?: s
 // A controller keeps its frame when its content shrinks; a resize starts a fresh measurement.
 const frameSizes = new WeakMap<object, { width: number; available: number; height: number }>();
 export function modalViewport(p: Paint, card: Sheet, width: number, maxHeight: number, state: ViewportState,
-	opts: { choice?: number; target?: string; tab?: number; reveal?: boolean; caret?: boolean; bar?: Scrollbar; redraw?: () => void; activity?: boolean; progress?: boolean; minBodyRows?: number; owner?: object } = {}) {
+	opts: { choice?: number; target?: string; tab?: number; reveal?: boolean; caret?: boolean; bar?: Scrollbar; redraw?: () => void; activity?: boolean; progress?: boolean; minBodyRows?: number; owner?: object; revealOnResize?: boolean } = {}) {
 	const available = Math.max(0, Math.floor(maxHeight)), edge = card.edge ?? "pageBorder";
 	// At tiny heights retain the outer edges first, then at least one content row.
 	const bottomCount = Math.min(card.fixed?.lines.length ?? 0, Math.max(0, available - 2));
@@ -77,8 +77,9 @@ export function modalViewport(p: Paint, card: Sheet, width: number, maxHeight: n
 	frameSizes.set(owner, { width, available, height: Math.min(available, frameHeight) });
 	const rows = Math.min(Math.max(0, frameHeight - head.length - fixed.length), Math.max(0, available - head.length - fixed.length));
 	if (opts.tab !== state.tab) { state.top = 0; state.choice = undefined; }
-	const reveal = opts.reveal || state.choice !== undefined && state.choice !== opts.choice;
-	const focus = card.rects.find((r) => r.id === opts.target);
+	const reveal = opts.reveal || opts.revealOnResize && (!previous || previous.width !== width || previous.available !== available) || state.choice !== undefined && state.choice !== opts.choice;
+	const target = card.rects.find((r) => r.id === opts.target);
+	const focus = target?.revealFrom !== undefined && target.y + target.h - target.revealFrom <= rows ? { y: target.revealFrom, h: target.y + target.h - target.revealFrom } : target;
 	// Strip only the outer edges before scrolling, then restore them around every body row.
 	// sliceByColumn preserves styles and wide cells; a body never scrolls its surrounding box.
 	const body = contentViewport(p, card.lines.map((line) => sliceByColumn(line, 1, Math.max(0, width - 2), true)), width - 2, rows, state,

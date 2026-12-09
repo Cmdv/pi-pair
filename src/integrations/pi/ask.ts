@@ -141,9 +141,8 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 					`${theme.fg("muted", `${safeText(label)}:`)} ${answers[i] ? safeText(answers[i].answer) : theme.fg("warning", "skipped")}`), ""];
 				const current = answers[tab];
 				if (tabbed) body.sticky = wrap(`← ${tabs.join(" ")} →`, width - 2);
-				body.add([p.bold(safeText(question?.question ?? "Check user answers")), "",
-					...(question?.context ? [...safeText(question.context).split("\n").map((line) => p.fg("muted", line)), ""] : []),
-					...review].flatMap((line) => wrap(line, inner)).map((line) => ` ${line}`));
+				body.add([...(question?.context ? [...safeText(question.context).split("\n").map((line) => p.fg("muted", line)), ""] : []),
+					p.bold(safeText(question?.question ?? "Check user answers")), "", ...review].flatMap((line) => wrap(line, inner)).map((line) => ` ${line}`));
 				if (typing) body.add([p.fg("muted", "Your answer"), ...inputField(theme, typing, inner, focused, "", { box: true })].map((line) => ` ${line}`));
 				else if (question) for (const [i, text] of rows().entries()) {
 					const own = i === question.options.length, typed = current?.typed && own ? ` ${current.answer}` : "";
@@ -154,7 +153,8 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 				}
 				const hint = typing ? "Enter to answer · Shift+Enter new line · Esc to go back" : `↑↓ row · Enter select · ${tabbed ? "Tab/←→ question · " : ""}Esc cancel`;
 				body.aboveFooter = new Sheet(); body.aboveFooter.add(wrap(p.fg("dim", hint), inner).map((line) => ` ${line}`));
-				body.fixed = dialogRow({ p }, question ? typing ? ["Answer", "Back"] : ["Cancel"] : SUBMIT, question ? -1 : row, width - 2);
+				const ready = !question && answers.every(Boolean) ? SUBMIT[0] : undefined;
+				body.fixed = dialogRow({ p }, question ? typing ? ["Answer", "Back"] : ["Cancel"] : SUBMIT, question ? -1 : row, width - 2, [], 0, ready);
 				// Submit-tab buttons keep their normal option indices. On answer tabs the footer mirrors Enter/Esc.
 				if (question) body.fixed.rects.forEach((r, i) => {
 					r.id = `ask-action:${i}`; r.act = typing && i === 0 ? () => this.handleInput("\r") : () => this.handleInput("\x1b");

@@ -142,11 +142,10 @@ export function questionPane(c: Ctx, m: Ask, width: number, nav: Nav, focused = 
 	const count = `${m.tab + 1}/${n}`, star = q.recommended === undefined ? "" : inner >= 13 + W(count) + 3 ? "★ recommended" : "★";
 	const titleW = Math.max(1, inner - (star ? W(star) + 1 : 0)), label = truncateToWidth(safeText(q.label).replace(/\s+/g, " "), Math.max(0, Math.min(TITLE_W, titleW - W(count) - 1)), "…");
 	detail.add([spread(p.bold(p.fg("pageHeading", fitTo(label ? `${label} ${count}` : count, titleW).trimEnd())), star ? p.fg("muted", star) : "", inner)]);
-	// Short background leads into the question; a long one (a proposed change, say) follows it, so the decision stays in view.
-	const long = !!q.context && safeText(q.context).split("\n").flatMap((line) => wrap(line, inner)).length > 3;
-	if (q.context && !long) text(q.context, "muted", p.italic);
+	if (q.context) text(q.context, "muted", p.italic);
+	const promptStart = detail.lines.length;
 	text(q.question, "text", p.bold);
-	if (q.context && long) { detail.add([""]); text(q.context, "muted", p.italic); }
+	const promptH = detail.lines.length - promptStart;
 	const bounded = modalHeight !== undefined && !m.reviewOnly;
 	if (!bounded) detail.add([""]);
 	const renderAnswers = () => answerRows(c, nav, m, inner, focused, modalHeight);
@@ -159,7 +158,9 @@ export function questionPane(c: Ctx, m: Ask, width: number, nav: Nav, focused = 
 	if (saving(m, m.tab)) text("Saving this answer to the Plan…");
 	if (!m.inline && m.saved && !m.reviewOnly && m.answers.every(Boolean) && !m.answers.some((_, i) => saving(m, i)))
 		text(unsent.size ? `${plural(unsent.size, "answer")} not submitted yet` : "All submitted. Change an answer to submit it again.");
-	sheet.fixed = m.inline ? submitRow(c, m, width, focused) : dialogRow(c, foot(m), s.modalSel, width, submitReady(m) ? [] : ["Submit answers"], footerAt(m));
+	const ready = submitReady(m);
+	sheet.fixed = m.inline ? submitRow(c, m, width, focused, ready)
+		: dialogRow(c, foot(m), s.modalSel, width, ready ? [] : ["Submit answers"], footerAt(m), ready ? "Submit answers" : undefined);
 	const x = listW + 3, divider = p.fg("borderMuted", "│"), margin = " ".repeat(listW + 1) + divider + " ";
 	if (bounded) {
 		// Reserve both frame edges, footer rule and action row before allocating text and answer space.
@@ -167,7 +168,11 @@ export function questionPane(c: Ctx, m: Ask, width: number, nav: Nav, focused = 
 		const room = Math.max(2, modalHeight - 3 - sheet.fixed.lines.length);
 		sheet.sticky.length = room >= 6 ? 1 : 0;
 		const pickH = Math.min(picks.lines.length, Math.max(1, room - sheet.sticky.length - 1));
-		const textH = Math.max(1, room - sheet.sticky.length - pickH);
+		const textRoom = Math.max(1, room - sheet.sticky.length - pickH);
+		// Keep the question above its choices while the blurb scrolls, if the heading and some blurb still fit.
+		// Otherwise let the question scroll with the blurb so a wrapped prompt is never clipped away.
+		const pinnedPrompt = q.context && promptH + 2 <= textRoom ? detail.lines.splice(promptStart, promptH) : [];
+		const textH = textRoom - pinnedPrompt.length;
 		// Keep the outer frame fixed as questions trade space between text and answers.
 		sheet.minBodyRows = textH;
 		m.textOverflows = detail.lines.length > textH;
@@ -192,10 +197,11 @@ export function questionPane(c: Ctx, m: Ask, width: number, nav: Nav, focused = 
 		while (sheet.lines.length < Math.min(n, textH)) sheet.add([""]);
 		if (m.textOverflows) sheet.place("question-text", 0, x, inner, detail.lines.length, () => { if (!m.input) focus(s, m, READ_TEXT); });
 		const dock = sheet.aboveFooter = new Sheet(), view = viewportState();
+		dock.add(pinnedPrompt.map(line => margin + line));
 		dock.add(contentViewport(p, picks.lines, inner, pickH, view, { focus: picks.rects.find(r => r.id === `opt:${s.modalSel}`), reveal: true, caret: !!m.input }).map(line => margin + line));
 		for (const r of picks.rects) {
 			const start = Math.max(r.y, view.top), end = Math.min(r.y + r.h, view.top + pickH);
-			if (start < end) dock.rects.push({ ...r, x: x + r.x, y: start - view.top, h: end - start });
+			if (start < end) dock.rects.push({ ...r, x: x + r.x, y: pinnedPrompt.length + start - view.top, h: end - start });
 		}
 		return sheet;
 	}
@@ -223,22 +229,22 @@ export function gradedQuestionPane(c: Ctx, q: GradedQuestion, width: number, cho
 	if (q.attempt) {
 		const y = sheet.lines.length;
 		text(q.attempt.correct ? "Correct." : "Not correct.", (line) => p.bold(p.fg(q.attempt!.correct ? "success" : "danger", line)));
-		text(q.options.find((option) => option.id === q.attempt!.choice)?.feedback ?? "");
 		if (!q.attempt.correct) text(`Answer: ${q.options.find((option) => option.id === q.correct)?.text ?? ""}`, (line) => p.bold(p.fg("text", line)));
+		text(q.options.find((option) => option.id === q.attempt!.choice)?.feedback ?? "");
 		sheet.place(`qresult:${q.id}`, y, 0, width, 1); sheet.rects.at(-1)!.reading = true;
 	} else text(pending ? "Saving your answer…" : editable ? "Choose one answer. One attempt; Enter, Space or click submits." : "This saved Question is read-only.");
 	sheet.lines = sheet.lines.map((line) => p.surface(fitTo(line, width), width, fill));
 	return sheet;
 }
 /** Under saved Plan questions: Submit answers and how many are waiting, or, once every answer is submitted, how to change one. */
-function submitRow(c: Ctx, m: Ask, width: number, focused: boolean): Sheet {
+function submitRow(c: Ctx, m: Ask, width: number, focused: boolean, ready: boolean): Sheet {
 	const { p, s } = c, sheet = new Sheet(), labels = foot(m), unsent = m.unsent?.().length ?? 0, left = m.answers.filter((answer) => !answer).length;
 	// Read-only while the task is being drafted (or the Plan isn't open): say what is waiting, not how to change it.
 	if (!labels.length) {
 		const status = !m.reviewOnly ? "All submitted. Change an answer to submit it again." : [unsent ? `${plural(unsent, "answer")} not submitted yet` : left ? `${left} still to answer` : "All submitted.", m.blocked?.()].filter(Boolean).join(" · ");
 		sheet.add(wrap(p.fg("dim", status), Math.max(1, width - 2)).map((line) => ` ${line}`)); return sheet;
 	}
-	const ready = submitReady(m), row = chipRow(p, [{ label: labels[0], focused: focused && s.modalSel === footerAt(m), disabled: !ready }], width);
+	const row = chipRow(p, [{ label: labels[0], focused: focused && s.modalSel === footerAt(m), disabled: !ready, ready }], width);
 	const why = !left ? m.blocked?.() : undefined;
 	const note = [unsent ? `${p.bold(p.fg("warning", "●"))} ${p.fg("muted", `${plural(unsent, "answer")} not submitted yet`)}` : left ? p.fg("dim", `${left} still to answer`) : "", why ? p.italic(p.fg("dim", why)) : ""].filter(Boolean).join(p.fg("dim", " · "));
 	const line = row.lines[0] ?? " ", fits = W(line) + 2 + W(note) <= width;

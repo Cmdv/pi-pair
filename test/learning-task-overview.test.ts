@@ -33,11 +33,12 @@ for (const outline of [false, true]) test(`${outline ? "outline" : "Plan"} learn
 	assert.equal(data.rows[1].steps, 0); assert.equal(data.rows[1].fresh, 0);
 	assert.match(h.text(), /Lessons[\s\S]*0\/2 done · 6 steps/); assert.match(h.text(), /6 steps · 2 to do · 5 new/);
 	assert.match(h.text(), /Not taught yet/); assert.match(h.text(), /Task chat/); assert.match(h.text(), outline ? /Explain and apply the binding/ : /First paragraph/);
-	assert.doesNotMatch(h.text(), /PRIVATE_TRY_KEY|OTHER_FEEDBACK|Lesson discussion|Step discussion/);
-	h.key(KEY.right); h.key(KEY.down); assert.match(h.text(), /Finish the current lesson/);
+	assert.doesNotMatch(h.text(), /PRIVATE_TRY_KEY|OTHER_FEEDBACK|Lesson discussion|Step discussion|Show me this lesson|Show me this task|Open lesson/);
+	h.key(KEY.right); h.key(KEY.down); assert.match(h.text(), /▌ ○ 2  Compare another case.*Later/);
 	h.key(KEY.up); h.key(KEY.enter); assert.match(pairText(h).split("\n")[2], /^ Work → Task → Lesson\s*$/); h.key(KEY.esc);
 	h.click("2  Compare another case");
-	assert.match(h.text(), /Finish the current lesson/); assert.match(pairText(h).split("\n")[2], /^ Work → Task\s*$/);
+	assert.match(h.text(), /▌ ○ 2  Compare another case.*Later/); assert.doesNotMatch(h.text(), /Finish the current lesson/);
+	assert.match(pairText(h).split("\n")[2], /^ Work → Task\s*$/);
 	h.key(KEY.enter); assert.match(pairText(h).split("\n")[2], /^ Work → Task\s*$/, "a future row highlights but never enters");
 	h.click("1  Trace and apply"); assert.match(pairText(h).split("\n")[2], /^ Work → Task → Lesson\s*$/); assert.match(h.text(), /Step 1 chat/);
 	assert.doesNotMatch(h.text(), /Task chat|PRIVATE_TRY_KEY|OTHER_FEEDBACK/);
@@ -48,6 +49,7 @@ for (const outline of [false, true]) test(`${outline ? "outline" : "Plan"} learn
 	const { cwd, planId } = h; await h.close(); const reopened = await harness(t, { reopen: { cwd, planId, workId: e.id } });
 	await open(reopened, e.id); reopened.key("l");
 	assert.match(reopened.text(), /Task chat/); assert.match(reopened.text(), /0\/2 done · 6 steps/); assert.match(reopened.text(), /6 steps · 2 to do · 5 new/);
+	assert.doesNotMatch(reopened.text(), /Show me this lesson|Show me this task|Open lesson/);
 	assert.deepEqual(workspace.workRecord(cwd, e.id), before); assert.equal(reopened.state.contracts.length, 0); assert.deepEqual(reopened.errors, []);
 });
 
@@ -64,7 +66,7 @@ for (const outline of [false, true]) test(`${outline ? "outline" : "Plan"}: past
 	assert.match(h.text(), /Task discussion only/);
 	const reply = e.record().history.find((row) => row.text === "Task discussion only.")!;
 	assert.equal(reply.contextId, path.contextId); assert.equal(reply.lesson, undefined); assert.equal(reply.step, undefined);
-	await h.pick("Complete task", true);
+	await h.pick("Manage task"); await h.pick("Mark task completed", true); await h.pick("Mark task completed", true);
 	assert.ok(e.record().completedTasks?.includes(e.task!)); assert.equal(e.record().status, "open"); assert.deepEqual(e.work().lessonPath, path);
 	assert.match(h.text(), /Done/); assert.deepEqual(h.errors, []);
 });
@@ -94,8 +96,9 @@ for (const appearance of ["dark", "light"] as const) test(`Task overview uses pr
 		h.resize(height); const lines = h.draw(width), text = lines.map(stripTerminalSequences).join("\n");
 		assert.ok(lines.length <= height); assert.ok(lines.every((line) => visibleWidth(line) <= width), `${width}×${height}`);
 		assert.match(text, /Tasks/); assert.match(text, /Lessons.*0\/2 done · 6 steps/); assert.match(text, /Task chat/);
-		assert.match(text, /2 to do/); assert.match(text, /5 new/); assert.match(text, /1 read · 1 code/); assert.match(text, /2 try · 2 question/);
-		assert.match(text, /Not taught yet/); assert.match(text, /Complete task/); assert.match(text, /Manage Work/);
+		assert.match(text, /2 to do/); assert.match(text, /5 new/); assert.match(text, /1 read · 1 code/); assert.match(text, /2 exercise · 2 question/);
+		assert.match(text, /Not taught yet/); assert.match(text, /Manage task/); assert.match(text, /Manage Work/);
+		assert.doesNotMatch(text, /Show me this lesson|Show me this task|Open lesson/);
 		// The three lanes share a heading row; the selected Lesson block has the same focus fill in both themes.
 		const heads = lines.map(stripTerminalSequences).find((line) => line.includes("Task chat"))!;
 		assert.match(heads, /Tasks[\s\S]*First[\s\S]*Task chat/);

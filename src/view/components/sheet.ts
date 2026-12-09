@@ -28,6 +28,8 @@ export function copyText(line: string, _row?: number): string {
 }
 export class Sheet {
 	lines: string[] = []; rects: Rect[] = []; side?: Sheet; fixed?: Sheet; split = 0; bottom = false; chat = false;
+	/** The side conversation replaces the centre, starting just after the rail (or at column zero). */
+	wideTalkLeft?: number;
 	/** Work's message geometry and on-demand rows; never flatten into `lines` during paint. */
 	virtual?: Pick<import("../conversation/window.ts").ConversationWindow, "length" | "slice" | "align" | "warm" | "copyLines">;
 	/** Reserve rows for a separately scrolling lower side section, including its sticky heading. Defaults to fitting its content. */
@@ -44,6 +46,8 @@ export class Sheet {
 	sticky: string[] = []; stickyRects: Rect[] = [];
 	/** Local single-row action: after the text if it fits, otherwise anchored below its viewport. */
 	tailAction?: Sheet;
+	/** Blank rows before the local action, reduced only to retain a content row on tiny panes. */
+	tailGap = 0;
 	/** Rows above the main lane and its rail, as wide as both. */
 	head?: string[]; headRects?: Rect[];
 	/** Card detail rows in this lane; a visible title or a chat overlay is not a detail receipt. */
@@ -60,10 +64,12 @@ export class Sheet {
 	scrollKey?: string;
 	/** A compact Step list above a separately scrolling reading pane (Learning only). */
 	stepReader?: { list: Sheet; text: Sheet };
+	/** The Task's saved Lessons, pinned below its brief and scrolled independently. */
+	taskLessons?: { list: Sheet; heading: (width: number) => string };
 	/** Reserved modal body space, independent of actual content and its scroll range. */
 	minBodyRows?: number;
 	/** A framed modal's edge colour, redrawn around every scrolled row. */
-	edge?: "pageBorder" | "controlFocus";
+	edge?: "pageBorder" | "controlFocus" | "borderMuted";
 	/** A short dim key hint at the right of the shell's trail row, left out when it doesn't fit (Home only). */
 	hint?: string;
 	/** Show "↑ more"/"↓ more" on the rows just outside a scrolled list: the sticky's last blank row and `aboveFooter`'s first. */
@@ -135,7 +141,7 @@ export const diff = (c: Pick<Ctx, "p" | "w">, text: string, w = c.w) => text.spl
 /** Maximum pinned page-bar height, leaving at least three rows for the page. */
 export const pageBarRoom = (pageRows = Infinity) => Math.max(0, pageRows - 3);
 /** Page and card actions share their paint. Footer navigation can still be mouse/shortcut-only. */
-export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: string) => void, opts: { reserved?: string[]; keys?: Record<string, string>; id?: string; chosen?: string; lead?: string; noKeys?: boolean; plain?: boolean; focusable?: boolean; disabled?: readonly string[]; pageBar?: boolean } = {}) {
+export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: string) => void, opts: { reserved?: string[]; keys?: Record<string, string>; id?: string; chosen?: string; lead?: string; noKeys?: boolean; plain?: boolean; focusable?: boolean; disabled?: readonly string[]; ready?: string; pageBar?: boolean } = {}) {
 	const bound = Object.fromEntries(Object.entries(opts.keys ?? {}).filter(([label]) => labels.includes(label)));
 	const auto = opts.noKeys ? new Map<string, number>() : hotkeys(labels.filter((l) => !bound[l]), [...(opts.reserved ?? []), ...Object.values(bound)]);
 	const focusable = opts.focusable ?? !opts.plain;
@@ -146,7 +152,7 @@ export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: strin
 		const initial = key && /^[a-z]$/.test(key) ? [...label.matchAll(/\b[a-z]/gi)].find(m => m[0].toLowerCase() === key)?.index
 			?? (label.toLowerCase().includes(key) ? label.toLowerCase().indexOf(key) : undefined) : undefined;
 		return { id, label, focused: focusable && isOn(c, id), keyAt: initial, prefixKey: initial !== undefined ? undefined : key && /^[A-Z]$/.test(key) ? `⇧${key}` : key,
-			key, disabled: opts.disabled?.includes(label), selected: opts.chosen === undefined ? undefined : opts.chosen === label };
+			key, disabled: opts.disabled?.includes(label), ready: label === opts.ready, selected: opts.chosen === undefined ? undefined : opts.chosen === label };
 	});
 	const row = chipRow(c.p, items, c.w, opts.lead ? fitTo(` ${c.p.fg("muted", opts.lead)}`, 12) : opts.lead === "" || opts.id === "foot" || opts.id === "reserve" ? "" : " ");
 	// Measure the gap with the buttons so wrapping, mouse targets and scrolling all agree.

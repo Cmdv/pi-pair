@@ -34,8 +34,8 @@ for (const goal of [true, false]) test(`${goal ? "standalone goal" : "mixed Plan
 		assert.equal(record().outline, undefined); assert.equal(Object.keys(record().contexts).length, 1); assert.deepEqual(h.snapshot().plans, {});
 		assert.match(h.text(), /Goal chat/); assert.doesNotMatch(h.text(), /→ Task|Complete task/);
 	} else {
-		await h.pick("2  Second"); await h.pick("Turn learning off for this task", true);
-		await h.pick("1  First"); assert.equal(h.state.contracts.length, 0);
+		await h.edit(s => s.setTaskFocus({ workId, revision: record().revision }, "2", "build"));
+		await h.pick("2  Second"); await h.pick("1  First"); assert.equal(h.state.contracts.length, 0);
 	}
 	const reason = "A length field tells me where the next header starts.";
 	await h.say(reason, [said("We can test that prediction.")]);
@@ -45,7 +45,7 @@ for (const goal of [true, false]) test(`${goal ? "standalone goal" : "mixed Plan
 	const before = store.loadWork(cwd, workId), legacy = planPath(before, before.selection, 0, "Apply the length prediction", [root.id], steps);
 	await h.edit((storage) => storage.saveLocal(scope(storage, workId), store.localDelta(before, legacy)));
 	h.state.script = [[lesson("first", { action: "teach", title: "Boundaries", body: "Lengths delimit fields." })], []];
-	if (!goal) h.key("o"); h.click("Write lesson", true);
+	if (!goal) h.click("1  Read lengths"); h.click("Start lesson", true);
 	await until(() => !!h.result("first") && !h.session.isStreaming); await h.turn(); ok("first");
 	if (!goal) assert.match(h.text(), /Lessons[\s\S]*Read lengths/);
 	assert.match(h.text(), /Lengths delimit fields/); assert.doesNotMatch(h.text(), /Cards \(|References/); assert.equal(path().position, 0);
@@ -60,7 +60,7 @@ for (const goal of [true, false]) test(`${goal ? "standalone goal" : "mixed Plan
 	assert.equal(record().cards[h.result("reference").details.card.id].step, part().id);
 	if (!goal) {
 		h.key(KEY.esc); h.click("3  Compare headers"); assert.match(h.text(), /Lessons[\s\S]*1\/3 done/); h.click("1  Read lengths");
-		for (const key of ["o", KEY.enter]) { h.key(KEY.esc); h.key(key); assert.match(h.text(), /Boundaries/); assert.doesNotMatch(h.text(), /References/); }
+		for (const enter of [() => h.click("1  Read lengths"), () => h.key(KEY.enter)]) { h.key(KEY.esc); enter(); assert.match(h.text(), /Boundaries/); assert.doesNotMatch(h.text(), /References/); }
 		h.key(KEY.esc); h.click("2  Apply lengths"); assert.doesNotMatch(h.text(), /Step info/);
 	}
 	assert.match(h.text(), /Compare two lengths/); assert.doesNotMatch(h.text(), /→ Cards/);
@@ -81,10 +81,10 @@ for (const goal of [true, false]) test(`${goal ? "standalone goal" : "mixed Plan
 	h.key(">"); assert.match(h.text(), /LESSON_REPLY/); h.key(">"); assert.match(h.text(), /Example: Original/); assert.doesNotMatch(h.text(), /LESSON_REPLY/);
 	const heldCard = h.block("release", [said("MEMBER_REPLY"), append("from-card", "Length Y")]);
 	h.state.script = [heldCard.step, []]; const replying = h.session.prompt("Card subject"); await heldCard.entered;
-	if (goal) h.key("h"); else { h.click("Tasks", true); h.click("2 Second"); assert.match(h.text(), /Interval/); h.key("p"); }
+	if (goal) h.key("h"); else { h.key("t"); h.click("2 Second"); assert.match(h.text(), /Interval/); h.key("p"); }
 	heldCard.release(); await replying; await h.turn(); ok("from-card"); assert.doesNotMatch(h.text(), /MEMBER_REPLY/);
 	const planBefore = goal ? undefined : structuredClone(h.plan()), requests = h.state.contracts.length;
-	h.key("w"); if (!goal) { h.click("Tasks", true); h.click("1 First"); }
+	h.key("w"); if (!goal) { if (h.text().includes("Manage lesson")) h.key("t"); h.click("1 First"); }
 	assert.match(h.text(), /MEMBER_REPLY/); assert.doesNotMatch(h.text(), /LESSON_REPLY/);
 	const [x, y] = part().lessons![1].arrived!;
 	assert.deepEqual(part().lessons![1].cards, [...practice.cards, x, y]); assert.equal(part().lessons![1].cards.find((id) => id === y), y); assert.equal(part().cards!.find((item) => item.id === y)?.from, original);
@@ -98,7 +98,8 @@ for (const goal of [true, false]) test(`${goal ? "standalone goal" : "mixed Plan
 	h.click("Length Y"); assert.match(h.text(), /Example: Length Y/); await until(() => store.readCards(cwd, workId).has(y));
 	const saved = structuredClone(path()), evidence = structuredClone(record().evidence), title = record().title;
 	if (!goal) {
-		await h.pick("Turn learning off for this task", true); await h.pick("Turn learning on for this task", true);
+		await h.edit(s => s.setTaskFocus({ workId, revision: record().revision }, "1", "build"));
+		h.key("t"); await h.pick("2 Second"); await h.pick("1 First"); await h.pick("Turn learning on for this task", true);
 		assert.match(h.text(), /Example: Length Y/); assert.equal(h.state.contracts.length, requests); assert.deepEqual(path(), saved);
 	}
 	assert.ok(!store.readCards(cwd, workId).has(x)); assert.equal(saved.position, 1); assert.deepEqual(part().check, check); assert.deepEqual(h.errors, []);
@@ -128,7 +129,7 @@ test("a reopened native goal keeps its overview prompt separate and ends reading
 	await until(() => record().history.some((entry) => entry.text === "GOAL_REPLY")); await h.turn();
 	const reply = record().history.find((row) => row.text === "GOAL_REPLY")!;
 	assert.equal(reply.step, undefined); assert.equal(reply.lesson, undefined); assert.match(h.text(), /Goal chat/);
-	h.key("o"); assert.match(h.text(), /A length field counts bytes/); assert.doesNotMatch(h.text(), /GOAL_REPLY/); assert.deepEqual(path(), before);
+	h.click("1  Read a field"); assert.match(h.text(), /A length field counts bytes/); assert.doesNotMatch(h.text(), /GOAL_REPLY/); assert.deepEqual(path(), before);
 	h.key("n"); await h.turn(); assert.match(h.text(), /Read-only/); assert.equal(path().position, 1);
 	const finished = structuredClone(path()); h.key(KEY.esc); h.key("n");
 	assert.deepEqual(path(), finished); assert.equal(record().status, "open"); assert.equal(record().outline, undefined); assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.errors, []);

@@ -56,13 +56,16 @@ export function talkLines(c: Ctx, item: Said, width: number): string[] {
 		while (lines.length && !stripTerminalSequences(lines.at(-1)!).trim()) lines.pop();
 		return lines;
 	};
+	// Read-only findings are already an ordinary reply. Only explicit follow-up guidance needs another message.
+	if (report?.status === "reviewed") return report.nextSteps?.length
+		? messageBlock(c, item, [` ${c.p.bold("Model")} ${time}`, "", ...report.nextSteps.flatMap((text) => wrap(safeText(text), w - 4).map((line) => ` ${line}`))], w) : [];
 	if (report) {
 		const title = report.status === "blocked" ? "! Blocked" : "✓ Handed back", tone = report.status === "blocked" ? "warning" : "success";
 		const heading = (label: string) => ` ${c.p.bold(c.p.fg("accent", label))}`;
 		const header = ` ${c.p.bold(c.p.fg(tone, title))} · Model ${time}`;
 		const followUp = report.nextSteps?.length ? ["", heading("Follow-up"), ...report.nextSteps.flatMap((text) => wrap(safeText(text), w - 4).map((line) => ` ${line}`))] : [];
-		if (report.status === "reviewed") return messageBlock(c, item, [header, ...followUp], w);
-		const assessment = report.status === "implemented" ? "I’ve finished the work on this task. It’s ready for your review." : "I couldn’t finish this task.";
+		const exercise = item.home.key === "learn" && !!(item.step || item.scope?.stepId);
+		const assessment = report.status === "implemented" ? exercise ? "I’ve implemented this exercise. It’s ready for your review." : "I’ve finished the work on this task. It’s ready for your review." : exercise ? "I couldn’t finish this exercise." : "I couldn’t finish this task.";
 		// Both drivers review in the Interval panel: point to its list of changed files.
 		const pointer = "Changed files → Interval";
 		const subject = report.commitMessage?.split(/\r?\n/).find((line) => line.trim())?.trim();
@@ -116,6 +119,8 @@ export function conversation(c: Ctx, nav: Nav, keys: string | string[], w: numbe
 	const homes = typeof keys === "string" ? [keys] : keys, key = homes[0];
 	const workCards = card === false ? new Set(Object.keys(c.shell.work(c.ctx.cwd).cards)) : undefined;
 	const { p, s, shell } = c, sheet = new Sheet(), items = homes.flatMap((home) => shell.page(c.ctx.cwd, home)).sort((a, b) => a.time - b.time).filter((item) => item.workCard || words(item) || homes.includes("work") && fileChange(item) && item.toolState !== "running")
+		// Keep readiness in history, not as a blank message or an invisible cursor stop.
+		.filter((item) => item.report?.status !== "reviewed" || item.id === handback && !!item.report.nextSteps?.length)
 		.filter((item) => thread ? inLearningThread(item, thread) : card === undefined || (workCards ? !item.scope?.workCard && !workCards.has(item.card ?? "") : !item.check && (typeof card === "object" && card !== null ? card.includes(item.card ?? item.scope?.card ?? item.scope?.workCard ?? "") : (item.card ?? item.scope?.card ?? item.scope?.workCard ?? null) === card)));
 	const ask = s.ask, question = ask && homes.includes(ask.home.key) ? items.findLast((item) => item.question && ask.questions.every((q) => item.text.includes(q.question))) : undefined;
 	// Keep the semantic question saved, but show its text only once while the answer dialog is open.

@@ -53,7 +53,7 @@ test("explicit Next retains an already-saved review without inserting another", 
 	await e.save((work) => { const path = e.path()!; return { ...work, lesson: { ...work.lesson!, paths: { [e.task ?? "0"]: { ...path, revision: path.revision + 1, steps: path.steps.map((step, i) => i === 1 ? { ...step, title: "Saved review", review: true as const } : step) } } } }; });
 	const step = e.step(), check = step.check!;
 	await e.save((work) => submitAnswer(work, e.task, e.path()!.revision, step.id, check.id, check.options.find((option) => option.id !== check.correct)!.id) as WorkView);
-	h.key("o"); h.state.script = [[]]; h.key("n"); await h.turn();
+	e.go("Open step"); h.state.script = [[]]; h.key("n"); await h.turn();
 	assert.equal(e.path()!.position, 1); assert.equal(e.step().review, true); assert.equal(e.path()!.steps.length, 2); assert.match(h.text(), /Saved review/); assert.doesNotMatch(h.text(), /Learning summary/);
 	assert.equal(e.record().history.filter((row) => row.id === `${check.id}:answer`).length, 1); assert.deepEqual(h.errors, []);
 });
@@ -75,7 +75,7 @@ test("checked-origin completion cannot turn into reading after a profile switch;
 	h.key("n"); await h.turn(); assert.deepEqual(e.path(), saved); assert.deepEqual(h.errors, []);
 });
 test("a Lesson opens its first saved Step, not its unread Question; arrows select in place", async (t) => {
-	const e = await learning(t), { h } = e; await prepare(e); h.key("o");
+	const e = await learning(t), { h } = e; await prepare(e); e.go("Open step");
 	assert.match(h.text(), /Assignment changes the left-hand binding/); assert.doesNotMatch(h.text(), /→ Cards|Choose answer/);
 	h.key(">"); assert.match(h.text(), /Choose answer/); h.key(">"); assert.match(h.text(), /Choose answer/);
 	h.key("<"); assert.match(h.text(), /Assignment changes the left-hand binding/); h.key(KEY.down); assert.match(h.text(), /Choose answer/);
@@ -92,7 +92,7 @@ test("folds retain the selected Step and task-wide conversations remain separate
 	h.key(KEY.esc); assert.match(h.text(), /Task chat/); const saved = structuredClone(e.path());
 	await h.say("A question about the whole path", [{ type: "text", text: "Path-wide reply." }]); const requests = h.state.contracts.length;
 	for (const width of [38, 64, 80, 130, 200]) { const rows = h.draw(width).map(stripTerminalSequences); assert.ok(rows.every((row) => visibleWidth(row) <= width)); if (width >= 80) assert.match(rows.join("\n"), /Path-wide reply\./); }
-	assert.deepEqual(e.path(), saved); assert.equal(h.state.contracts.length, requests); h.key("o");
+	assert.deepEqual(e.path(), saved); assert.equal(h.state.contracts.length, requests); e.go("Open step");
 	await h.say("Why does assignment rebind?", [{ type: "text", text: "Because names are bindings." }]); assert.match(chatText(h), /Because names are bindings/);
 });
 test("long Step text restores its position across selection, width changes and folds", async (t) => {
@@ -113,7 +113,7 @@ test("Code selection previews actual ranges; Enter opens each real file and clea
 	const press = (key: string, method: "showRange" | "editAt") => shellAction(t, method, () => h.key(key));
 	const a = { path: "a.txt", start_line: 1, end_line: 2 }, b = { path: "b.txt", start_line: 2, end_line: 3 };
 	const start = h.state.views.length;
-	await press("o", "showRange"); await press(KEY.down, "showRange"); await press(KEY.enter, "editAt");
+	await shellAction(t, "showRange", () => e.go("Open step")); await press(KEY.down, "showRange"); await press(KEY.enter, "editAt");
 	await press(KEY.up, "showRange"); await press(KEY.enter, "editAt");
 	assert.deepEqual(h.state.views.slice(start), [
 		["show", { ranges: [a] }], ["show", { ranges: [b] }], ["open_location", b], ["clear", { all: true }],
@@ -124,7 +124,7 @@ test("Step list, reading pane and conversation copy only their own visible text"
 	const e = await learning(t), { h } = e, evidence = await e.reason();
 	await e.save((work) => planPath(work, e.task, 0, "basis", [evidence], [{ title: "Read the path", expectation: "answer" }]) as WorkView);
 	await e.save((work) => teachStep(work, e.task, 1, e.step().id, [{ title: "Step one", body: "Alpha body text" }, { title: "Step two", body: "Beta body text" }]) as WorkView);
-	await e.save((work) => questionStep(work, e.task, 2, e.step().id, draft) as WorkView); h.key("o"); await h.say("Ask about alpha", [{ type: "text", text: "Gamma reply text" }]);
+	await e.save((work) => questionStep(work, e.task, 2, e.step().id, draft) as WorkView); e.go("Open step"); await h.say("Ask about alpha", [{ type: "text", text: "Gamma reply text" }]);
 	const frame = { root: { children: [] as { rect: { x: number; y: number; width: number; height: number }; scrollView: { scrollTop: number }; scrollContentLines: string[] }[] } }, lines = h.draw(132); h.screen.applySelection(lines, frame);
 	const boxes = frame.root.children, text = (box: typeof boxes[number]) => box.scrollContentLines.join("\n");
 	const list = boxes.find((box) => /Step two/.test(text(box))), reading = boxes.find((box) => /Alpha body text/.test(text(box))), talk = boxes.find((box) => /Gamma reply text/.test(text(box)));

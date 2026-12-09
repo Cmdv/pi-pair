@@ -58,7 +58,7 @@ for (const driver of ["user", "model"] as const) for (const linked of [false, tr
 	assert.match(h.state.contracts.at(-1)!, /Guided walkthrough/); assert.match(h.state.contracts.at(-1)!, /evidence: \[\]/);
 	assert.ok(!h.state.tools.at(-1)!.includes("write")); assert.equal(h.read("a.txt"), "before\n");
 	e.go("Open step"); assert.match(h.text(), /2 steps · 0 to do/);
-	assert.match(h.text(), /a\.txt:1/); assert.match(h.text(), /Enter opens the real file/);
+	assert.match(h.text(), /a\.txt:1/); assert.doesNotMatch(h.text(), /a\.txt:1 · Enter/);
 	assert.doesNotMatch(h.text(), /Do it myself|Previous card|╌╌ Next/);
 	const barRow = (width: number) => h.text(width).split("\n").findIndex((line) => line.includes("→ Lesson"));
 	const rows = [64, 80, 130].map(barRow);
@@ -66,11 +66,18 @@ for (const driver of ["user", "model"] as const) for (const linked of [false, tr
 	assert.match(h.text(), /Configuration determines the next connection/); assert.doesNotMatch(h.text(), /Do it myself|╌╌ Next/);
 	assert.deepEqual([64, 80, 130].map(barRow), rows, "changing cards does not change the reader level");
 	const turns = h.state.contracts.length;
-	h.click("Next lesson", true); await h.turn(); assert.equal(path().position, 1);
-	assert.equal(h.state.contracts.length, turns, "Next opens the untaught Lesson without asking the model");
-	assert.equal(path().lessons[1].state, "untaught");
-	h.state.script = [[call("next-reading", "pair_lesson", { action: "teach", content: [{ kind: "read", title: "Connection", body: "The parsed configuration supplies the connection details." }] })], []];
-	await h.settledRequest("next reading", () => h.click("Write lesson", true));
+	const teaching = [call("next-reading", "pair_lesson", { action: "teach", content: [{ kind: "read", title: "Connection", body: "The parsed configuration supplies the connection details." }] })];
+	h.state.script = linked ? [teaching, []] : [[]];
+	await h.settledRequest("advance to connection lesson", () => h.click("Next lesson", true));
+	assert.equal(path().position, 1); assert.ok(h.state.contracts.length > turns);
+	if (!linked) {
+		const afterAdvance = h.state.contracts.length;
+		assert.equal(path().lessons[1].state, "untaught", "preparation can stop without saving teaching");
+		await open(h, e.id); e.go("Open step");
+		assert.equal(h.state.contracts.length, afterAdvance, "opening the saved Lesson is passive");
+		h.state.script = [teaching, []];
+		await h.settledRequest("start the saved lesson", () => h.click("Start lesson"));
+	}
 	assert.equal(h.result("next-reading")?.isError, false); assert.equal(path().lessons[1].state, "taught");
 	assert.deepEqual(e.record().evidence, {}); assert.equal(e.record().completedTasks, undefined);
 	await open(h, e.id); assert.equal(path().position, 1); assert.equal(first().steps.length, 2);
@@ -84,7 +91,7 @@ for (const editor of [false, true]) test(`Enter on a code-linked read card ${edi
 	await e.save((w) => teachStep(w, e.task, 1, e.step().id, [{ title: "Entry", body: "Look at this saved line.", at: { path: "a.txt", start_line: 1, end_line: 1 } }]));
 	const preview = shellAction(t, "showRange", () => e.go("Open step"));
 	if (editor) await preview; else await assert.rejects(preview, /No supporting editor/);
-	assert.match(h.text(), /a\.txt:1/); assert.match(h.text(), /Enter opens the real file/);
+	assert.match(h.text(), /a\.txt:1/); assert.doesNotMatch(h.text(), /a\.txt:1 · Enter/);
 	if (editor) {
 		await shellAction(t, "editAt", () => h.key(KEY.enter));
 		assert.deepEqual(h.state.views.slice(-2), [["open_location", { path: "a.txt", start_line: 1, end_line: 1 }], ["clear", { all: true }]]);

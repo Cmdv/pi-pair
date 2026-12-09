@@ -21,7 +21,7 @@ export type Scope = { /** Correlates saved and live chat rows; never execution a
 export type Report = NonNullable<HistoryEntry["report"]>;
 export const NEXT_GUIDANCE = "Prefer Pair's page-bar actions and short chat guidance. Only if this outcome needs specific user follow-up beyond the available controls, include up to three short nextSteps in this same tool call; otherwise omit them. Describe things to review, try or fix, not the status or what already happened. Use if/or for alternatives and numbers within the text only for ordered instructions. Suggestions are plain chat guidance, never buttons, automatic execution or permission. They disappear on the next prompt; never make an extra model request just to add guidance.";
 /** Model guidance for a terminal handback, shared by the request brief and the report tool. */
-export const REPORT_GUIDANCE = "For completed read-only work use reviewed: give the user the actual answer in findings, with evidence or an explicit no-issues result and what you reviewed. Pair delivers this as a conversation message before the handback; do not repeat it or supply implementation fields. Use implemented for completed file changes, with checks and a ready-to-use commitMessage. Handback never accepts for the user. Use blocked only for a concrete obstacle that prevents further safe progress and cannot be resolved within the request's authority. Explain the obstacle and what is needed next. Difficulty, unfinished work or technical uncertainty alone is not a blocker: investigate and continue. If a user decision is needed, ask and wait instead of reporting blocked; if the question was skipped or cancelled, do not re-ask and wait for fresh instructions. An interim pause is not a handback. " + NEXT_GUIDANCE;
+export const REPORT_GUIDANCE = "For completed read-only work use reviewed: give the user the actual answer in findings, with evidence or an explicit no-issues result and what you reviewed. Pair delivers the findings as the reply, without a separate handback. Include the complete research or review result; do not replace it with a completion notice, repeat it in chat or supply implementation fields. Use implemented only for completed file changes, with checks and a ready-to-use commitMessage. Handback never accepts for the user. Use blocked only for a concrete obstacle that prevents further safe progress and cannot be resolved within the request's authority. Explain the obstacle and what is needed next. Difficulty, unfinished work or technical uncertainty alone is not a blocker: investigate and continue. If a user decision is needed, ask and wait instead of reporting blocked; if the question was skipped or cancelled, do not re-ask and wait for fresh instructions. An interim pause is not a handback. " + NEXT_GUIDANCE;
 /** Successful handbacks need no stock lead-in; blocked outcomes still explain their state. */
 export const reportLead = (status: Report["status"]) => status === "blocked" ? "Work is blocked." : undefined;
 
@@ -46,6 +46,25 @@ export class Run {
 	}
 	/** Captured lesson position; updated only by this request's successful guarded saves. */
 	lesson?: { revision: number; step?: string; native?: true; pathId?: string; lesson?: string; planning?: true };
+	/** One explicit source handoff. Never restored, inferred from chat, or shared with another Run. */
+	implementation?: { kind: "exercises"; targets: import("../../core/learning/lesson-try.ts").TryTarget[] } | { kind: "task"; target: import("../../core/learning/handoff.ts").TaskHandoff };
+	get implementsStep() {
+		const targets = this.implementation?.kind === "exercises" ? this.implementation.targets : [], binding = this.binding;
+		return targets.length > 0 && new Set(targets.map(target => target.step)).size === targets.length && this.purpose === "work" && binding?.operation === "implement-step" && binding.owner.kind === "work"
+			&& targets.every(target => binding.owner.kind === "work" && binding.owner.workId === target.workId && binding.contextId === target.contextId
+				&& this.scope.workId === target.workId && this.scope.contextId === target.contextId
+				&& this.scope.pathId === target.pathId && this.scope.lesson === target.lesson
+				&& (this.scope.stepId === undefined || targets.length === 1 && this.scope.stepId === target.step));
+	}
+	get implementsTask() {
+		const target = this.implementation?.kind === "task" ? this.implementation.target : undefined, binding = this.binding;
+		return !!target && this.purpose === "work" && binding?.operation === "implement-task" && binding.owner.kind === "work"
+			&& binding.owner.workId === target.workId && binding.contextId === target.contextId
+			&& this.scope.workId === target.workId && this.scope.contextId === target.contextId && this.scope.task === target.task
+			&& (binding.planSnapshot?.taskId === target.task && binding.planSnapshot.taskHash === target.definition && binding.planSnapshot.revision === target.planRevision
+				|| !binding.planSnapshot && binding.taskSnapshot?.taskId === target.task && binding.taskSnapshot.taskHash === target.definition);
+	}
+	get implementsHandoff() { return this.implementsStep || this.implementsTask; }
 	/** Missing Try examples requested by a user handoff, never restored from history. */
 	examples?: string[];
 	/** Captured memory revisions, never restored or exposed as teaching context. */

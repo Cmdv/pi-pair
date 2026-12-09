@@ -52,7 +52,7 @@ export type Modal = (Ask
 	| { kind: "plan-brief"; planId: string; taskId: string; tab: 0 | 1 }
 	| import("../pages/work/setup.ts").WorkSetup
 	| import("../components/review/navigator.ts").Review
-	| { kind: "choice"; title: string; text: string; diff?: string; reading?: boolean; displayedReplies?: Home[]; toolError?: string; disabled?: string[]; choices?: { label: string; selected: boolean; set(selected: boolean): void }[]; options: [string, () => unknown][]; close?: () => void; closeOnChoose?: boolean; anchor?: string; selected?: number }
+	| { kind: "choice"; title: string; text: string; diff?: string; reading?: boolean; displayedReplies?: Home[]; toolError?: string; disabled?: string[]; choices?: { label: string; selected: boolean; set(selected: boolean): void }[]; options: [string, () => unknown][]; close?: () => void; closeOnChoose?: boolean; anchor?: string; selected?: number; dialog?: import("../components/scoped-dialog.ts").ScopedDialog; returnChoice?: { modal: Modal; selected: number; top: number } }
 	| { kind: "grade"; title: string; question: string; options: { id: string; text: string }[]; selected?: string; submit: (choice: string) => unknown }
 	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
 	| { kind: "rules"; title: string; items: import("../../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../../permissions/config/store.ts").PermissionRule) => unknown }
@@ -80,6 +80,7 @@ export type State = {
 	/** A step's card list folded to a rail of numbers ([), for every step until Pair is left or reloaded. */ foldCards?: boolean;
 	/** Work's cards panel opened or folded with ], once chosen, until Pair is left or reloaded. */ workPanel?: boolean;
 	/** The Cards reader's chat, opened or folded with ] on its own: folding the Interval leaves it alone. */ readerChat?: boolean;
+	/** Width is independent of folding, and specific to each kind of right-hand conversation. */ wideTalk?: Partial<Record<TalkPanel, boolean>>;
 	/** Arrow focus sits in Work's cards panel rather than the conversation. */ inPanel?: boolean;
 	/** Work's open Cards reader: the collection (an interval, earlier cards, or one card), the card read in it, and where Back returns. */ workCards?: { group: string; card?: string; back?: CardsReturn };
 	/** One owned, read-only preview controller for the visible handback's files. */ changes?: { group: string; model: import("../components/review/navigator.ts").Review; passive?: boolean; revision?: number };
@@ -111,7 +112,7 @@ export type State = {
 	help?: HelpReader;
 	modal?: Modal; modalSel: number;
 	/** Presentation-only position, retained independently for the chosen Plan and Work. */
-	bookmarks?: Record<string, { place: Place; task?: string; stepRow?: string; workTask?: true; browseTask?: State["browseTask"]; lesson?: State["lesson"]; workCards?: State["workCards"]; previewProject?: State["previewProject"]; sel: State["sel"]; scroll: State["scroll"]; chatFocus?: State["chatFocus"]; listFocus?: boolean; cardScroll?: State["cardScroll"]; chatMessage?: State["chatMessage"]; panelSel?: State["panelSel"]; zones?: State["zones"]; panels?: Pick<State, "planChat" | "workPanel" | "readerChat" | "learnChat" | "foldTasks" | "foldCards" | "inPanel" | "changesSelected" | "changesDescription"> }>;
+	bookmarks?: Record<string, { place: Place; task?: string; stepRow?: string; workTask?: true; browseTask?: State["browseTask"]; lesson?: State["lesson"]; workCards?: State["workCards"]; previewProject?: State["previewProject"]; sel: State["sel"]; scroll: State["scroll"]; chatFocus?: State["chatFocus"]; listFocus?: boolean; cardScroll?: State["cardScroll"]; chatMessage?: State["chatMessage"]; panelSel?: State["panelSel"]; zones?: State["zones"]; panels?: Pick<State, "planChat" | "workPanel" | "readerChat" | "learnChat" | "wideTalk" | "foldTasks" | "foldCards" | "inPanel" | "changesSelected" | "changesDescription"> }>;
 	listFocus?: boolean;
 	note?: string;
 	came?: Place; unread: Set<string>;
@@ -121,17 +122,19 @@ export type State = {
 	ask?: Ask;
 };
 export type Ctx = { visibleFrame?: boolean; openDropdown?: string; dropdownPreview?: number; controlFocus?: string; displayedDetail?(card: string): void; redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
+export type TalkPanel = "planChat" | "learnChat" | "readerChat";
 export type Nav = {
 	go(place: Place, resume?: boolean, preserveScroll?: boolean): void; visit(place: Place): void; back(): void; returnReply(target?: Home): void; retryOutline?(): void; retryPlanTask(id: string, revision: number): void; newInput(): Editor; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
-	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(): void; help?(): void;
+	error(error: unknown): void; toggle(id: string): void; modal(modal: Modal): void; close(restore?: boolean): void; help?(): void;
 	pick(item: Entry, from?: Place): void; openItem(item: Entry): void;
 	manage(item: Entry, tools?: import("../components/action-panel.ts").PanelItem[]): void; startWork(plan?: Entry): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
-	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; planQuestions?(): Ask | undefined; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void; handoff?(target: import("../../core/learning/handoff.ts").Handoff): void;
+	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; planQuestions?(): Ask | undefined; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void; handoff?(target: import("../../core/learning/handoff.ts").Handoff): void; implementTask?(target: import("../../core/learning/handoff.ts").TaskHandoff): void;
 	/** Focus the embedded question, or submit its answer; activate its Work first if needed. */ lessonChoice?(choice?: string): void;
 	/** Opens a Lesson and a saved Step; fresh Next starts at its first Step, reopening restores UI memory. */ lesson(step?: string, card?: string, options?: { native?: true; fresh?: boolean; lesson?: string; collection?: "lesson" | "references"; subject?: "step" | "lesson" }): void;
 	/** Opens a collection of Work cards (an interval's, or the one holding CARD) on CARD or its first; Back returns here. */ cards(group?: string, card?: string): void;
 	/** Selects a handback, or toggles the selected handback's description without hiding its files. */ changes(id: string): void;
 	/** Folds the Lessons/task rail ([) or its conversation (]); `show` opens chat without toggling. */ fold(side: "cards" | "talk", show?: boolean): void;
+	resizeTalk(panel: TalkPanel): void;
 	profile(profile: import("../../core/work/profile.ts").Profile, target: import("../pages/settings/profile.ts").ProfileTarget): void;
 };
 export const isListModal = (modal: Modal | undefined): modal is Extract<Modal, { kind: "list" | "rules" | "projects" }> => modal?.kind === "list" || modal?.kind === "rules" || modal?.kind === "projects";

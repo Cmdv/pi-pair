@@ -13,7 +13,10 @@ implementation driver and with or without a Plan.
 With **Code writer: Human**, you write the code with guidance. With **Model**,
 practice normally asks you to explain or predict what the model's code does;
 you can offer to write an exercise yourself. Learning never silently changes
-the driver or authorizes implementation: ask separately for code changes.
+the driver or authorizes implementation. Ask separately for code changes, or choose
+**Model implements step** on a coding Exercise, **Model implements steps** in
+**Manage lesson**, or **Model implements task** in **Manage task**. Each is an
+explicit, scoped handoff; none changes the Work's driver.
 
 When you write the code, **Help level** controls how answers begin: **Hints**,
 **Examples** or **Solution**. Switching to Model keeps that preference but does not use it. You can still ask for a clearer explanation or more help.
@@ -23,27 +26,34 @@ When you write the code, **Help level** controls how answers begin: **Hints**,
 With Learning on, each task opens on its Lessons. A standalone goal can have
 Lessons without a task list. Pair uses your goal and the task brief, and asks
 what you want to learn if the outcome is unclear. There is no setup to accept.
+On a fresh task, the **Start learning** button above the brief turns green when
+it's ready. Browsing the task does not start learning.
 
-Choose **Turn learning off for this task** to open its normal chat. This sends
-nothing, leaves sibling tasks alone and does not change who writes the code.
-Turn learning back on to resume your saved lessons and checks.
+The task page has **Manage task** and **Manage Work**. A Lesson reader has
+**Manage lesson**, without redundant Lessons or Tasks buttons; the panes,
+keyboard navigation and **Esc** still let you browse. Learning preferences stay
+in **Settings**; the new menus do not change them.
 
 ## Read a Lesson
 
-Select a Lesson to see its Steps and conversation. **Write lesson** prepares an
-untaught Lesson. A Lesson can contain:
+Click a saved Lesson, or highlight it and press **Enter**, to see its Steps and
+conversation without starting a request. If
+the current Lesson still needs preparation, choose the green **Start lesson**
+button or use the same action in the page bar. A Lesson can contain:
 
 | Step | What you do |
 | --- | --- |
 | **Read** | Read an explanation or example. |
 | **Code** | Inspect a source example; Enter opens its location in a connected editor. |
 | **Question** | Choose one answer and read the feedback. |
-| **Try** | Make the guided change yourself, then check your saved files. |
+| **Exercise** | Make the guided change yourself, then check your saved files. |
 
 Use arrows to move through the reader and **Page Up / Page Down** to scroll.
 The page bar shows the actions available for the selected Step. Ask questions in
 that Lesson or Step's conversation so the model can respond in context; task chat
-is a separate discussion. Check **Send to** before sending.
+is a separate discussion. Check the prompt's **Step N** or **Lesson N** destination
+before sending. Asking a question or discussing an option is not a request to
+implement the model's recommendation; ask explicitly when you want file changes.
 
 ## Answer a Question
 
@@ -54,25 +64,49 @@ answer and feedback remain visible afterwards.
 Either outcome finishes that Question. A wrong answer does not automatically
 insert a review Lesson or advance you; ask about the feedback if it is unclear.
 
-## Watch or try a coding Step
+## Choose model assistance
 
-Choose **Show me this step** beneath a native Try to see a worked example and an
-explanation instead of writing the change. The button follows short text and
-stays visible at the bottom when the text scrolls. **Let me try this step**
-restores the exercise. On the task overview, the current Lesson and task have
-broader handoffs. A task choice also applies to Tries in newly taught Lessons;
-a Step choice does not change its siblings. Past Lessons remain read-only.
+Choose **Model implements step** beneath a pending native Exercise to hand over
+only that Exercise. The button follows short text and stays visible at the bottom
+when the text scrolls. **Manage lesson** → **Model implements steps** hands over
+all pending coding Exercises in the current Lesson, not Questions or other Lessons.
+Review the captured scope in the confirmation before starting.
 
-Pair can prepare a missing example for an older native Try. The Try stops
-blocking Next only once the example is available. Showing never changes your
-files, submits a check, or counts as a pass. Questions keep their own checks.
+A successful Exercise handoff marks its captured Exercises **implemented**, without
+a practice pass, assessment evidence or automatic advancement. A stopped, blocked
+or read-only request leaves them pending. You still choose **Next lesson** yourself.
+Past Lessons remain read-only.
 
-## Complete a Try
+On the task overview, **Manage task** → **Model implements task** implements the
+approved task requirements, saved decisions and research, including requirements
+not yet taught. It does not fabricate Exercise completion, answer Questions, teach
+future Lessons, advance learning or accept the task. Review the delivered files,
+then choose **Mark task completed** separately when you accept the result.
+
+Confirmations start on **Cancel**. **Esc** or Cancel returns to the parent menu
+with its selection and scroll position intact. Only the final positive confirmation
+is green; opening a menu or implementation confirmation does not start a request.
+
+Previously saved worked examples remain readable. **Let me try this step** restores
+an Exercise from a worked example. A missing example must be prepared before it
+stops blocking Next. Showing an example never changes files, submits a check or
+counts as a pass. Questions keep their own checks.
+
+## Complete an Exercise
 
 1. Read the guidance and open the named file. You write the requested change.
 2. Save the files you changed. Nothing is assessed merely because you saved.
 3. Choose **Check my changes**. Pair checks the saved code and leaves feedback.
    If the result needs changes, discuss it or update your code and check again.
+
+The saved-change notice and **Check my changes** availability watch only the current
+Step's pinned file. Reference files can remain assessment context without being
+watched. This also applies to existing saved Steps.
+
+If a native Exercise's requested change is no longer needed, choose **Approve step**
+from its page bar and confirm. Pair marks that Exercise as approved without changing
+files or recording a pass. Its guidance and any earlier feedback stay available.
+You still choose **Next lesson** yourself.
 
 With an editor companion, Pair confirms buffer state before checking. Unsaved
 buffers, a disconnected expected editor or missing buffer-check support block
@@ -90,13 +124,20 @@ understand the subject.
 
 ## Move on when ready
 
-**Next lesson** is your action. It becomes available after every Question has an
-answer and every Try has a valid pass or is set to a prepared worked example; Read and Code Steps need no submission.
-It does not finish the Work task or make a Git commit.
+Use Up and Down in the Lesson reader’s left rail to show another available Lesson
+and its chat. Browsing does not advance the path or unlock future Lessons.
+
+**Next lesson** turns green when it’s ready to use. Every Question needs an
+answer. A native Exercise stops blocking Next with a valid pass, a successful model
+implementation, a prepared worked example, or your explicit approval. Read and Code Steps need no submission.
+Choosing **Next lesson** opens the next Lesson and starts preparing it. It does
+not finish the Work task or make a Git commit.
 
 Changing the learning preference does not remove checks from an existing Lesson.
 Turning Learning off keeps saved Lessons and feedback readable, without teaching
-or assessment actions. You can continue learning after delivery is accepted;
+or assessment actions. **Manage task** → **Mark task completed** is your explicit
+acceptance, separate from learning. **Reopen task** makes it active again.
+You can continue learning after delivery is accepted;
 implementation in finished Work still requires reopening it.
 
 [Plans and Work](work-ui.md) · [Learning memory](learning-memory.md) · [Saved data](workspace-storage.md)

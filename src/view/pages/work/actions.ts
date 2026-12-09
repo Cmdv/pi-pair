@@ -138,9 +138,17 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 				await shell.runtime(cwd).acceptWorkTask({ workId: record.id, revision: record.revision }, task.id, done, guard);
 				workOverview();
 			};
-			const path = journeyFor(view.shell.work(cwd), task.id), unread = path ? path.steps.length - path.position : 0;
+			const learning = view.shell.work(cwd), path = journeyFor(learning, task.id), unread = path ? path.steps.length - path.position : 0;
+			if (done && host.state.place === "learn") {
+				const remaining = learning.lessonPath ? learning.lessonPath.lessons.length - learning.lessonPath.position : unread;
+				return askModal({ kind: "choice", title: "Mark task completed?", text: task.name, selected: 0,
+					dialog: { kind: "confirm", positive: "Mark task completed", blocks: [
+						{ text: "This is your explicit acceptance of the task deliverable, not a consequence of model implementation or learning progress." },
+						{ title: "Learning stays separate", text: `${remaining ? `${remaining} ${remaining === 1 ? "Lesson remains" : "Lessons remain"} in the learning path. ` : ""}This does not pass checks or advance Lessons.` },
+					] }, options: [["Cancel", () => {}], ["Mark task completed", save]] });
+			}
 			if (!done || unread <= 0) return save();
-			return askModal({ kind: "choice", title: `Complete ${task.name}?`, text: `${unread} ${unread === 1 ? "step" : "steps"} unread. Complete the task anyway?`, options: [["Complete", save], ["Cancel", () => {}]] });
+			return askModal({ kind: "choice", title: "Mark task completed?", text: `${task.name}\n\n${unread} ${unread === 1 ? "step" : "steps"} unread. Mark the task completed anyway?`, options: [["Mark task completed", save], ["Cancel", () => {}]] });
 		}
 		if (action === "Review changes" || action === "View changes") return review();
 		if (action === "Check my changes") return shell.checkCards(host.ctx);

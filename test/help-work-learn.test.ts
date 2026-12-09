@@ -50,7 +50,8 @@ test("Work rail opens at the task, goal, report, interval or dialog being read",
 	assert.match(rail(h)["work-result"], /report never completes a task/);
 	assert.deepEqual(binding(h), owner); assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0);
 	await h.edit(s => s.saveLocal(scope(s, h.workId), { progress: "handed-back" }));
-	assert.match(first(h), /Handed back means Pair has a result for you to review/);
+	assert.match(first(h), /Handed back means Pair has file changes for you to review/);
+	assert.match(first(h), /Research and read-only reviews show their findings as the reply, without a separate handback/);
 	const goal = (await h.edit(s => s.createWork({ title: "Only a goal" }))).value;
 	const route = { routes: { work: { kind: "work" as const, workId: goal.id, contextId: goal.selectedContextId, panel: "conversation" as const } } };
 	assert.match(first(h, route), /do not need a Plan or a task list/); assert.equal(rail(h, route)["work-tasks"], undefined);
@@ -83,7 +84,7 @@ test("Cards and local help follow driver × Plan × Learning, with both learning
 		assert.match(text, driver === "user" ? /expect guidance for code you write and save/ : /expect Change notes and Code explanations/);
 		assert.match(text, /Saved cards keep their meaning when settings change.*You write.*Check my changes/);
 		if (!enabled) { assert.match(text, /Learning off: these are Work notes, not a lesson path/); assert.doesNotMatch(text, /Explain with examples|Practice with feedback/); }
-		else assert.match(text, approach === "explain" ? /Explain with examples.*Read explanations, which need no file.*no required quiz/ : driver === "user" ? /Practice with feedback.*Try exercises where you write code/ : /Practice with feedback.*Questions about code Pair wrote.*explicitly choose to write code yourself/);
+		else assert.match(text, approach === "explain" ? /Explain with examples.*Read explanations, which need no file.*no required quiz/ : driver === "user" ? /Practice with feedback.*Exercise Steps where you write code/ : /Practice with feedback.*Questions about code Pair wrote.*explicitly choose to write code yourself/);
 		assert.match(sections["work-role"], linked ? /With a Plan/ : /Without a Plan/);
 		assert.match(first(h, { ...view, place: "tasks" }), linked ? /new Plan task/ : /add to this Work/);
 		const settings = context(h, { ...view, modal: { kind: "settings", section: 1, controls: [], prompt: false, top: 0 } });
@@ -93,8 +94,8 @@ test("Cards and local help follow driver × Plan × Learning, with both learning
 		assert.match(build, enabled ? /Learning is off for this task.*turn learning back on/ : /Learning off: these are Work notes/);
 		assert.doesNotMatch(build, /Explain with examples|Practice with feedback/);
 		const learn = rail(h, { ...view, place: "learn", workCards: undefined });
-		assert.match(learn["learn-lessons"], /Read can be plain text.*Code shows a file example.*Question asks for an answer.*Try asks you to write code/);
-		assert.match(learn["learn-approach"], !enabled ? /Learning is off/ : approach === "explain" ? /Read does not need a file location/ : driver === "user" ? /coding practice usually uses Try/ : /practice normally uses Questions about code Pair wrote/);
+		assert.match(learn["learn-lessons"], /Read can be plain text.*Code shows a file example.*Question asks for an answer.*Exercise asks you to write code/);
+		assert.match(learn["learn-approach"], !enabled ? /Learning is off/ : approach === "explain" ? /Read does not need a file location/ : driver === "user" ? /coding practice usually uses Exercise/ : /practice normally uses Questions about code Pair wrote/);
 		const reader = openHelp(c, []), s = { help: reader } as State;
 		for (const width of [130, 64, 38]) {
 			const lines = helpFrame({ s, t: h.theme, w: width }, 16);
@@ -121,10 +122,11 @@ test("goal-only Work cards explain the current driver without inventing a Plan o
 	assert.deepEqual(binding(h), owner); assert.equal(h.state.contracts.length, 0);
 });
 
-test("Learning help explains the task-local switch without a setup page", async t => {
+test("Learning help explains task management and scope without a setup page", async t => {
 	const { h, id } = await learning(t);
 	const view: Partial<State> = { place: "learn", workTask: true, browseTask: { workId: id, id: "1" } };
-	assert.match(first(h, view), /turn learning off just for this task/);
+	assert.match(first(h, view), /Manage task.*Model implements task/);
+	assert.match(first(h, view), /does not complete learning checks or accept the task/);
 	assert.match(rail(h, view)["learning-memory"], /review each proposed note before it is saved/);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
@@ -153,7 +155,7 @@ test("F1 follows each saved Step, without disclosing an answer, checking code or
 	await h.edit(s => s.saveLocal(scope(s, e.id), savedLessons(e.record())));
 	await h.edit(s => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.profile, learning: { enabled: true, approach: "explain" } } }));
 	h.key("l"); await readOnly(h, /Lesson teaches part of your goal/); h.click("1  Trace and apply");
-	for (const [i, words] of [/Read explains one idea/, /Code explains an idea using real lines/, /Try has passed/, /already answered this Question/, /Try asks you to make a change/, /Question gives you one attempt/].entries()) {
+	for (const [i, words] of [/Read explains one idea/, /Code explains an idea using real lines/, /Exercise has passed/, /already answered this Question/, /Exercise asks you to make a change/, /Question gives you one attempt/].entries()) {
 		if (i) h.key(">");
 		await readOnly(h, words, () => {
 			assert.match(modalWords(h.text()), /2 checks left/); assert.doesNotMatch(modalWords(h.text()), /PRIVATE_TRY_KEY|OTHER_FEEDBACK/);
@@ -168,7 +170,7 @@ test("saved Try guidance survives switching to Model drives and turning Learning
 	await h.edit(s => s.saveLocal(scope(s, e.id), savedLessons(e.record())));
 	await h.edit(s => s.updateWork({ workId: e.id, revision: e.record().revision }, { profile: { ...e.profile, driver: "model", learning: { enabled: false, approach: "explain" } } }));
 	h.key("l"); h.click("1  Trace and apply"); for (let i = 0; i < 4; i++) h.key(">");
-	await readOnly(h, /Try asks you to make a change.*saved Try is an exercise for you.*does not switch this Work away from Model drives/, () => {
+	await readOnly(h, /Exercise asks you to make a change.*saved Exercise is an exercise for you.*does not switch this Work away from Model drives/, () => {
 		assert.match(modalWords(h.text()), /2 checks left/);
 		assert.match(modalWords(h.text()), /Turn Learning on/); assert.doesNotMatch(modalWords(h.text()), /Choose Next lesson when/);
 		h.key("3"); assert.match(modalWords(h.text()), /Learning is off.*does not erase saved lessons/); assert.match(modalWords(h.text()), /or their checks/);

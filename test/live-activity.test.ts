@@ -496,8 +496,8 @@ test("Work restores the active feed on detours and clears its failure warning af
 		await until(() => h.text().includes("read a.txt"), "user Work activity opening");
 		const footer = stripTerminalSequences(h.draw().at(-1)!);
 		assert.doesNotMatch(footer, /Continue|More/);
-		assert.ok(footer.indexOf("Complete task") >= 0 && footer.indexOf("Complete task") < footer.indexOf("Manage Work") && !/\bBack\b|See changes/.test(footer), footer);
-		const requests = h.state.contracts.length; h.click("Complete task", true); h.key("n");
+		assert.ok(footer.indexOf("Mark task completed") >= 0 && footer.indexOf("Mark task completed") < footer.indexOf("Manage Work") && !/\bBack\b|See changes/.test(footer), footer);
+		const requests = h.state.contracts.length; h.click("Mark task completed", true); h.key("n");
 		assert.equal(h.state.contracts.length, requests, "a grey footer shortcut cannot queue a second request");
 		await new Promise((resolve) => setTimeout(resolve, 140));
 		// Once open, the live feed keeps a fixed height even as its rows animate.
@@ -531,11 +531,11 @@ test("Work restores the active feed on detours and clears its failure warning af
 		[call("viewport-report", "pair_report", { status: "reviewed", findings: "The context references missing.txt, but that file is absent." })]);
 	assert.equal(h.result("viewport-report")?.isError, false, `${JSON.stringify(h.result("viewport-report"))}\n${h.text()}`);
 	assert.equal(h.result("handback-missing").isError, true);
-	assert.match(h.text(), /missing\.txt, but that file is absent[\s\S]*✓ Handed back/);
-	assert.doesNotMatch(h.text(), /Commit message|Changed files → Interval|No checks were reported/);
-	assert.doesNotMatch(h.text(), /!!  read missing\.txt failed\s+View/, "a completed handback clears its tool warning too");
-	assert.doesNotMatch(h.text(), /╌╌ Next/); assert.match(h.text(), /Complete task/);
-	const next = viewport(); assert.equal(next.top, next.total - next.height, "the handback and its short chat note share the conversation viewport");
+	assert.match(h.text(), /missing\.txt, but that file is absent/);
+	assert.doesNotMatch(h.text(), /Handed back|Findings delivered|Commit message|Changed files → Interval|No checks were reported/);
+	assert.doesNotMatch(h.text(), /!!  read missing\.txt failed\s+View/, "completed read-only findings clear their tool warning too");
+	assert.doesNotMatch(h.text(), /╌╌ Next/); assert.match(h.text(), /Mark task completed/);
+	const next = viewport(); assert.equal(next.top, next.total - next.height, "the findings stay in the conversation viewport without a separate handback");
 	const release = h.block("release", [{ type: "text", text: "Viewport tail marker." }]);
 	const followup = h.say("Continue the conversation", release.step);
 	try {

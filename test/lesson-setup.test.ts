@@ -27,7 +27,7 @@ async function seed(h: Harness, unfinished = false) {
 		await storage.saveLocal(scope(storage, h.workId), delta);
 	});
 	mkdirSync(dirname(join(h.cwd, "src/example.ts")), { recursive: true }); h.write("src/example.ts", "const revision = 2;"); h.click("1  First"); h.draw();
-	if (unfinished) { h.key("o"); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw(); }
+	if (unfinished) { h.click(`2  ${pathOf(h).steps[1].title}`); for (let i = 0; i < 6 && !/Write and save the code/.test(h.text()); i++) h.key(">"); h.draw(); }
 }
 
 test("New work creates a Work draft with independent Model driving and optional checked learning", async (t) => {
@@ -113,7 +113,7 @@ test("turning Learning off and on cannot revive a provisional assessment; saved 
 	// A companion call keeps the loop going past the assessment, which would otherwise end the request.
 	h.state.script = [[call("provisional", "pair_lesson", { action: "assess", passed: true, feedback: "Not yet settled" }), call("hold", "read", { path: "a.txt" })], gate.step];
 	try {
-		await until(() => h.text().includes("Saved change found in src/example.ts."), "named saved change enables the Try check");
+		await until(() => h.text().includes("Saved change detected."), "named saved change enables the Try check");
 		h.click("Check my changes", true); await until(() => !!h.result("provisional"), "provisional assessment"); await gate.entered;
 		const data = { path: structuredClone(pathOf(h)), evidence: structuredClone(h.record().evidence), cards: structuredClone(h.record().cards) };
 		h.key("s"); option(h, "On", "Off");

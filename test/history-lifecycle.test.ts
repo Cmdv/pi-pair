@@ -35,7 +35,7 @@ test("report persistence precedes completion; followups and empty native session
 	h.key(KEY.left);
 	assert.equal(h.result("report").isError, false); assert.deepEqual(atCompletion?.at(-1)?.report, report); assert.deepEqual(h.work().history, atCompletion);
 	assert.equal(h.record().completedTasks, undefined); assert.equal(h.record().status, "open"); assert.deepEqual(h.snapshot().works[b.id], b);
-	await until(() => /Complete task/.test(h.text()), "page-bar acceptance after handback");
+	await until(() => /Mark task completed/.test(h.text()), "page-bar acceptance after handback");
 	assert.doesNotMatch(h.text(), /╌╌ Next/);
 	const chatText = () => h.text().split("\n").map((line) => line.split("┆")[1]).join(" ").replace(/\s+/g, " ");
 	assert.doesNotMatch(chatText(), /Review the changes\. Send another prompt/);
@@ -48,14 +48,14 @@ test("report persistence precedes completion; followups and empty native session
 		await followup.entered;
 		for (const line of report.nextSteps) assert.ok(!chatText().includes(line), "sending a prompt immediately hides old suggestions");
 	} finally { followup.release(); await asking; await h.turn(); }
-	assert.equal(h.work().progress["1"].outcome, undefined); assert.match(h.text(), /Complete task/);
+	assert.equal(h.work().progress["1"].outcome, undefined); assert.match(h.text(), /Mark task completed/);
 	for (const line of report.nextSteps) assert.ok(!chatText().includes(line), "a normal reply cannot revive old suggestions");
 	assert.doesNotMatch(h.text(), /╌╌ Next/, "ordinary followup has no repetitive Next reminder");
 	assert.deepEqual(h.work().history?.find((entry) => entry.report)?.report?.nextSteps, report.nextSteps, "clearing display does not rewrite the handback");
 	const oldFile = h.session.sessionFile!, turns = h.state.contracts.length;
 	await fresh(h, h.workId); rmSync(oldFile);
 	assert.equal(h.session.messages.length, 0); assert.equal(h.state.contracts.length, turns);
-	await h.pick("1  First"); assert.match(h.text(), /Complete task/); assert.match(h.text(), /Commit message[\s\S]*fix: preserve the local report/);
+	await h.pick("1  First"); assert.match(h.text(), /Mark task completed/); assert.match(h.text(), /Commit message[\s\S]*fix: preserve the local report/);
 	for (const line of report.nextSteps) assert.ok(!chatText().includes(line), "restoration does not revive superseded suggestions");
 	assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.errors, []);
 });
@@ -124,8 +124,8 @@ async function seedCode(h: Harness) {
 		await storage.saveLocal(scope(storage, h.workId), delta);
 	});
 	mkdirSync(dirname(join(h.cwd, "src/example.ts")), { recursive: true }); h.write("src/example.ts", "const revision = 2;"); h.click("1  First"); h.draw();
-	h.key("o"); h.key(">");
-	await until(() => h.text().includes("Saved change found in src/example.ts."), "named saved change enables the Try check");
+	h.click(`2  ${pathOf(h).steps[1].title}`); h.key(">");
+	await until(() => h.text().includes("Saved change detected."), "named saved change enables the Try check");
 }
 const pathOf = (h: Harness) => h.record().contexts[h.record().selectedContextId].path!;
 

@@ -16,7 +16,7 @@ async function selectLessonCode(t: TestContext, browse = false) {
 	const e = await learning(t, { approach: "checked", editor: true }); await prepare(e, "code");
 	const { h } = e;
 	if (browse) await browseFromOtherWork(h);
-	h.key("o"); await shellAction(t, "showRange", () => h.key(">"));
+	e.go("Open step"); await shellAction(t, "showRange", () => h.key(">"));
 	return h;
 }
 
@@ -74,6 +74,6 @@ test("multi-Step Lesson: Esc from the second Step closes the preview", async (t)
 	const { teachStep } = await import("../src/core/learning/lesson.ts");
 	await e.save((w) => teachStep(w, e.task, e.path()!.revision, e.step().id, [{ title: "One", body: "a", at: range }, { title: "Two", body: "b", at: range }]) as typeof w);
 	const { h } = e;
-	h.key("o"); await shellAction(t, "showRange", () => h.key(">"));
+	e.go("Open step"); await shellAction(t, "showRange", () => h.key(">"));
 	await leavePreview(t, h, () => h.key(KEY.esc));
 });

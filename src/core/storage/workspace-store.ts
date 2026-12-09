@@ -207,6 +207,8 @@ function preserveLessons(previous: LessonPath, next: LessonPath, cards: WorkReco
 				preserve(current.kind === "try"); if (current.kind !== "try") continue;
 				preserve(step.example === undefined || step.example === current.example);
 				preserve(index >= previous.position || step.show === current.show);
+				preserve(step.approved === current.approved || !step.approved && index === previous.position && next.position === previous.position);
+				preserve(step.implemented === current.implemented || !step.implemented && index === previous.position && next.position === previous.position);
 				const { attempts, ...key } = step.check, { attempts: now, ...nextKey } = current.check;
 				preserve(isDeepStrictEqual(key, nextKey));
 				for (const [j, attempt] of attempts.entries()) {

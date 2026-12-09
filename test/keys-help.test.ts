@@ -25,7 +25,7 @@ function context(t: TestContext, h: Harness, id = h.workId) {
 	const nav = new Proxy({ newInput: () => textEditor(h.screen, h.theme), modal: (modal: Modal) => { s.modal = modal; }, close: () => { s.modal = undefined; } }, { get(target, key) { return target[key as keyof typeof target] ?? (() => actions.push(String(key))); } }) as unknown as Nav;
 	return { c, s, nav, actions, draw: (width = 120) => { c.w = width; return frame(c, nav, 40); } };
 }
-const explicit: Record<string, string> = { "New plan": "P", "New work": "W", "See cards": "o", "Turn learning off for this task": "e", "Turn learning on for this task": "e", "Begin task": "b", "Start learning": "l", "Write lesson": "t", "Check my changes": "k", "Show brief": "b" };
+const explicit: Record<string, string> = { "New plan": "P", "New work": "W", "See cards": "o", "Manage Work": "g", "Mark task completed": "c", "Reopen task": "c", "Turn learning off for this task": "e", "Turn learning on for this task": "e", "Begin task": "b", "Start learning": "l", "Start lesson": "t", Tasks: "a", "Check my changes": "k", "Show brief": "b" };
 function verify(rects: Rect[], name: string) {
 	const used = new Map<string, string>();
 	for (const rect of rects.filter((rect) => rect.label && rect.act)) {
@@ -105,7 +105,7 @@ test("Work cards, completion, Finish and failure controls stay collision-free", 
 	c.shell.conversation.toolStart({ type: "tool_execution_start", toolCallId: "failure", toolName: "read", args: { path: "missing.txt" } }, { subject: h.workId, key: "work", place: "work", label: "First" }, scope);
 	c.shell.conversation.toolEnd({ type: "tool_execution_end", toolCallId: "failure", toolName: "read", result: { content: [{ type: "text", text: "File unavailable. Choose another file." }], details: {} }, isError: true });
 	const normal = verify((draw(), s.navRects), "user Work with code and a failure");
-	assert.equal(normal.get("k"), "Check my changes", JSON.stringify([...normal])); assert.equal(normal.get("c"), "Complete task"); assert.equal(normal.get("o"), "See cards");
+	assert.equal(normal.get("k"), "Check my changes", JSON.stringify([...normal])); assert.equal(normal.get("c"), "Mark task completed"); assert.equal(normal.get("o"), "See cards");
 	assert.equal(normal.has("a"), false); assert.equal(normal.has("d"), false); assert.equal(normal.get("v"), "View", "View keeps v beside Check my changes and Interval");
 	const card = Object.values(h.work().cards)[0]; s.workCards = { group: `card:${card.id}`, card: card.id };
 	h.write("a.txt", "a saved change\n");
@@ -116,7 +116,7 @@ test("Work cards, completion, Finish and failure controls stay collision-free", 
 	}
 	s.workCards = undefined;
 	for (const task of ["1", "2"]) { const record = h.record(); await c.shell.runtime(h.cwd).acceptWorkTask({ workId: h.workId, revision: record.revision }, task); }
-	draw(); const finished = verify(s.navRects, "all tasks done"); assert.equal(finished.get("f"), "Finish Work"); assert.equal(finished.get("c"), "Continue task");
+	draw(); const finished = verify(s.navRects, "all tasks done"); assert.equal(finished.get("f"), "Finish Work"); assert.equal(finished.get("c"), "Reopen task");
 	const record = h.record(); await c.shell.runtime(h.cwd).controlWork({ workId: h.workId, revision: record.revision }, { status: "finished" });
 	draw(); assert.equal(verify(s.navRects, "finished Work").get("c"), "Continue Work"); assert.deepEqual(h.errors, []);
 });

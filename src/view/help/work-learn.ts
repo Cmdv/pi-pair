@@ -3,6 +3,7 @@ import { effectiveRun, type Profile } from "../../core/work/profile.ts";
 import type { HelpProvider, HelpSection } from "./content.ts";
 
 const list = (...lines: string[]) => lines.map(line => `- ${line}`).join("\n");
+const chatWidth = "`}` — Expand or restore chat when it's open beside the page. You can also click the arrow at the chat's left edge. `]` still folds the chat.";
 const mode = (p: Readonly<Profile>) => `**${p.driver === "user" ? "You drive" : "Model drives"} · Learning ${p.learning.enabled ? "on" : "off"}**`;
 function role(p: Readonly<Profile>) {
 	const help = { hints: "Pair points out where to look and what the code needs to do.", examples: "Pair explains with a small example.", solution: "Pair shows and explains code you can write." };
@@ -15,8 +16,8 @@ function role(p: Readonly<Profile>) {
 function approach(p: Readonly<Profile>) {
 	return [p.learning.approach === "checked" ? "**Practice with feedback** starts with what you think, then uses questions or saved code changes for practice and feedback."
 		: "**Explain with examples** uses **Read** explanations and **Code** examples. Read does not need a file location. A new walkthrough does not require a quiz or a coding exercise.",
-		...(p.learning.approach === "checked" ? [p.driver === "user" ? "**You drive:** coding practice usually uses **Try** exercises where you write and save code. **Questions** can check ideas that code alone cannot show."
-			: "**Model drives:** practice normally uses **Questions** about code Pair wrote. A **Try** is for when you explicitly choose to write code yourself; it does not change this Work's driver."] : []),
+		...(p.learning.approach === "checked" ? [p.driver === "user" ? "**You drive:** coding practice usually uses **Exercise** Steps where you write and save code. **Questions** can check ideas that code alone cannot show."
+			: "**Model drives:** practice normally uses **Questions** about code Pair wrote. An **Exercise** is for when you explicitly choose to write code yourself; it does not change this Work's driver."] : []),
 		"Changing this preference does not remove checks from a saved lesson."];
 }
 const memory = ["**Learning memory** is used automatically during learning. Relevant notes help connect ideas across projects and guide examples and practice.",
@@ -42,13 +43,13 @@ export const workLearnHelp: HelpProvider = c => {
 		...(work.taskId && work.focus === "build" ? ["Turning learning back on restores the task’s lessons without sending a request or changing who writes the code."] : [])]);
 	const tasks = section("work-tasks", "Work and tasks", [work.linked ? "A **Work** keeps your progress on a goal. This one follows a **Plan**, a shared list of tasks. Other Works using the Plan keep their own progress." : "A **Work** keeps your progress on a goal. This task list belongs only to this Work.",
 		"Choose a task to read its details and conversation. **Looking is not starting.**",
-		...(work.done ? ["This task is **Done**. `Continue task` reopens it if you need more changes."] : work.acceptedTask === false ? ["Choose `Consult task Plan` to review the task. Accept its details in the Plan before starting it here."] : ["`Begin task` (`b`) asks Pair to begin with the task's instructions. `Complete task` marks it done only when you choose it."]), ...state]);
+		...(work.done ? ["This task is **Done**. `Reopen task` reopens it if you need more changes."] : work.acceptedTask === false ? ["Choose `Consult task Plan` to review the task. Accept its details in the Plan before starting it here."] : ["`Begin task` (`b`) asks Pair to begin with the task's instructions. `Mark task completed` marks it done only when you choose it."]), ...state]);
 	const activity = section("work-activity", "Activity and errors", ["**Activity** shows what Pair is doing for this request. You can keep reading while it works.",
 		"Open `Details` when shown to see the steps so far. On a red warning row, click `View` or press `v` in navigation to see what failed. `!` also works.",
 		"`Close` keeps the warning while Activity is running. Handled errors disappear when it finishes; an error that stops the request stays viewable. Technical errors stay out of Pair chat; Pi keeps them in its session. `Dismiss` clears the warning; it does not retry the step or undo saved changes."]);
-	const result = section("work-result", "Review the result", ["**Handed back** means Pair has a result for you to review. Read the summary and which tests or other checks ran. **Blocked** means Pair needs something before it can continue; read the reason and follow up in the prompt.",
+	const result = section("work-result", "Review the result", ["**Handed back** means Pair has file changes for you to review. Read the summary and which tests or other checks ran. Research and read-only reviews show their findings as the reply, without a separate handback. **Blocked** means Pair needs something before it can continue; read the reason and follow up in the prompt.",
 		"Open **Interval** beside the conversation to look through the recorded files and cards for that piece of work.",
-		work.taskId || work.tasks ? "A report never completes a task for you. Ask for changes, or choose `Complete task` when you accept the result. `Finish Work` is a separate action." : "Ask for changes in Work chat, or use `Finish Work` when the goal is met. A report does not finish the Work."]);
+		work.taskId || work.tasks ? "A report never completes a task for you. Ask for changes, or choose `Mark task completed` when you accept the result. `Finish Work` is a separate action." : "Ask for changes in Work chat, or use `Finish Work` when the goal is met. A report does not finish the Work."]);
 	const files = section("work-files", "Changed files", ["An **Interval** groups files and cards from one piece of work. Use its arrows to look at an earlier or later result.",
 		"In **Changed files**, open a file to compare what was saved before and after the change. The comparison shows that interval, not necessarily today's file.", "Viewing a change does not apply it or accept the result."]);
 	const cards = section("work-cards", "Work cards", ["A **card** holds an explanation or guidance. It does not always need highlighted code: Learning can also use plain reading, examples and practice.",
@@ -57,16 +58,16 @@ export const workLearnHelp: HelpProvider = c => {
 		profile.driver === "user" ? "**You drive:** expect guidance for code you write and save, often a **You write** card." : "**Model drives:** expect **Change** notes and **Code** explanations for the changes Pair makes.",
 		!profile.learning.enabled ? "**Learning off:** these are Work notes, not a lesson path. Saved lessons and their checks are not removed."
 			: build ?? (profile.learning.approach === "explain" ? "**Learning on · Explain with examples:** lessons use **Read** explanations, which need no file, and **Code** examples. A new walkthrough has no required quiz or exercise."
-				: profile.driver === "user" ? "**Learning on · Practice with feedback:** lessons can include **Read** and **Code** explanations, **Questions**, and **Try** exercises where you write code."
-				: "**Learning on · Practice with feedback:** lessons normally use **Questions** about code Pair wrote. A **Try** is for when you explicitly choose to write code yourself."),
-		"Open a card under **Interval** → **Cards**, or choose `See cards` when available. Use its chat for questions about it.",
+				: profile.driver === "user" ? "**Learning on · Practice with feedback:** lessons can include **Read** and **Code** explanations, **Questions**, and **Exercise** Steps where you write code."
+				: "**Learning on · Practice with feedback:** lessons normally use **Questions** about code Pair wrote. An **Exercise** is for when you explicitly choose to write code yourself."),
+		"Open a card under **Interval** → **Cards**, or choose `See cards` when available. Use its chat for questions about it.", chatWidth,
 		"**Saved cards keep their meaning when settings change.** If a **You write** card offers a check, write and save your changes first, then use `Check my changes` when offered."]);
 	const lessons = section("learn-lessons", "Lessons", ["A **Lesson** teaches part of your goal. Its **Steps** are short explanations, examples or things to try. A **check** asks you to answer a question or show a change you saved.",
-		"Learning is not limited to highlighted code: **Read** can be plain text, **Code** shows a file example, **Question** asks for an answer, and **Try** asks you to write code.",
-		work.savedPath ? "`Open lesson` shows a saved lesson. You can reread earlier lessons; opening one does not advance the current lesson."
+		"Learning is not limited to highlighted code: **Read** can be plain text, **Code** shows a file example, **Question** asks for an answer, and **Exercise** asks you to write code.",
+		work.savedPath ? "Click a saved Lesson, or highlight it and press `Enter`, to open it. You can reread earlier lessons; opening one does not advance the current lesson."
 			: !profile.learning.enabled ? "Turn Learning on in `Settings` → `Work profile` before starting lessons."
 			: build ?? "`Start learning` asks Pair to prepare a path. Just selecting a task does not start a lesson.",
-		...(profile.learning.enabled && work.taskId ? ["You can turn learning off just for this task. Switching to task chat sends nothing and keeps your lesson progress."] : []), ...state]);
+		...(profile.learning.enabled && work.taskId ? ["`Manage task` contains `Model implements task` and `Mark task completed` / `Reopen task`. The model action implements the approved task requirements, including work not yet taught; it does not complete learning checks or accept the task. Review the scope and confirm before it starts."] : []), ...state]);
 	if (topic === "dialog:work-error" || topic === "dialog:work-activity") return [activity];
 	if (topic === "dialog:work-result") return [result, files, cards];
 	if (topic === "dialog:work-cards") return [cards];
@@ -76,19 +77,22 @@ export const workLearnHelp: HelpProvider = c => {
 	if (topic === "page:tasks") return [section("work-discussion", "Task-list changes", ["Use this conversation to discuss the **list of tasks**, not to carry out one task. Opening it sends nothing.", work.linked ? "Ask explicitly to add a new Plan task. To revise an existing one, discuss it in the Plan. Each Work keeps its own progress." : "Describe the task you want to add to this Work. To do the work itself, open the task's own conversation.", ...state]), yourRole()];
 	if (topic === "page:learn") {
 		const lesson = work.lesson, how = section("learn-approach", "Learning style", profile.learning.enabled ? approach(profile) : ["**Learning is off** for this Work. Changing a preference does not erase saved lessons or their checks. Turn Learning on before asking for teaching or using lesson checks."]);
-		if (!lesson) return [lessons, how, yourRole(), ...(profile.learning.enabled ? [learningMemory()] : [])];
+		if (!lesson) return [{ ...lessons, paragraphs: [...lessons.paragraphs,
+			...(work.taskId && work.savedPath ? ["The task brief and **Lessons** scroll separately. Press `Tab` or `Shift+Tab` to move focus between them, or scroll the section under the pointer."] : []), chatWidth] }, how, yourRole(), ...(profile.learning.enabled ? [learningMemory()] : [])];
 		const checks = lesson.remaining ? `**${lesson.remaining} ${lesson.remaining === 1 ? "check" : "checks"} left.**` : "**No checks left in this lesson.**";
 		const text = { read: "**Read** explains one idea. Read it at your own pace; opening it does not pass a check.", code: "**Code** explains an idea using real lines in a file. Open the location to see them in a connected editor. This is an example, not a request to edit.",
-			try: lesson.example === "shown" ? "This is a **worked example**, not a submitted check. It does not block Next lesson. In the current lesson, `Let me try this step` brings back the exercise." : lesson.example === "pending" ? "Pair hasn't saved this example yet. It won't count as shown until it's ready. You can return to the exercise with `Let me try this step`." : lesson.done ? "This **Try** has passed. You can reread its guidance and feedback; you don't need to submit your code again." : "**Try** asks you to make a change. Follow the guidance in the file, save your code, then use `Check my changes`. If the check does not pass, read the feedback, revise and save before trying again.",
+			try: lesson.implemented ? "The model **implemented** this Exercise. No practice pass was recorded; it no longer blocks Next lesson." : lesson.approved ? "You **approved** this Exercise without passing a check. It no longer blocks Next lesson." : lesson.example === "shown" ? "This is a **worked example**, not a submitted check. It does not block Next lesson. In the current lesson, `Let me try this step` brings back the exercise." : lesson.example === "pending" ? "Pair hasn't saved this example yet. It won't count as shown until it's ready. You can return to the exercise with `Let me try this step`." : lesson.done ? "This **Exercise** has passed. You can reread its guidance and feedback; you don't need to submit your code again." : "**Exercise** asks you to make a change. Follow the guidance in the file, save your code, then use `Check my changes`. If the check does not pass, read the feedback, revise and save before trying again.",
 			question: lesson.done ? "You already answered this **Question**. Read the feedback here. There is no second submission, and a wrong answer does not add a review lesson." : "**Question** gives you one attempt. Selecting an answer with Enter, Space or a click submits it. Read the feedback. Right or wrong, the question is finished; the lesson does not advance or add a review automatically." };
 		return [section("learn-step", "Lesson and Steps", [lesson.kind ? text[lesson.kind] : "This lesson has no Steps to read yet.",
-			...(lesson.native && lesson.current && lesson.kind === "try" && !lesson.example ? ["Choose `Show me this step` beneath the text to see a worked example without submitting code or changing files."] : []),
-			...(lesson.kind === "try" && !lesson.example && profile.driver === "model" ? ["This saved **Try** is an exercise for you to write code. It does not switch this Work away from **Model drives**."] : []),
+			...(lesson.native && lesson.current && lesson.kind === "try" && !lesson.example && !lesson.done && profile.learning.enabled && !work.finished ? ["Choose `Model implements step` beneath the text and confirm its scope to have Pair change the actual files for only this Exercise. Your Work's driver stays the same. A successful implementation ends this Exercise without a practice pass or advancing the lesson."] : []),
+			...(lesson.native && lesson.current && lesson.kind === "try" && !lesson.done && lesson.example !== "shown" && profile.learning.enabled && !work.finished ? ["If the requested change is no longer needed, choose `Approve step` and confirm. This is not a passed check."] : []),
+			...(lesson.kind === "try" && !lesson.example && !lesson.approved && !lesson.implemented && profile.driver === "model" ? ["This saved **Exercise** is an exercise for you to write code. It does not switch this Work away from **Model drives**."] : []),
 			work.finished ? "This Work is **Finished**. You can reread the lesson. Reopen the Work before continuing it." : !lesson.current ? "This is a **read-only** lesson. Its saved answers and checks are here to reread, not submit again."
 				: !profile.learning.enabled ? `${checks} Read the saved lesson here. Turn Learning on in \`Settings\` → \`Work profile\` before asking for teaching or using lesson checks.`
-				: !lesson.taught || lesson.needsCheck ? "Use `Write lesson` to ask Pair to prepare the missing teaching or check. This does not move to another lesson."
-				: `${checks} ${lesson.remaining ? lesson.native ? "Answer each remaining Question. For each remaining Try, pass its check or choose a worked example. " : "Answer each remaining Question and pass each remaining Try. " : ""}Choose \`Next lesson\` when you're ready. It does not complete the task.`,
-			"**Lesson chat** is about the whole lesson. **Step chat** is for questions about the selected Step." ]), lessons, how, yourRole()];
+				: !lesson.taught || lesson.needsCheck ? "Use `Start lesson` to ask Pair to prepare the missing teaching or check. This does not move to another lesson."
+				: `${checks} ${lesson.remaining ? lesson.native ? "Answer each remaining Question. For each remaining Exercise, pass its check, ask Pair to implement it, view a worked example, or approve it if the change is no longer needed. " : "Answer each remaining Question and pass each remaining Exercise. " : ""}Choose \`Next lesson\` when you're ready. It opens and starts preparing the next lesson without completing the task.`,
+			"`Manage lesson` → `Model implements steps` hands over only pending coding Exercises in the current Lesson. Questions stay yours; a successful handoff records implementation, not a practice pass. Cancel or Esc returns to the menu without starting a request.",
+			"**Lesson chat** is about the whole lesson. **Step chat** is for questions about the selected Step.", chatWidth]), lessons, how, yourRole()];
 	}
 	const main = work.pane === "files" ? files : work.pane === "cards" ? cards : work.pane === "activity" ? activity : work.pane === "tasks" ? tasks : !work.done && work.progress === "handed-back" ? result : chat;
 	return [main, ...[chat, ...(work.tasks ? [tasks] : []), result, files, cards, activity, yourRole()].filter(article => article !== main)];

@@ -35,7 +35,8 @@ tests after each change. Permissions are separate from these preferences.
 ## Make a Plan first
 
 1. On Home, choose **New plan** (`Shift+P`) and describe your goal.
-2. Read the proposed tasks. Answer their saved questions and **Submit answers**.
+2. Read the proposed tasks. Answer their saved questions and choose **Submit answers**
+   once it turns green. Saving an answer does not submit it.
 3. Review each task's description, research and implementation brief. Discuss
    changes in the Plan conversation, then **Accept** each ready task.
 4. Once the Plan's tasks are accepted, choose **New work** to use it.
@@ -57,6 +58,7 @@ and returns to the prompt; it does not exit Pair. Esc while navigating goes back
 | Alt+P / `π` | Native Pi chat. |
 | `r` | Open the destination named in a new-reply notice. |
 | `[` / `]` | Fold or reopen the left and right panels. |
+| `}` | Expand or restore an open right-side chat without folding the list. Click `← }` or `→ }` in the chat heading to do the same. |
 | Arrows / Tab | Move between lists, content and controls. |
 | Page Up / Page Down | Scroll the focused content. |
 | `+` / Alt+H | Help for the current page or dialog. |
@@ -95,10 +97,11 @@ when reviewing everything in your checkout.
 ## Finish and return later
 
 A model report says the work is ready for review or explains an obstacle. It does
-not accept a task for you. For a read-only review, the findings appear in the
-conversation first, followed by a short handback. If nothing was found, the
-answer says what was reviewed. There is no changed-files list, checks section
-or suggested commit for a read-only handback.
+not accept a task for you. For research or a read-only review, the complete
+findings appear as the reply, without a separate **Handed back** message. If
+nothing was found, the answer says what was reviewed. Only completed file
+changes get a handback with checks and a suggested commit; read-only replies
+do not create a code-review interval.
 
 - Choose **Complete task** when you accept that task's work in this Work.
 - Choose **Finish Work** when you are done with the Work. It may offer separate

@@ -14,12 +14,12 @@ import { appendBatch } from "../../app/plans/append.ts";
 import { appendSchema } from "../../core/plans/append.ts";
 import { sha256 } from "../../core/files/hash.ts";
 import { appendHistory, nextStepsSchema, reportStatusSchema } from "../../core/work/history.ts";
-import { addCards, checkPlanningReasoning, currentStep, expectRevision, findLesson, journeyFor, cardDraftSchema, lessonsOf, planPath, questionDraftSchema, questionStep, reviseCard, reviseLesson, shuffled, stepDraftSchema, stepOfCard, teachLesson, teachStep, type Journey } from "../../core/learning/lesson.ts";
+import { addCards, checkPlanningReasoning, currentStep, expectRevision, findLesson, journeyFor, cardDraftSchema, lessonsOf, planPath, questionDraftSchema, questionStep, reasoningFor, reviseCard, reviseLesson, shuffled, stepDraftSchema, stepOfCard, teachLesson, teachStep, type Journey } from "../../core/learning/lesson.ts";
 import { lessonDraftSchema, planLessons } from "../../core/learning/lesson-plan.ts";
 import { conversationStepSchema, editLessonConversation } from "../../core/learning/lesson-conversation.ts";
 import { addLessonQuestion } from "../../core/learning/lesson-question.ts";
 import { supplyExample } from "../../core/learning/handoff.ts";
-import { addLessonTry, assessLessonTry } from "../../core/learning/lesson-try.ts";
+import { addLessonTry, assessLessonTry, implementLessonTries } from "../../core/learning/lesson-try.ts";
 import { lessonHistoryId, lessonQuestionText } from "../../core/storage/lesson-history.ts";
 import { beginCode, codeGuidance, guidanceVersion, linkCode, recordCode } from "../../core/learning/code.ts";
 import { codeBaseline } from "../../core/files/changed.ts";
@@ -134,9 +134,15 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				cancelled.throwIfAborted();
 				permissions.requireRun(ctx.cwd, id, "pair_ask");
 				if (params.purpose === "probe" && !shell.canProbe(ctx.cwd, run)) throw new Error("The learning request changed; no probe answer was accepted.");
-				const response = answerText(params.questions, answers);
-				await shell.remember(ctx.cwd, run, { id: `${run.historyId}:${id}:answer`, kind: "answer", who: "You", ...(params.purpose === "probe" ? { probe: true as const } : {}),
+				const response = answerText(params.questions, answers), answerId = `${run.historyId}:${id}:answer`;
+				await shell.remember(ctx.cwd, run, { id: answerId, kind: "answer", who: "You", ...(params.purpose === "probe" ? { probe: true as const } : {}),
 					text: params.questions.map((q, i) => `${q.question}\n→ ${answers[i]?.answer ?? "Skipped (no decision)."}`).join("\n\n") });
+				if (params.purpose === "probe" && answers.some(Boolean)) {
+					// The request brief predates this answer. Return the saved history reference accepted by both planners.
+					const work = shell.work(ctx.cwd, run.scope.workId, run.scope.contextId);
+					if (!reasoningFor(work, run.scope.task).some(entry => entry.id === answerId)) throw new Error("The probe answer was not saved in this learning context.");
+					return text(`${response}\n\nSaved reasoning for pair_lesson plan: evidence: ${JSON.stringify([answerId])}`, { details: { answers } });
+				}
 				return text(response, { details: { answers } });
 			} catch (error) {
 				if (cancelled.aborted) {
@@ -356,6 +362,7 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 			if (params.status === "implemented" && !commitMessage) throw new Error("A completed report requires a nonblank commitMessage.");
 			if (params.status === "blocked" && params.commitMessage !== undefined) throw new Error("An incomplete report cannot include a commitMessage.");
 			if (run.scope.subject && store.entryOf(ctx.cwd, run.scope.subject)?.onPlan && !run.scope.task) throw new Error("There is no approved task selected to report on.");
+			if (run.implementsHandoff && params.status === "implemented" && !run.slice?.after.size) throw new Error("No source changes were recorded for this handoff. Report read-only findings instead; learning checks stay pending.");
 			const changes = params.changes ?? [];
 			if (changes.some((change) => !isProjectPath(change.path))) throw new Error("Report changed files by project-relative path.");
 			if (params.status === "implemented" && !changes.length && !run.slice?.after.size) {
@@ -367,16 +374,18 @@ export function registerTools(pi: ExtensionAPI, shell: Shell, permissions: impor
 				if (permissions.requireRun(ctx.cwd, id, "pair_report") !== run) throw new Error("This report request has ended.");
 				signal?.throwIfAborted();
 				const report = { status: params.status, summary: reviewed ? "Findings delivered." : params.summary!, ...(reviewed ? {} : { checks: params.checks }), changes, ...(commitMessage ? { commitMessage } : {}), ...(params.nextSteps ? { nextSteps: params.nextSteps.map((line) => line.trim()) } : {}) };
-				const outcome = [findings, reviewed ? "Handed back for your review." : reportLead(report.status), ...(commitMessage ? [`Commit message:\n${commitMessage}`] : [])].filter(Boolean).join("\n\n");
+				const outcome = [findings, reportLead(report.status), ...(commitMessage ? [`Commit message:\n${commitMessage}`] : [])].filter(Boolean).join("\n\n");
 				const subject = run.scope.subject, channel = run.home.key;
 				if (subject && (channel === "work" || channel === "learn")) {
 					const work = shell.work(ctx.cwd, subject, run.scope.contextId);
-					const row = { time: Date.now(), channel, kind: "message", who: "Model", ...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.workCard ? { workCard: run.scope.workCard } : {}) } as const;
+					const row = { time: Date.now(), channel, kind: "message", who: "Model", ...(run.scope.task ? { task: run.scope.task } : {}), ...(run.scope.workCard ? { workCard: run.scope.workCard } : {}), ...(run.scope.lesson ? { lesson: run.scope.lesson } : {}), ...(run.scope.stepId ? { step: run.scope.stepId } : {}) } as const;
 					// Publish the answer first and readiness second, in one owner-guarded transaction.
 					const answered = findings ? appendHistory(work, { ...row, id: `${run.historyId}:${id}:findings`, text: findings }) : work;
 					const next = appendHistory(answered, { ...row, id: `${run.historyId}:${id}:report`, report,
 						text: reviewed ? report.summary : `${report.status === "blocked" ? "Blocked" : "Handed back"}: ${report.summary}\nChecks: ${report.checks}\n${outcome}` });
-					if (next !== work) await shell.saveWork(ctx.cwd, { ...next, progress: { ...next.progress, [run.scope.task ?? store.WORK_TASK]: { started: true, outcome: params.status === "blocked" ? "interrupted" : "ready" } } }, subject, run);
+					const lessonPath = run.implementsStep && run.implementation?.kind === "exercises" && params.status === "implemented"
+						? implementLessonTries(work.lessonPath!, run.implementation.targets, { workId: work.origin!.record.id, contextId: work.origin!.contextId, evidence: work.origin!.record.evidence, cards: work.origin!.record.cards }) : work.lessonPath;
+					if (next !== work) await shell.saveWork(ctx.cwd, { ...next, ...(lessonPath ? { lessonPath } : {}), ...(run.implementsStep ? {} : { progress: { ...next.progress, [run.scope.task ?? store.WORK_TASK]: { started: true, outcome: params.status === "blocked" ? "interrupted" : "ready" } } }) }, subject, run);
 				}
 				run.report = report;
 				run.close(); // Save the outcome under its originating scope before ending this request's writes.

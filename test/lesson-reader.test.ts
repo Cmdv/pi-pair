@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { initTheme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
-import { learning, KEY, until } from "./fixtures/learning.ts";
+import { call, learning, KEY, until } from "./fixtures/learning.ts";
 import { savedLessons } from "./saved-lesson-fixtures.ts";
 import { scope } from "./workspace-fixtures.ts";
 import { shellAction } from "./fixtures/ui-completion.ts";
@@ -76,7 +76,7 @@ test("Code selection and Enter explain missing editor support without fabricatin
 
 test("past Questions and Tries remain read-only and future Lessons cannot be entered", async (t) => {
 	const e = await reader(t, false, true), { h } = e, before = structuredClone(e.record());
-	h.key(">"); h.key(">"); assert.match(h.text(), /Try/); assert.doesNotMatch(h.text(), /Check my changes/);
+	h.key(">"); h.key(">"); assert.match(h.text(), /Exercise/); assert.doesNotMatch(h.text(), /Check my changes/);
 	h.key(">"); assert.match(h.text(), /Question/); assert.match(h.text(), /Not correct\./); assert.doesNotMatch(h.text(), /Choose answer/);
 	h.key(KEY.enter); assert.deepEqual(e.record(), before); assert.equal(h.state.contracts.length, 0);
 	h.key(KEY.left); h.click("3 Future topic"); assert.match(h.text(), /Later lesson/); h.key(KEY.esc);
@@ -87,18 +87,15 @@ test("past Questions and Tries remain read-only and future Lessons cannot be ent
 test("explicit Next opens the new Lesson at its first saved Step without completing the task", async (t) => {
 	const e = await reader(t, false, true), { h } = e;
 	h.key(">"); h.key(KEY.esc); h.click("2  Current reading");
-	assert.match(h.text(), /The next saved lesson/); h.key("n");
-	await until(() => e.work().lessonPath!.position === 2, "explicit Next lesson");
-	await h.edit(async (store) => {
-		const path = structuredClone(e.work().lessonPath!); path.revision++;
-		path.lessons[2] = { id: "later", title: "Future topic", state: "taught", steps: [
-			{ id: "first", title: "First saved Step", kind: "read", body: "OPENED_AT_STEP_ZERO" },
-			{ id: "second", title: "Second saved Step", kind: "read", body: "NOT_THE_SELECTED_BODY" },
-		] };
-		await store.saveLocal(scope(store, e.id), { lessonPath: path });
-	});
+	assert.match(h.text(), /The next saved lesson/);
+	h.state.script = [[call("next-steps", "pair_lesson", { action: "teach", content: [
+		{ title: "First saved Step", kind: "read", body: "OPENED_AT_STEP_ZERO" },
+		{ title: "Second saved Step", kind: "read", body: "NOT_THE_SELECTED_BODY" },
+	] })], []];
+	await h.settledRequest("prepare the next Lesson", () => h.key("n"));
+	assert.equal(e.work().lessonPath!.position, 2); assert.equal(h.result("next-steps")?.isError, false);
 	assert.match(h.text(), /OPENED_AT_STEP_ZERO/); assert.doesNotMatch(h.text(), /NOT_THE_SELECTED_BODY/);
-	assert.ok(!e.record().completedTasks?.length); assert.equal(e.record().status, "open"); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+	assert.ok(!e.record().completedTasks?.length); assert.equal(e.record().status, "open"); assert.match(h.state.contracts.at(-1)!, /Future topic/); assert.deepEqual(h.errors, []);
 });
 
 for (const appearance of ["dark", "light"] as const) test(`Idle Lesson panes, folds and focus fit 100×30 and 120×40 (${appearance})`, async (t) => {
@@ -112,7 +109,7 @@ for (const appearance of ["dark", "light"] as const) test(`Idle Lesson panes, fo
 		assert.doesNotMatch(text, /╌╌ Activity/, "an idle reader has no live activity panel"); assert.match(text, /Next lesson/); assert.doesNotMatch(text, /Cards \(|References/);
 		assert.match(h.nativeDock(width), /Write.*Step 1|Write.*Send/i, "the real prompt stays below the reader");
 		assert.match(text, /20 steps[^\n]*━/, "the focused Step list has a heavy heading rule");
-		assert.match(text, /Try · (?:done ✓|to do)/, "compact rows show kind and check state");
+		assert.match(text, /Exercise · (?:done ✓|to do)/, "compact rows show kind and check state");
 		assert.match(text, /new/, "unseen Steps have a new marker");
 		assert.ok(lines.some((line) => stripTerminalSequences(line).includes("▌1 ▤") && /\x1b\[48;/.test(line)), "selected Step has filled focus and gutter");
 		h.key(KEY.right); const reading = plain(h, width).join("\n");
@@ -126,7 +123,7 @@ for (const appearance of ["dark", "light"] as const) test(`Idle Lesson panes, fo
 		h.resize(height - h.nativeDock(width).split("\n").length);
 		const composing = h.text(width).split("\n");
 		assert.ok(composing.length <= height && composing.every((line) => visibleWidth(line) <= width), "expanded native prompt cannot overlap the reader or footer");
-		assert.match(composing.join("\n"), /Next lesson[\s\S]*Back.*Send/, "the footer and real prompt retain their own rows");
+		assert.match(composing.join("\n"), /Next lesson[\s\S]*Back.*Step 1/, "the footer and real prompt retain their own rows");
 		h.key(KEY.esc); await new Promise((resolve) => setTimeout(resolve, 130));
 	}
 	assert.deepEqual(h.errors, []);

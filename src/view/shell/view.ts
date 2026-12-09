@@ -28,7 +28,7 @@ import { isLabel, stateMark } from "../components/status.ts";
 import { pageColour } from "../theme/pages.ts";
 import { frame, atPage } from "./frame.ts";
 import { homeOf, unreadKey, TALK, type Home, type Place } from "../../app/requests/routing.ts";
-import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, workDetail, hasTaskWorkflow, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, tabAvailable, planOf, type Ask, type CardsReturn, type LessonPlace, type LessonReturn, type Ctx, type Modal, type Nav, type Rect, type State } from "./state.ts";
+import { filterOf, fits, isListModal, PARENT, PLACES, showsItem, listy, workDetail, hasTaskWorkflow, subjectOf, ownsView, routeOf, foreignWork, viewSnapshot, tabAvailable, planOf, type Ask, type CardsReturn, type LessonPlace, type LessonReturn, type Ctx, type Modal, type Nav, type Rect, type State, type TalkPanel } from "./state.ts";
 import { presentWork } from "./presentation.ts";
 import { learningStartPrompt, lessonView, LEARNING_OFF, LEARNING_ON } from "../pages/learning/page.ts";
 import { lessonOverview, overviewRow } from "../pages/learning/overview.ts";
@@ -66,7 +66,7 @@ export type PairView = ReturnType<typeof createView>;
 type LearningSelection = LessonPlace & { step: string; pathRevision: number; pathId?: string };
 type WorkCardSelection = { group: string; card: string; revision: number };
 type Handoff = import("../../core/learning/handoff.ts").Handoff;
-type Interaction = { id: string; resume?: string; created?: true; place: Place; task?: string; contextId?: string; lesson?: LearningSelection; workCard?: WorkCardSelection; outline?: boolean; retryRevision?: number; answer?: true | string[]; send?: PromptRequest; action?: { kind: "work" | "learning" | "work-card" | "lesson-choice"; label: string; handoff?: Handoff }; input?: Pick<InputEvent, "text" | "images"> };
+type Interaction = { id: string; resume?: string; created?: true; place: Place; task?: string; contextId?: string; lesson?: LearningSelection; workCard?: WorkCardSelection; outline?: boolean; retryRevision?: number; answer?: true | string[]; send?: PromptRequest; action?: { kind: "work" | "learning" | "work-card" | "lesson-choice"; label: string; handoff?: Handoff; taskHandoff?: import("../../core/learning/handoff.ts").TaskHandoff }; input?: Pick<InputEvent, "text" | "images"> };
 class SavedWorkActivationError extends Error {
 	readonly item: store.Entry;
 	readonly cwd: string;
@@ -213,7 +213,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (modal?.kind === "settings") modal.top = s.scroll.modal ?? 0;
 		s.modal = undefined; s.modalSel = 0; delete s.scroll.modal; delete s.scroll.modalChoice; delete s.scroll.modalTab;
 		if (modal?.kind === "choice" || modal?.kind === "review") modal.close?.();
-		if (restore && modal?.returnSetup) {
+		if (restore && modal?.kind === "choice" && modal.returnChoice) {
+			s.modal = modal.returnChoice.modal; s.modalSel = modal.returnChoice.selected; s.scroll.modal = modal.returnChoice.top; s.scroll.modalChoice = s.modalSel;
+		} else if (restore && modal?.returnSetup) {
 			s.modal = modal.returnSetup.draft; s.modalSel = modal.returnSetup.selected; s.scroll.modal = modal.returnSetup.top;
 		} else if (restore && modal?.returnSettings) {
 			s.modal = modal.returnSettings; s.scroll.modal = modal.returnSettings.top;
@@ -248,7 +250,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const places = item.kind === "plan" ? ["plan", "task"] : ["work", "learn", "tasks"];
 		const bookmark = (s.bookmarks ??= {})[item.id] = { place: s.place, task: s.task, stepRow: s.stepRow, workTask: s.workTask, browseTask: s.browseTask && { ...s.browseTask }, lesson: s.lesson && { ...s.lesson }, workCards: s.workCards && { ...s.workCards }, listFocus: s.listFocus, chatFocus: s.chatFocus,
 			previewProject: s.previewProject && { ...s.previewProject }, cardScroll: structuredClone(s.cardScroll), chatMessage: { ...s.chatMessage }, panelSel: { ...s.panelSel }, zones: { ...s.zones },
-			panels: { planChat: s.planChat, workPanel: s.workPanel, readerChat: s.readerChat, learnChat: s.learnChat, foldTasks: s.foldTasks, foldCards: s.foldCards, inPanel: s.inPanel, changesSelected: s.changesSelected, changesDescription: s.changesDescription },
+			panels: { planChat: s.planChat, workPanel: s.workPanel, readerChat: s.readerChat, learnChat: s.learnChat, wideTalk: s.wideTalk, foldTasks: s.foldTasks, foldCards: s.foldCards, inPanel: s.inPanel, changesSelected: s.changesSelected, changesDescription: s.changesDescription },
 			sel: Object.fromEntries(Object.entries(s.sel).filter(([key]) => places.includes(key))), scroll: Object.fromEntries(Object.entries(s.scroll).filter(([key]) => places.some((place) => key.startsWith(`${place}:`)))) };
 		if (item.kind === "work" && s.workTask && (s.place === "learn" || s.place === "work")) {
 			const task = (s.browseTask?.workId === item.id && s.browseTask.id) || viewSnapshot(c())?.works[item.id]?.contexts[s.routes!.work!.contextId]?.binding;
@@ -291,10 +293,12 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function askModal(modal: Modal) {
 		if (modal.kind === "ask") { presentedAsk = modal; s.prompt = false; }
+		const parent = modal.kind === "choice" && modal.dialog?.kind === "confirm" && s.modal?.kind === "choice" && s.modal.dialog?.kind === "menu" ? { modal: s.modal, selected: s.modalSel, top: s.scroll.modal ?? 0 } : undefined;
 		const settings = s.modal?.kind === "settings" ? s.modal : s.modal?.returnSettings;
 		const setup = s.modal?.kind === "work-setup" ? { draft: s.modal, selected: s.modalSel, top: s.scroll.modal ?? 0 } : s.modal?.returnSetup;
 		close(false); modal.returnSettings = settings; modal.returnSetup = setup; s.modal = modal;
-		if (modal.kind === "choice" && !modal.anchor && !modal.reading) modal.options = dialogOptions(modal.options);
+		if (modal.kind === "choice" && parent) modal.returnChoice = parent;
+		if (modal.kind === "choice" && !modal.anchor && !modal.reading && !modal.dialog) modal.options = dialogOptions(modal.options);
 		s.modalSel = modal.kind === "choice" ? modal.anchor ? modal.selected ?? 0 : modal.choices?.length ? 0 : modal.selected !== undefined && modal.options[modal.selected] && !modal.disabled?.includes(modal.options[modal.selected][0]) ? modal.selected : Math.max(0, modal.options.findIndex(([label]) => !modal.disabled?.includes(label))) : 0;
 		if (modal.kind === "action-panel") s.modalSel = modal.selected;
 		if (modal.kind === "ask") openQuestionsPane(s, modal, modal.tab >= modal.questions.length);
@@ -323,7 +327,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : `${busy || shell.queue.length ? "Queue" : "Send"} to`;
 		const state = permissions.count || s.ask || busy ? undefined : workStatus(c()), mark = state && isLabel(state) ? stateMark(state) : undefined;
 		const status = permissions.count ? `⚠ asking${permissions.count > 1 ? ` (${permissions.count})` : ""}` : s.ask ? "? questions" : busy ? "working" : mark ? `${mark.glyph} ${mark.word}` : state;
-		return { label, destination: command ? undefined : `${destination}${shell.queue.length ? ` (${shell.queue.length} queued)` : ""}`, status, tone: mark?.tone, hint: s.prompt || !s.modal && !filterOf(s).typing };
+		const compact = learning && !!at.lessonLabel && !command && !busy && !shell.queue.length;
+		return { label: compact ? destination : label, destination: command || compact ? undefined : `${destination}${shell.queue.length ? ` (${shell.queue.length} queued)` : ""}`, status, tone: mark?.tone, hint: s.prompt || !s.modal && !filterOf(s).typing };
 	}
 	/** Typing on a narrow Learning page shows the conversation it was sent to; Show cards goes back. */
 	function sent(target: Home, typed = false) {
@@ -676,6 +681,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			return workCard(request.action.label, request.workCard.card);
 		}
 		if (request.action?.handoff) return shell.handoffTry(ctx!, request.action.handoff);
+		if (request.action?.taskHandoff) return shell.handoffTask(ctx!, request.action.taskHandoff);
 		if (request.action?.kind === "lesson-choice") return chooseLesson(request.action.label || undefined);
 		if (request.action?.kind === "learning") {
 			const { step, continueGoal } = lessonView(c(), nav);
@@ -972,6 +978,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!choice) {
 			const open = readingOf(ownsView(c()) ? c() : presentWork(c())), question = readingQuestion(open);
 			if (!question || question.attempt || open.index !== open.position || s.lessonSubmission) return;
+			// Choosing the answer action reveals its inline options, even when chat is using the centre.
+			if (wideTalkShown()) s.wideTalk = { ...s.wideTalk, learnChat: false };
 			learningChat("step"); s.listFocus = false; s.chatFocus = undefined; s.sel.learn = `qopt:${question.options[0].id}`; s.reveal = true; redraw(); return;
 		}
 		if (!ownsView(c()) && !displaysCurrentContext(presentWork(c()))) {
@@ -1075,25 +1083,33 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const dir = arrow(data), id = s.sel.learn ?? "", view = ownsView(c()) ? c() : presentWork(c()), open = readingOf(view);
 		if (!open.lesson) {
 			const overview = lessonOverview(open.work, open.task, view.shell.readCards(ctx!.cwd));
-			const brief = s.navRects.find(rect => rect.id === "learning-brief");
+			const brief = s.navRects.find(rect => rect.id === "learning-brief"), list = s.navRects.find(rect => rect.id === "viewport:task-lessons");
 			if (dir === "right" && s.listFocus && overview.rows.length) {
-				if (brief) focusControl(brief);
+				if (brief && (!list || (s.scroll[`${brief.scroll}:end`] ?? 0) > 0)) focusControl(brief);
 				else { s.listFocus = false; s.stepRow ??= (overview.rows[overview.position] ?? overview.rows.at(-1))?.id; if (s.stepRow) s.sel.learn = overviewRow(overview, s.stepRow); s.reveal = true; }
 				return true;
 			}
 			if (brief && id === brief.id && (dir === "up" || dir === "down" || matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown))) {
 				const key = brief.scroll ?? scrollKey(view), top = s.scroll[key] ?? 0, rows = s.scroll[`${key}:rows`] ?? 1, end = Math.max(0, brief.h - rows);
 				const up = dir === "up" || matchesKey(data, Key.pageUp), by = dir ? 1 : Math.max(1, rows - 1);
-				if (dir === "down" && top >= end) move(s, "down");
+				if (!list && dir === "down" && top >= end) move(s, "down");
 				else scrollTo(view, key, Math.max(0, Math.min(end, top + (up ? -by : by))));
 				return true;
 			}
-			if (brief && dir === "up" && id === overviewRow(overview, overview.rows[0]?.id ?? "")) { focusControl(brief); return true; }
+			if (!list && brief && dir === "up" && id === overviewRow(overview, overview.rows[0]?.id ?? "")) { focusControl(brief); return true; }
 			if (dir === "left" && !s.listFocus) {
 				const task = s.navRects.find((rect) => rect.id === `work-task:${open.task}`);
 				if (task) { s.listFocus = true; s.sel.learn = task.id; s.reveal = true; return true; }
 			}
 			return false;
+		}
+		// Removed reader buttons keep their navigation shortcuts without adding hint rows.
+		if (data === "l" && open.task) { nav.lesson(); return true; }
+		if ((data === "t" || data === "a") && open.task && view.shell.load(ctx!.cwd).tasks.length > 1) {
+			const labels = lessonView(view, nav).step.labels, taskKey = labels.includes("Start lesson") ? labels.includes("Approve step") ? undefined : "a" : "t";
+			if (data === taskKey) {
+				askModal({ kind: "choice", helpTopic: "dialog:work-tasks", title: "Tasks", text: "", options: workTaskRows(view, nav).filter(row => row.id.startsWith("work-task:")).map(row => [row.name, row.act]) }); return true;
+			}
 		}
 		const selected = open.selected, question = readingQuestion(open), inText = /^(reading-|detail:|qopt:|qresult:)/.test(id), titles = id.startsWith("read-step:");
 		if (question && /^[0-9]$/.test(data)) return true;
@@ -1102,6 +1118,15 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (matchesKey(data, Key.enter) || data === " ") { run(() => chooseLesson(id.slice(5))); return true; }
 		}
 		const options = open.native ? { native: true as const } : {};
+		if (s.listFocus && id.startsWith("rail-step:") && (dir === "up" || dir === "down")) {
+			const lessons = open.path?.lessons ?? open.legacy.journey?.steps;
+			const focused = lessons?.findIndex((lesson) => `rail-step:${lesson.id}` === id) ?? -1;
+			// Browse available lessons without leaving the rail or moving saved progress.
+			const at = Math.max(0, Math.min(open.position, (focused < 0 ? open.index : focused) + (dir === "up" ? -1 : 1)));
+			const next = lessons?.[at];
+			if (next && (next.id !== open.lesson.id || id !== `rail-step:${next.id}`)) openLesson(next.id, undefined, { ...options, subject: "step" });
+			return true;
+		}
 		if (matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown) || inText && !id.startsWith("qopt:") && (dir === "up" || dir === "down")) {
 			if (selected) { const key = readingTextKey(open.key, selected), rect = s.rects.find((r) => r.id === "viewport:reading"), page = matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown); scrollTo(view, key, (s.scroll[key] ?? 0) + (dir === "up" || matchesKey(data, Key.pageUp) ? -1 : 1) * (page ? Math.max(1, (rect?.h ?? 5) - 1) : 1)); }
 			return true;
@@ -1157,6 +1182,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			s.inPanel = false;
 		}
 		s.chatFocus = undefined; redraw();
+	}
+	function resizeTalk(panel: TalkPanel) {
+		s.wideTalk = { ...s.wideTalk, [panel]: !s.wideTalk?.[panel] };
+		s.reveal = false; rendered = undefined; redraw();
 	}
 	function projectManager(project: GlobalProject, filter: string) {
 		const context = ctx!, active = store.activeProject(context.cwd), same = project.id === active?.projectId;
@@ -1237,7 +1266,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			shell.requireIdle(ctx!);
 			openItem(item, { retryRevision: planOf(c()).revision, outline: true });
 		}); },
-		retryPlanTask(id, revision) { const item = subjectOf(c()); if (item?.kind === "plan" && s.task === id) openItem(item, { retryRevision: revision }); }, lesson: openLesson, lessonChoice(choice) { run(() => chooseLesson(choice)); }, cards: openCards, fold,
+		retryPlanTask(id, revision) { const item = subjectOf(c()); if (item?.kind === "plan" && s.task === id) openItem(item, { retryRevision: revision }); }, lesson: openLesson, lessonChoice(choice) { run(() => chooseLesson(choice)); }, cards: openCards, fold, resizeTalk,
 		chooseProject() { run(() => chooseProjects()); },
 		changes(id) { run(() => showPage(id)); },
 		newInput,
@@ -1293,6 +1322,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		handoff(target) { run(() => {
 			if (ownsView(c()) || displaysCurrentContext(presentWork(c()))) return shell.handoffTry(ctx!, target);
 			const item = subjectOf(c()); if (item?.kind === "work" && item.id === target.workId) openItem(item, { action: { kind: "learning", label: `Handoff ${target.scope}`, handoff: target } });
+		}); },
+		implementTask(target) { run(() => {
+			if (foreignWork(c())) throw new Error("Switch to this Work's project first.");
+			if (ownsView(c()) || displaysCurrentContext(presentWork(c()))) return shell.handoffTask(ctx!, target);
+			const item = subjectOf(c()); if (item?.kind === "work" && item.id === target.workId) openItem(item, { action: { kind: "work", label: "Model implements task", taskHandoff: target } });
 		}); },
 		learningAction(action) { run(() => {
 			if (ownsView(c()) || displaysCurrentContext(presentWork(c()))) {
@@ -1350,7 +1384,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (s.place === "learn" && s.lesson?.native && s.lesson.task) { const id = s.lesson.lesson!; restoreLesson(s.lesson.overview); s.stepRow = id; s.sel.learn = `llesson:${id}`; s.listFocus = false; return true; }
 		if (s.place === "learn" && s.lesson?.step && s.lesson.task) { const id = s.lesson.step; restoreLesson(s.lesson.overview); s.stepRow = id; s.sel.learn = `lstep:${id}`; s.listFocus = false; return true; }
 		const chosen = s.sel[s.place];
-		if (s.inPanel || s.chatFocus === "side" || /^(foot|chip|back):/.test(chosen ?? "")) {
+		if (!wideTalkShown() && (s.inPanel || s.chatFocus === "side" || /^(foot|chip|back):/.test(chosen ?? ""))) {
 			s.inPanel = false; s.chatFocus = s.navRects.some((rect) => rect.chat && !rect.lane) ? "main" : undefined; s.sel[s.place] = undefined; s.listFocus = false; redraw(); return true;
 		}
 		if (ctx && showsItem(c())) {
@@ -1394,6 +1428,19 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.inPanel = s.place === "work" && !s.workCards && rect.lane === "side";
 		if (s.inPanel) { s.workPanel = true; if (s.changes) s.changes.passive = false; }
 		s.reveal = false;
+	}
+	const talkWidthControl = (rect: Rect) => rect.id === "talk:expand" || rect.id === "talk:restore";
+	const wideTalkShown = () => s.navRects.some(rect => rect.id === "talk:restore");
+	/** The widened conversation borders the list directly; don't send arrows into the hidden reader. */
+	function wideTalkArrow(dir: ReturnType<typeof arrow>): boolean {
+		if ((dir !== "left" && dir !== "right") || !wideTalkShown()) return false;
+		if (dir === "right" && s.listFocus) activate(s.navRects.find(rect => rect.id === "chat:side"));
+		if (dir === "left" && !s.listFocus) {
+			const list = s.navRects.filter(rect => !rect.mouseOnly && rect.scroll?.endsWith(":rail"));
+			const row = list.find(rect => rect.id === s.sel[s.place]) ?? list.find(rect => rect.current) ?? list[0];
+			if (row) { s.listFocus = true; s.chatFocus = undefined; s.sel[s.place] = row.id; s.reveal = true; }
+		}
+		return true;
 	}
 	/** Message focus never enters the footer or replaces the remembered task control. */
 	function chatKey(data: string, dir: ReturnType<typeof arrow>): boolean {
@@ -1556,9 +1603,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else if (dir) { const next = moveRows(modal.controlsRect ?? [], `opt:${s.modalSel}`, dir, modal.rowSel ??= {}); if (next) { s.modalSel = Number(next.id.slice(4)); s.reveal = true; } }
 			else if (pageModal(data)) { /* Shared content viewport. */ }
 			else if (matchesKey(data, Key.enter)) run(() => choose(s, nav, s.modalSel));
-		} else if (changesKey(data) || cardsKey(data) || lessonKey(data)) { /* The focused Interval panel, or the Cards reader, owns only its local controls. */ }
+		} else if (!modal && !filter.typing && wideTalkArrow(dir)) { /* The chat is beside the list, not beside the reader. */ }
+		else if (changesKey(data) || cardsKey(data) || lessonKey(data)) { /* The focused Interval panel, or the Cards reader, owns only its local controls. */ }
 		else if (filter.typing && !modal) filterKey(filter, data);
 		else if (!modal && (s.place === "task" || s.place === "plan") && planQuestionKey(c(), nav, data)) { /* Inline questions own their text and local arrows, including Esc in Other. */ }
+		else if (!modal && (matchesKey(data, "}") || matchesKey(data, "shift+}") || matchesKey(data, "shift+]"))) activate(s.navRects.find(talkWidthControl));
 		else if (matchesKey(data, Key.escape)) back();
 		else if (data === "i" && !modal) toPrompt(true);
 		else if (modal) {
@@ -1581,14 +1630,14 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (next) { s.modalSel = Number(next.id.slice(4)); s.reveal = true; }
 			}
 			else if (matchesKey(data, Key.enter)) run(() => choose(s, nav, s.modalSel));
-		} else if (data === "a" && (s.place === "task" || s.place === "plan") && s.task && subjectOf(c())?.kind === "plan") run(approve);
+		} else if (data === "a" && (s.place === "task" || s.place === "plan") && s.task && !wideTalkShown() && subjectOf(c())?.kind === "plan") run(approve);
 		else if ((data === "f" || data === "/") && listy(c())) nav.filter();
 		else if (s.place === "home" && data === "m") { const item = s.navRects.find((rect) => rect.id === s.sel.home)?.tree?.item; if (item) nav.manage(item); }
 		else if (s.place === "talk" && data === "d") nav.toggle("pi-details");
 		else if (data === "k" && s.place === "learn" && readingOf(ownsView(c()) ? c() : presentWork(c())).selected?.kind === "try") nav.learningAction?.("Check my changes");
 		else if (data === "s") go("settings");
 		else if (tab) visit(tab);
-		else if (data === "?") { if (s.ask) askModal(s.ask); else if (s.place === "task" || s.place === "plan" && s.task) run(() => requestAnswer()); }
+		else if (data === "?") { if (s.ask) askModal(s.ask); else if (!wideTalkShown() && (s.place === "task" || s.place === "plan" && s.task)) run(() => requestAnswer()); }
 		else if (native() && !/^[a-z0-9? ]$/.test(data)) {
 			if (dir === "up" || dir === "down") scrollNativeChat(tui, dir === "up" ? -1 : 1);
 			else if (!dir && !matchesKey(data, Key.enter) && !matchesKey(data, Key.tab)) return false;
@@ -1659,9 +1708,12 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (at >= 0 && !s.chatFocus && chosen) (s.zones ??= {})[zones[at][0]] = chosen;
 		const [name, rects] = zones[((at < 0 ? (by > 0 ? -1 : 0) : at) + by + zones.length) % zones.length];
 		if (name === "chat") return activate(rects[0]);
-		s.chatFocus = undefined; s.listFocus = name === "step"; s.sel[s.place] = (rects.find((rect) => rect.id === s.zones?.[name]) ?? (name === "content" ? rects.find((rect) => rect.id.startsWith("qopt:")) : undefined) ?? rects.find((rect) => rect.current) ?? rects[0]).id;
+		const taskLessons = name === "cards" && s.navRects.find((rect) => rect.id === "viewport:task-lessons");
+		const shown = taskLessons ? rects.filter((rect) => s.rects.some((hit) => hit.id === rect.id && hit.scroll === taskLessons.scroll)) : rects;
+		const targets = shown.length ? shown : rects;
+		s.chatFocus = undefined; s.listFocus = name === "step"; s.sel[s.place] = (targets.find((rect) => rect.id === s.zones?.[name]) ?? (name === "content" ? targets.find((rect) => rect.id.startsWith("qopt:")) : undefined) ?? targets.find((rect) => rect.current) ?? targets[0]).id;
 		if (name === "step" || name === "cards" || name === "content") learningChat(name === "step" ? "lesson" : "step");
-		s.reveal = true;
+		s.reveal = !taskLessons || !shown.length;
 		return undefined;
 	}
 	function changesKey(data: string): boolean {
@@ -1775,6 +1827,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			else if (event.type === "click" && event.button === "left") { if (rect?.id === "opt:0") dismissError(); else if (rect?.id === "modal-scroll") scrollError(Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.error.end) - s.error.top); }
 			redraw(); return { handled: true };
 		}
+		if (!s.modal && event.type === "click" && event.button === "left") {
+			const width = hit(s.rects.filter(talkWidthControl), event.x, event.y);
+			if (width) { activate(width); return { handled: true }; }
+		}
 		const viewport = !s.modal ? hit(s.rects.filter((rect) => rect.chat || rect.id.startsWith("viewport:")), event.x, event.y) : undefined;
 		const chat = viewport?.chat ? viewport : undefined;
 		if (chat && (event.type === "wheel" || event.type === "click" && event.button === "left")) {
@@ -1826,7 +1882,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		if (!s.modal && viewport && rect?.region === "page") focusPane(viewport);
 		if (rect?.id === "modal-scroll") scrollTo(c(), "modal", Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.scroll["modal:end"]));
-		else if (rect?.id.startsWith("scroll:")) { const key = scrollKey(c(), rect.id.slice(7)); scrollTo(c(), key, Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.scroll[`${key}:end`])); }
+		else if (rect?.id.startsWith("scroll:")) { const key = rect.scroll ?? scrollKey(c(), rect.id.slice(7)); scrollTo(c(), key, Math.round((event.y - rect.y) / Math.max(1, rect.h - 1) * s.scroll[`${key}:end`])); }
 		else if (rect?.id.startsWith("field:") && s.modal?.kind === "form") s.modal.field = Number(rect.id.slice(6)) as 0 | 1;
 		else run(() => activate(rect, !!rect?.expand));
 		followCard(); redraw(); return { handled: true };
@@ -1895,7 +1951,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (shell.active) { reveal(); return Promise.resolve(); }
 		return start(ctx!).then(reveal);
 	}
-	function hide() { s.help = undefined; shell.unwatch(); cancelSavedFiles?.(); ctx?.ui.setStatus("pair-return", "Pair hidden · Ctrl+Alt+/ returns to Pair"); closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.readerChat = undefined; s.inPanel = false; s.foldCards = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
+	function hide() { s.help = undefined; shell.unwatch(); cancelSavedFiles?.(); ctx?.ui.setStatus("pair-return", "Pair hidden · Ctrl+Alt+/ returns to Pair"); closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.readerChat = undefined; s.wideTalk = undefined; s.inPanel = false; s.foldCards = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
 	function dispose() { s.help = undefined; lastLines = []; shell.unwatch(); cancelSavedFiles?.(); afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	let cancelSavedFiles: (() => void) | undefined;
 	shell.confirmSavedFiles = (paths, signal) => new Promise((resolve, reject) => {

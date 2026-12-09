@@ -107,7 +107,7 @@ export function cardBody(c: Ctx, sheet: Sheet, card: StepCard, cards: StepCard[]
 	const about = [from && `from your question on Step ${from.n}`, card.edited && "updated"].filter(Boolean).join(" · ");
 	if (about) sheet.add([` ${p.fg("dim", about)}`, ""]);
 	if (card.lesson) text(sheet, card.lesson.body);
-	if (card.at) { gap(); sheet.add([` ${p.fg("muted", `↗ ${where(card.at)} · Enter opens the real file`)}`]); }
+	if (card.at && card.kind !== "write") { gap(); sheet.add(wrap(p.fg("muted", `↗ ${where(card.at)}`), iw).map((line) => ` ${line}`)); }
 	if (card.reference) text(sheet, card.reference.text);
 	if (card.kind === "question" && step.check) {
 		gap();
@@ -124,9 +124,10 @@ export function cardBody(c: Ctx, sheet: Sheet, card: StepCard, cards: StepCard[]
 		else if (last) {
 			inner.add([...(inner.lines.length ? [""] : []), ` ${p.bold(p.fg(last.state === "passed" ? "success" : last.state === "checking" ? "accent" : "warning", last.state === "passed" ? "✓ Check passed" : last.state === "checking" ? "Checking…" : "✗ Not yet"))}`]);
 		}
+		if (card.at) inner.add(["", ...wrap(p.fg("muted", `↗ ${where(card.at)}`), iw).map((line) => ` ${line}`)]);
 		if (guide && !guide.done && guide.baselines && step === journeyFor(work, work.selection)?.steps[journeyFor(work, work.selection)!.position]) {
-			const changes = savedChangesFor(c, guide, step.code.attempts, step.id);
-			if (changes.active) inner.add(["", ...wrap(p.fg("accent", safeText(changes.hint)), iw - 1).map((line) => ` ${line}`)]);
+			const changes = savedChangesFor(c, guide, step.code.attempts, step.id, guide.path);
+			if (changes.active) inner.add(wrap(p.fg("accent", safeText(changes.hint)), iw - 1).map((line) => ` ${line}`));
 		}
 		sheet.add(inner.lines);
 	}

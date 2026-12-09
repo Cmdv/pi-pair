@@ -332,7 +332,7 @@ export class Conversation {
 			const { report, findings } = (message.details ?? {}) as { report?: Report; findings?: string };
 			if (!message.isError && message.toolName === "pair_report" && report) return [
 				...(report.status === "reviewed" && findings ? [item("said", "Model", findings, undefined, `${id}:findings`)] : []),
-				{ ...item("said", "Model", `${report.status === "blocked" ? "Blocked" : "Handed back"}: ${report.summary}${report.checks ? `\nChecks: ${report.checks}` : ""}`), report },
+				{ ...item("said", "Model", report.status === "reviewed" ? report.summary : `${report.status === "blocked" ? "Blocked" : "Handed back"}: ${report.summary}${report.checks ? `\nChecks: ${report.checks}` : ""}`), report },
 			];
 			return call ? [] : [{ ...item("tool", "Model", message.toolName, output, message.toolCallId), toolName: message.toolName, toolState: this.state(message.toolCallId, message.isError), ...(typeof card?.id === "string" ? { workCard: card.id } : {}) }];
 		}

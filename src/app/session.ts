@@ -16,10 +16,11 @@ import { appendHistory, changeLabel, historyFor, type ChatChange, type HistoryEn
 import { fileChangeId, savedWorkChat } from "./work-chat.ts";
 import * as saved from "../core/work/saved.ts";
 import { sha256 } from "../core/files/hash.ts";
-import { viewLessonPath } from "../core/learning/lesson-model.ts";
+import { currentLesson, expectLessonRevision, viewLessonPath } from "../core/learning/lesson-model.ts";
+import { lessonNeedsPreparation, tryNeedsCompletion } from "../core/learning/lesson-gate.ts";
 import { answerLessonQuestion, type QuestionTarget } from "../core/learning/lesson-question.ts";
-import { beginLessonTry, finishLessonTry, lessonTry, type TryTarget } from "../core/learning/lesson-try.ts";
-import { handoff, type Handoff } from "../core/learning/handoff.ts";
+import { approveLessonTry, beginLessonTry, finishLessonTry, lessonTry, type TryTarget } from "../core/learning/lesson-try.ts";
+import { handoff, type Handoff, type TaskHandoff } from "../core/learning/handoff.ts";
 import { withTryHistory } from "./learning/try.ts";
 import { referenceIds, sameThread } from "../core/learning/subjects.ts";
 import { cardIds, continueAnswer, currentStep, findLesson, journeyFor, lessonOfCard, lessonsOf, readNext, reasoningFor, stepOfCard, submitAnswer, taught, viewJourney, nextLesson, lessonStart, type NextLesson } from "../core/learning/lesson.ts";
@@ -247,7 +248,8 @@ export class Shell {
 		if (next !== work) await this.saveWork(cwd, next, subject, request, settlement, publicationGuard);
 	}
 	async remember(cwd: string, run: Run, entry: Pick<HistoryEntry, "id" | "kind" | "who" | "text"> & { workCard?: string; time?: number; action?: true; probe?: true; report?: HistoryEntry["report"] }) {
-		const subject = run.scope.workId, channel = run.home.key; if (run.append) return;
+		// A learning probe is learning history even when teaching starts from the Work chat.
+		const subject = run.scope.workId, channel = entry.probe ? "learn" : run.home.key; if (run.append) return;
 		if (!subject && run.scope.planId && planHome(channel)) {
 			if (this.refusal(cwd, run) || !run.open) return;
 			const task = planHome(channel)!.task;
@@ -422,10 +424,60 @@ export class Shell {
 		await this.saveWork(ctx.cwd, { ...work, lessonPath: next }, record.id, target.binding);
 		return lessonStart(next);
 	}
+	/** Explicit Start, or the preparation requested by an explicit Next after its destination is saved. */
+	async startNativeLesson(ctx: ExtensionContext, target: NextLesson) {
+		const work = this.work(ctx.cwd), path = work.lessonPath, lesson = path && currentLesson(path);
+		if (!path || target.workId !== this.subject || work.origin?.contextId !== target.contextId || lesson?.id !== target.lesson) throw new Error("The current Lesson changed. Open it again before starting.");
+		expectLessonRevision(path, target);
+		if (!lessonNeedsPreparation(path, lesson)) return;
+		this.requireIdle(ctx);
+		const binding = this.runtime(ctx.cwd).capture({ owner: { kind: "work", workId: target.workId }, contextId: target.contextId, operation: "teach" });
+		const where = { pathId: path.id, lesson: lesson.id };
+		const run = await this.newRun(ctx.cwd, "Prepare this current Lesson. Keep its existing Steps; teach Read/Code content only where needed and prepare a Try or Question for Guided practice. Do not repeat saved teaching or advance.",
+			{ key: "learn", place: "learn", label: `Lesson ${path.position + 1}`, ...where }, "guide", { subject: target.workId, task: work.selection, ...where, write: true }, binding);
+		try {
+			if (!ctx.isIdle() || this.runs.serving?.open || this.runs.pending.some((pending) => pending.open && pending !== run) || this.queue.length || this.checking) throw new Error(busyMessage());
+			this.send(run, "Start lesson");
+		} catch (error) { run.close(); throw error; }
+	}
 	async handoffTry(ctx: ExtensionContext, target: Handoff) {
 		const { binding } = this.nextLessonTarget(ctx.cwd, target); this.uiIdle(ctx, binding);
 		if (this.checking) throw new Error("Wait for the saved-file check to finish.");
-		const work = this.work(ctx.cwd), { next, missing } = handoff(work.lessonPath!, target);
+		const work = this.work(ctx.cwd);
+		if (target.implement) {
+			if (target.scope === "task" || target.scope === "step" && !target.step || !target.show) throw new Error("Choose current coding Exercises to implement.");
+			const path = work.lessonPath!, origin = work.origin!;
+			const selected = path.lessons[path.position]?.steps.filter(step => step.kind === "try" && tryNeedsCompletion(step, work.cards[step.check.card]) && (target.scope !== "step" || step.id === target.step)) ?? [];
+			if (!selected.length) throw new Error("There are no pending coding Exercises here.");
+			const expected = selected.map(step => {
+				if (step.kind !== "try") throw new Error("Choose a coding Exercise.");
+				const captured = { ...target, step: step.id, check: step.check.id };
+				lessonTry(path, captured, { workId: origin.record.id, contextId: origin.contextId, evidence: origin.record.evidence, cards: origin.record.cards });
+				return captured;
+			});
+			const cards = selected.flatMap(step => step.kind === "try" ? [step.check.card] : []);
+			if (target.exercises?.length !== expected.length || expected.some((step, i) => !target.exercises?.some(captured => captured.step === step.step && captured.check === step.check && captured.guidance === binding.cards?.[cards[i]]))) throw new Error("The captured Exercises or guidance changed. Review the scope again.");
+			const runtime = this.runtime(ctx.cwd), context = origin.record.contexts[origin.contextId];
+			const why = eligibility(origin.record, { ...context, participates: true }, origin.record.planId ? store.snapshot(ctx.cwd)?.plans[origin.record.planId] : undefined, "implement-step"); if (why) throw new Error(why);
+			let epoch = origin.record.authorityEpoch;
+			if (!context.participates) {
+				const receipt = await runtime.bound(binding, undefined, false, (storage) => storage.setParticipation({ workId: target.workId, revision: origin.record.revision }, target.contextId, true));
+				epoch = receipt.value.authorityEpoch;
+			}
+			const implementation = runtime.capture({ owner: { kind: "work", workId: target.workId }, contextId: target.contextId, operation: "implement-step", cardIds: cards });
+			if (implementation.workEpoch !== epoch || implementation.pathSnapshot?.pathId !== target.pathId || implementation.pathSnapshot.revision !== target.revision || implementation.pathSnapshot.lessonId !== target.lesson
+				|| implementation.planSnapshot?.revision !== binding.planSnapshot?.revision || implementation.taskSnapshot?.taskHash !== binding.taskSnapshot?.taskHash
+				|| cards.some(card => implementation.cards?.[card] !== binding.cards?.[card])) throw new Error("These Exercises changed while handing them over. Choose them again.");
+			const where = { pathId: path.id, lesson: target.lesson, ...(target.scope === "step" ? { stepId: target.step } : {}) }, label = target.scope === "step" ? "Model implements step" : "Model implements steps";
+			const run = await this.newRun(ctx.cwd, label, { key: "learn", place: "learn", label, ...where }, "work", { subject: target.workId, task: work.selection, ...where }, implementation);
+			run.implementation = { kind: "exercises", targets: expected };
+			try {
+				if (!ctx.isIdle() || this.runs.serving?.open || this.runs.pending.some((pending) => pending.open && pending !== run) || this.queue.length || this.checking) throw new Error(busyMessage());
+				this.send(run, label, true);
+			} catch (error) { run.close(); throw error; }
+			return;
+		}
+		const { next, missing } = handoff(work.lessonPath!, target);
 		await this.saveWork(ctx.cwd, { ...work, lessonPath: next }, target.workId, binding);
 		if (!missing.length) return;
 		// Older Tries have no pre-authored example. Generate only the missing material on explicit request.
@@ -434,6 +486,32 @@ export class Shell {
 		const run = await this.newRun(ctx.cwd, label, { key: "learn", place: "learn", label, ...where }, "guide", { subject: target.workId, task: work.selection, pathId: next.id, ...where }, binding);
 		run.examples = missing;
 		try { this.send(run, label, true); } catch (error) { run.close(); throw error; }
+	}
+	/** An explicit task-brief handoff; delivery never fabricates learning completion. */
+	async handoffTask(ctx: ExtensionContext, target: TaskHandoff) {
+		if (target.workId !== this.subject) throw new Error("This task belongs to another Work.");
+		const work = this.work(ctx.cwd), origin = work.origin!, context = origin.record.contexts[origin.contextId];
+		if (origin.contextId !== target.contextId || store.contextTask(context) !== target.task) throw new Error("The selected task changed. Open its menu again.");
+		const runtime = this.runtime(ctx.cwd), binding = runtime.capture({ owner: { kind: "work", workId: target.workId }, contextId: target.contextId, operation: "progress" });
+		this.uiIdle(ctx, binding);
+		if (this.checking) throw new Error("Wait for the saved-file check to finish.");
+		const matches = (captured: RequestBinding) => (captured.planSnapshot?.taskHash ?? captured.taskSnapshot?.taskHash) === target.definition && captured.planSnapshot?.revision === target.planRevision;
+		if (!matches(binding)) throw new Error("The approved task brief changed. Review it again before implementation.");
+		const why = eligibility(origin.record, { ...context, participates: true }, origin.record.planId ? store.snapshot(ctx.cwd)?.plans[origin.record.planId] : undefined, "implement-task"); if (why) throw new Error(why);
+		let epoch = origin.record.authorityEpoch;
+		if (!context.participates) {
+			const receipt = await runtime.bound(binding, undefined, false, storage => storage.setParticipation({ workId: target.workId, revision: origin.record.revision }, target.contextId, true));
+			epoch = receipt.value.authorityEpoch;
+		}
+		const implementation = runtime.capture({ owner: { kind: "work", workId: target.workId }, contextId: target.contextId, operation: "implement-task" });
+		if (implementation.workEpoch !== epoch || !matches(implementation)) throw new Error("The task changed while handing it over. Choose it again.");
+		const label = "Model implements task";
+		const run = await this.newRun(ctx.cwd, label, { key: "work", place: "learn", label, overview: true }, "work", { subject: target.workId, task: target.task }, implementation);
+		run.implementation = { kind: "task", target: structuredClone(target) };
+		try {
+			if (!ctx.isIdle() || this.runs.serving?.open || this.runs.pending.some(pending => pending.open && pending !== run) || this.queue.length || this.checking) throw new Error(busyMessage());
+			this.send(run, label, true);
+		} catch (error) { run.close(); throw error; }
 	}
 	async nextReading(ctx: ExtensionContext, revision: number, step: string) {
 		const target = this.lessonTarget(ctx.cwd, revision, step, "reading"); this.uiIdle(ctx, target.binding);
@@ -468,6 +546,17 @@ export class Shell {
 		if (expected.workId !== this.subject || expected.contextId !== origin.contextId || expected.pathId !== work.lessonPath?.id) throw new Error("This Try belongs to another Work/context/path.");
 		const step = lessonTry(work.lessonPath, expected, { workId: origin.record.id, contextId: origin.contextId, evidence: origin.record.evidence, cards: origin.record.cards });
 		return { ...expected, binding: this.runtime(cwd).capture({ owner: { kind: "work", workId: expected.workId }, contextId: expected.contextId, operation: "teach", cardIds: [step.check.card] }) };
+	}
+	/** User-confirmed, saved as an override rather than assessed evidence. */
+	async approveNativeTry(ctx: ExtensionContext, target: NativeTryTarget) {
+		this.requireIdle(ctx);
+		this.runtime(ctx.cwd).validate(target.binding);
+		const work = this.work(ctx.cwd), origin = work.origin!, path = work.lessonPath;
+		if (!path || target.workId !== this.subject || target.contextId !== origin.contextId) throw new Error("This Try's owning context changed.");
+		const record = origin.record, context = record.contexts[origin.contextId];
+		checkLessonHistory(record, context);
+		const next = approveLessonTry(path, target, { workId: record.id, contextId: context.id, evidence: record.evidence, cards: record.cards });
+		await this.saveWork(ctx.cwd, withTryHistory(work, next, target), target.workId, target.binding);
 	}
 	async checkNativeTry(ctx: ExtensionContext, target: NativeTryTarget, signal?: AbortSignal) {
 		this.uiIdle(ctx, target.binding);
@@ -810,6 +899,13 @@ export class Shell {
 		if (work?.lesson && (run.home.key === "learn" || this.canTeach(cwd, run))) { context.goal = work.lesson.goal; if (this.canTeach(cwd, run)) { const journey = journeyFor(work, run.scope.task), about = run.scope.stepId ? journey?.steps.findIndex((step) => step.id === run.scope.stepId) ?? -1 : run.scope.card ? stepOfCard(journey, run.scope.card) : -1;
 			// Full cards for the current step and the one a card conversation is about; titles for the rest, which the model wrote earlier.
 			context.lesson = { checked: !!lessonDepth(run.settings) || work.lesson.depth === "deep", journey: viewJourney(journey, journey ? [journey.position, ...(about >= 0 ? [about] : [])] : []), evidence: reasoningFor(work, run.scope.task).slice(-10).map(({ id, text }) => ({ id, text })), ...(run.memory ? { memoryEvidence: memoryEvidence(work, run.scope.task).slice(-10).map(({ id, kind, outcome, observedAt }) => ({ id, kind, outcome, observedAt })) } : {}), ...(run.memoryRecall ? { memoryRecall: structuredClone(run.memoryRecall) } : {}) }; } }
+		if (work?.lessonPath && run.implementsStep) {
+			const origin = work.origin!;
+			context.implementation = run.implementation?.kind === "exercises" ? run.implementation.targets.map(target => {
+				const step = lessonTry(work.lessonPath!, target, { workId: origin.record.id, contextId: origin.contextId, evidence: origin.record.evidence, cards: origin.record.cards }), guide = work.cards[step.check.card];
+				return { id: step.id, title: step.title, body: step.body, at: `${guide.path}:${guide.start_line}-${guide.end_line}`, guidance: guide.text, expect: step.check.expect };
+			}) : [];
+		}
 		if (work?.lessonPath && this.canTeach(cwd, run)) context.lesson = { checked: work.lessonPath.approach === "checked", path: viewLessonPath(work.lessonPath), evidence: reasoningFor(work, run.scope.task).slice(-10).map(({ id, text }) => ({ id, text })) };
 		if (run.files?.length) context.files = run.files;
 		if (run.capture && work) context.capture = "why" in run.capture ? { why: run.capture.why } : { ...(currentStep(journeyFor(work, run.scope.task))?.code?.expect ? { expect: currentStep(journeyFor(work, run.scope.task))!.code!.expect } : {}), files: codeSources(run.capture.card, run.capture.snapshot) };

@@ -15,8 +15,20 @@ type TextEditorOptions = {
 	onPaste?: () => void;
 	paste?: () => Promise<string | undefined>;
 };
+const editorViewports = new WeakMap<Editor, { rows?: number }>();
 export function textEditor(tui: TUI, theme: Theme, options: TextEditorOptions = {}) {
-	const editor = new Editor(tui, { borderColor: (text) => theme.fg("accent", text), selectList: getSelectListTheme() }, { paddingX: 0 });
+	const viewport: { rows?: number } = {};
+	// Pi sizes its prompt to 30% of the terminal. A bounded dialog field owns its own
+	// viewport instead; adapt only this editor, never the actual terminal or chat prompt.
+	const terminal = new Proxy(tui.terminal, { get(target, key) {
+		return key === "rows" && viewport.rows !== undefined ? Math.ceil(viewport.rows / .3) : Reflect.get(target, key, target);
+	} });
+	const localTui = new Proxy(tui, { get(target, key) {
+		if (key === "terminal") return terminal;
+		const value = Reflect.get(target, key, target); return typeof value === "function" ? value.bind(target) : value;
+	} });
+	const editor = new Editor(localTui, { borderColor: (text) => theme.fg("accent", text), selectList: getSelectListTheme() }, { paddingX: 0 });
+	editorViewports.set(editor, viewport);
 	const handleInput = editor.handleInput.bind(editor);
 	let pending = false, disposed = false, bracketed = false;
 	const active = () => !disposed && (options.isActive?.() ?? true);
@@ -62,6 +74,8 @@ export type FieldOptions = { box?: boolean; minRows?: number; maxRows?: number; 
 export function inputField(theme: Theme, input: Editor, width: number, focused: boolean, tip = "", opts: FieldOptions = {}): string[] {
 	const p = painter(theme, true), box = !!opts.box, textW = Math.max(1, width - (box ? 0 : 4)), caret = opts.cursor ?? focused;
 	width = textW + (box ? 0 : 4); input.focused = caret; input.borderColor = (text) => text;
+	const min = Math.max(1, opts.minRows ?? 1), max = Math.max(min, opts.maxRows ?? Infinity), viewport = editorViewports.get(input);
+	if (viewport) viewport.rows = box && Number.isFinite(max) ? max : undefined;
 	// Always lay out at the shown width, so the editor's own cursor movement wraps the way the field does.
 	const rendered = input.render(textW), text = input.getExpandedText();
 	const lines = rendered.slice(1, rendered.length - 1), cursor = Math.max(0, lines.findIndex((line) => line.includes("\x1b_pi:fc\x07")));
@@ -80,7 +94,6 @@ export function inputField(theme: Theme, input: Editor, width: number, focused: 
 		const edge = (mark: string) => focused ? p.bold(p.fg("controlFocus", mark)) : p.fg("controlBorder", mark);
 		return [`${edge("[")}${p.controlFill(`${lead(true)}${fitTo(row, textW)} `, width - 2)}${edge("]")}`];
 	}
-	const min = Math.max(1, opts.minRows ?? 1), max = Math.max(min, opts.maxRows ?? Infinity);
 	const content = text ? lines.map(ink) : tipRows(Math.min(max, tips.length));
 	const rows = Math.max(min, Math.min(max, content.length)), top = text ? Math.max(0, Math.min(cursor - rows + 1, content.length - rows)) : 0;
 	const above = hiddenRows(rendered[0]) + top, below = hiddenRows(rendered.at(-1)) + Math.max(0, content.length - top - rows);
