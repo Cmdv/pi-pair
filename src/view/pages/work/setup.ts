@@ -23,16 +23,16 @@ export const goalDraft = ({ text, ...goal }: Goal, input: Editor): GoalDraft => 
 export type WorkDraft = { title: string; intent: string; profile: Profile; learningGoals: Goal[] };
 export type WorkSetup = {
 	kind: "work-setup"; step: Step; section?: number; name: Editor; intent: Editor; mode?: "plan" | "none"; plan?: Entry; plans: Entry[]; profile: Profile; editing?: boolean; fromPlan?: boolean;
-	goals: GoalDraft[]; error: string; committed: boolean; rowSel?: Record<string, string>; controls: { label: string; act: () => unknown; input?: Editor; changed?: () => void }[]; rects: Rect[];
+	goals: GoalDraft[]; error: string; committed: boolean; rowSel?: Record<string, string>; footerFromRail?: boolean; controls: { label: string; act: () => unknown; input?: Editor; changed?: () => void; footer?: boolean }[]; rects: Rect[];
 	validate: (name: string, plan?: Entry) => void; selectPlan: (plan: Entry) => void;
 	newInput: () => Editor;
 	done: (draft: WorkDraft, plan?: Entry) => void | Promise<void>; cancel: () => void;
 };
-export function setupStep(s: State, m: WorkSetup, step: Step) { m.step = step; m.error = ""; s.modalSel = step === "profile" ? (m.section ?? 1) - 1 : 0; s.scroll.modal = 0; delete s.scroll.modalChoice; }
+export function setupStep(s: State, m: WorkSetup, step: Step) { m.step = step; m.error = ""; delete m.footerFromRail; s.modalSel = step === "profile" ? (m.section ?? 1) - 1 : 0; s.scroll.modal = 0; delete s.scroll.modalChoice; }
 function selectSetupSection(s: State, m: WorkSetup, n: number, edit = false) {
-	m.section = n; s.modalSel = edit ? profileSectionsNav.length : n - 1; s.scroll.modal = 0; s.reveal = true;
+	m.section = n; delete m.footerFromRail; s.modalSel = edit ? profileSectionsNav.length : n - 1; s.scroll.modal = 0; s.reveal = true;
 }
-export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
+export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet {
 	const { p, s } = c, m = s.modal as WorkSetup, body = new Sheet(), tw = Math.max(1, width - 4), formW = m.step === "profile" ? sectionWidth(width) : tw, focused = m.controls[s.modalSel]?.label;
 	const open = c.openDropdown?.startsWith("opt:") ? m.controls[Number(c.openDropdown.slice(4))]?.label : c.openDropdown;
 	m.controls = [];
@@ -47,7 +47,7 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 	const cancel: Button = ["Cancel", m.cancel];
 	const actionRow = (target: Sheet, ...buttons: Button[]) => {
 		const w = target === body.fixed ? tw : formW, start = m.controls.length, row = dialogRow(c, buttons.map(([label]) => label), s.modalSel, w, [], start);
-		for (const [label, act] of buttons) m.controls.push({ label, act });
+		for (const [label, act] of buttons) m.controls.push({ label, act, footer: target === body.fixed });
 		for (const rect of row.rects) rect.row = `actions:${start}`;
 		target.take(row, 0, target.lines.length, w); target.add(row.lines);
 	};
@@ -63,10 +63,10 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 	};
 	// Labels share the profile rows' column, so fields and dropdowns line up.
 	const column = formW >= FORM_STACK ? 24 : 0;
-	const input = (label: string, value: Editor, changed?: () => void, large = false) => {
+	const input = (label: string, value: Editor, changed?: () => void, large = false, maxRows = large ? 6 : 4) => {
 		const i = m.controls.length, fw = Math.max(5, formW - (column || 1));
 		const tip = value === m.name ? "Name this Work" : "Describe what you want to work on or learn";
-		const field = inputField(c.t, value, fw, s.modalSel === i, tip, value === m.name ? {} : { box: true, minRows: large ? 4 : 1, maxRows: large ? 6 : 4 });
+		const field = inputField(c.t, value, fw, s.modalSel === i, tip, value === m.name ? {} : { box: true, minRows: Math.min(large ? 4 : 1, maxRows), maxRows });
 		m.controls.push({ label, input: value, changed, act: () => { s.modalSel = i; } });
 		const at = formRow(c, body, label, s.modalSel === i, field, column); body.place(`opt:${i}`, at.y, at.x, fw, field.length);
 		body.add([""]);
@@ -109,8 +109,12 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 		}
 		actions(["Continue to profile", () => { validate(); setupStep(s, m, "profile"); }], cancel);
 	} else if (m.step === "goal") {
-		input("Goal", m.intent, undefined, true);
-		actions(["Continue to start", continueStart], ["Back to profile", () => setupStep(s, m, "profile")], cancel);
+		const buttons: Button[] = [["Continue to start", continueStart], ["Back to profile", () => setupStep(s, m, "profile")], cancel];
+		const footerRows = 2 + dialogRow(c, buttons.map(([label]) => label), 0, tw).lines.length;
+		// Keep the frame, stacked label, field rules and trailing gap outside the growing text area.
+		const maxRows = Math.max(1, maxH - 1 - footerRows - body.lines.length - (column ? 0 : 1) - 3);
+		input("Goal", m.intent, undefined, true, maxRows);
+		actions(...buttons);
 	} else if (m.step === "start") {
 		lines(m.name.getExpandedText().trim(), "text");
 		if (m.plan) lines(`Plan: ${m.plan.title}`);
@@ -141,7 +145,7 @@ export function setupCard(c: Ctx, width: number, nav: Nav): Sheet {
 	}
 	s.modalSel = Math.max(0, Math.min(s.modalSel, m.controls.length - 1));
 	// Rebuild once when a step or conditional row changes the focused control's identity.
-	if (focused !== m.controls[s.modalSel]?.label) return setupCard(c, width, nav);
+	if (focused !== m.controls[s.modalSel]?.label) return setupCard(c, width, nav, maxH);
 	const title = m.editing ? "Work settings" : `New work${m.step === "details" ? "" : ` · ${m.step === "profile" ? "Profile" : m.step === "goal" ? "Goal" : "Start"}`}`;
 	// Reserve space for the largest profile without adding blank scrollable rows.
 	const referenceLayoutIsSplit = splitSections(width);
@@ -167,10 +171,12 @@ export function setupKey(s: State, data: string) {
 	const m = s.modal; if (m?.kind !== "work-setup" || m.committed) return; s.reveal = true;
 	if (matchesKey(data, Key.escape)) return m.cancel();
 	if (matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) {
+		delete m.footerFromRail;
 		const stops = m.controls.map((_, i) => i).filter(i => m.step !== "profile" || i >= profileSectionsNav.length || i === (m.section ?? 1) - 1);
 		s.modalSel = stops[(stops.indexOf(s.modalSel) + stops.length + (matchesKey(data, "shift+tab") ? -1 : 1)) % stops.length]; return;
 	}
 	const control = m.controls[s.modalSel], input = control?.input, dir = matchesKey(data, Key.up) ? "up" : matchesKey(data, Key.down) ? "down" : matchesKey(data, Key.left) ? "left" : matchesKey(data, Key.right) ? "right" : undefined;
+	if (!control?.footer) delete m.footerFromRail;
 	if (input) {
 		if (matchesKey(data, "shift+enter") || matchesKey(data, "alt+enter") || matchesKey(data, "ctrl+j")) { input.handleInput("\x1b[13;2u"); control.changed?.(); return; }
 		if (matchesKey(data, Key.enter)) {
@@ -184,7 +190,14 @@ export function setupKey(s: State, data: string) {
 	if (m.step === "profile" && !input) {
 		const n = m.section ?? 1, rail = control?.label.startsWith("section:");
 		if (data === "1" || data === "2") return selectSetupSection(s, m, Number(data), true);
-		if (rail && dir) return selectSetupSection(s, m, dir === "up" ? 1 : dir === "down" ? 2 : n, dir === "right");
+		if (rail && dir) {
+			if (dir === "down" && n === profileSectionsNav.length) {
+				m.footerFromRail = true; s.modalSel = m.controls.findIndex(control => control.footer); return;
+			}
+			return selectSetupSection(s, m, dir === "up" ? Math.max(1, n - 1) : dir === "down" ? n + 1 : n, dir === "right");
+		}
+		// Up reverses the rail-to-footer move without changing editor-to-footer traversal.
+		if (control?.footer && m.footerFromRail && (dir === "up" || dir === "down")) return selectSetupSection(s, m, dir === "up" ? profileSectionsNav.length : 1);
 		if (dir === "left" && !m.rects.find(r => r.id === `opt:${s.modalSel}`)?.row) return selectSetupSection(s, m, n);
 		if (rail && (matchesKey(data, Key.enter) || data === " ")) return selectSetupSection(s, m, n, true);
 		if (data === " ") return chooseSetup(s, s.modalSel);

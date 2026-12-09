@@ -79,7 +79,7 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 	if (m.kind === "plan-brief") return briefCard(c, m, width);
 	if (m.kind === "action-panel") return panelCard(c, m, width, maxH);
 	if (m.kind === "settings") return settingsCard(c, nav, width);
-	if (m.kind === "work-setup") return setupCard(c, width, nav);
+	if (m.kind === "work-setup") return setupCard(c, width, nav, maxH);
 	if (isListModal(m)) return listCard(c, m, width);
 	if (m.kind === "choice" && m.reading) return readingCard(c, m, width, maxH);
 	const title = ` ${p.bold(p.fg("pageHeading", safeText(m.kind === "form" ? m.purpose === "task" ? "New task" : "New plan" : m.title)))} `;
