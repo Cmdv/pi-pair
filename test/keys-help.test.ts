@@ -25,7 +25,7 @@ function context(t: TestContext, h: Harness, id = h.workId) {
 	const nav = new Proxy({ newInput: () => textEditor(h.screen, h.theme), modal: (modal: Modal) => { s.modal = modal; }, close: () => { s.modal = undefined; } }, { get(target, key) { return target[key as keyof typeof target] ?? (() => actions.push(String(key))); } }) as unknown as Nav;
 	return { c, s, nav, actions, draw: (width = 120) => { c.w = width; return frame(c, nav, 40); } };
 }
-const explicit: Record<string, string> = { "New plan": "P", "New work": "W", "See cards": "o", "Manage Work": "g", "Mark task completed": "c", "Reopen task": "c", "Turn learning off for this task": "e", "Turn learning on for this task": "e", "Begin task": "b", "Start learning": "l", "Start lesson": "t", Tasks: "a", "Check my changes": "k", "Show brief": "b" };
+const explicit: Record<string, string> = { "New plan": "P", "New work": "W", "Review working tree": "g", "See cards": "o", "Manage Work": "g", "Mark task completed": "c", "Reopen task": "c", "Turn learning off for this task": "e", "Turn learning on for this task": "e", "Begin task": "b", "Start learning": "l", "Start lesson": "t", Tasks: "a", "Check my changes": "k", "Show brief": "b" };
 function verify(rects: Rect[], name: string) {
 	const used = new Map<string, string>();
 	for (const rect of rects.filter((rect) => rect.label && rect.act)) {

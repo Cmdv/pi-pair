@@ -114,6 +114,12 @@ export function workPage(c: Ctx, nav: Nav): Sheet {
 			footer.act = (label) => label === "See cards" ? nav.cards(page.id) : act(label);
 		}
 	}
+	if (!foreignWork(c) && !cards) {
+		const act = footer.act;
+		footer.labels.unshift("Review working tree");
+		footer.keys = { ...footer.keys, "Review working tree": "g" };
+		footer.act = (label) => label === "Review working tree" ? nav.reviewWorkingTree?.() : act(label);
+	}
 	return taskView(c, nav, "work", step, footer, cards?.content);
 }
 /** Task actions stay on the page bar; brief guidance belongs to the chat, never a Next block. */

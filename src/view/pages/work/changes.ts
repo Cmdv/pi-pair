@@ -30,6 +30,7 @@ export function intervalPanel(c: Ctx, nav: Nav, width: number): Sheet {
 	sheet.sticky.push("");
 	if (m?.reader) {
 		sheet.add([fitTo(` ${safeText(m.active?.path ?? "")}`, width)]);
+		if (m.mode === "local") note(sheet, m.status);
 		const body = m.lines(c, width);
 		sheet.place("change:reader", sheet.lines.length, 0, width, body.length); sheet.lines = sheet.lines.concat(body);
 		sheet.rects.at(-1)!.reading = true;
@@ -43,6 +44,7 @@ export function intervalPanel(c: Ctx, nav: Nav, width: number): Sheet {
 	cardList.area = "interval-cards";
 	// Split the space below the pager, even when one list is empty. On short screens leave a row for each list's content.
 	sheet.fixedRows = (available) => Math.min(Math.floor(available / 2), Math.max(2, Math.floor((available - headerRows) / 2)));
+	sheet.sticky.push(fitTo(` ${p.fg("dim", "Model · this interval")}`, width));
 	sheet.sticky.push(subhead(c, "Changed files", width));
 	let rows = 0;
 	if (page?.id === EARLIER) note(sheet, "Cards made before intervals recorded their cards.");
@@ -53,7 +55,7 @@ export function intervalPanel(c: Ctx, nav: Nav, width: number): Sheet {
 			if (m.unreviewed) sheet.add([p.fg("muted", " Not viewed yet")]);
 			const indices = m.visible();
 			for (const index of indices) {
-				const item = m.files[index], file = item.records[0];
+				const item = m.files[index], file = item.records[m.comparisons.get(index) ?? 0];
 				const fileId = `change:file:${index}`, focus = isOn(c, fileId), select = () => {
 					s.sel.work = fileId;
 					m.select(index);
@@ -64,7 +66,7 @@ export function intervalPanel(c: Ctx, nav: Nav, width: number): Sheet {
 				const lead = `${bar(c, fileId)}${p.bold(p.fg("warning", status))} `;
 				const count = diffCounts(file), mark = m.reviewed.has(file) ? ` ${p.fg("taskGreen", "✓")}` : "";
 				const suffix = file.unavailable ? "" : m.missing.has(item.path) ? p.fg("warning", " Missing")
-					: ` ${p.fg("success", `+${count.added}`)} ${p.fg("error", `−${count.removed}`)}`;
+					: count ? ` ${p.fg("success", `+${count.added}`)} ${p.fg("error", `−${count.removed}`)}` : p.fg("dim", " Counts unknown");
 				const room = Math.max(1, width - W(lead) - W(suffix) - W(mark));
 				// Enter or a click opens the diff recorded for this interval; moving the cursor only selects.
 				sheet.add([filled(`${lead}${fitTo(p.fg("text", safeText(item.path)), room)}${suffix}${mark}`, focus)], fileId, () => { select(); m.open(); });
@@ -74,6 +76,8 @@ export function intervalPanel(c: Ctx, nav: Nav, width: number): Sheet {
 				sheet.add([
 					...(W(safeText(item.path)) > room ? detail(file.path, "accent") : []),
 					...(file.why && isOn(c, fileId) ? detail(file.why, "muted", 2) : []),
+					...(!file.unavailable && !count ? detail("Line counts unavailable: bounded diff budget exceeded.", "warning") : []),
+					...(item.records.length > 1 ? detail(`${item.records.length} recorded comparisons; [ / ] selects a version.`) : []),
 					...(file.unavailable ? detail(`${deleted ? "File no longer exists on disk. " : ""}${file.unavailable}`, "warning") : m.missing.has(file.path) ? detail("Current file missing. The recorded diff is still available.", "warning") : file.changedSince ? detail("Source changed since this snapshot.", "warning") : []),
 					...(m.showing && m.active === file && m.mode === "loading" ? detail("Opening diff…", "dim") : []),
 				]);
@@ -81,8 +85,8 @@ export function intervalPanel(c: Ctx, nav: Nav, width: number): Sheet {
 			// Keep a keyboard stop when the last result disappears, so the filter can be cleared here.
 			if (!indices.length && m.files.length) { sheet.add(detail("No matching files."), "change:empty"); rows++; }
 			// An empty interval says so; an old handback without snapshots says why its files cannot be shown.
-			if (!m.files.length) note(sheet, m.notice || "No changed files.");
-		} else if (!page) note(sheet, "No changed files.");
+			if (!m.files.length) note(sheet, m.notice || "No model file changes recorded.");
+		} else if (!page) note(sheet, "No model file changes recorded.");
 	}
 	const cards = page?.cards;
 	cardList.sticky = [subhead(c, `Cards${p.bold(p.fg("text", cards ? ` (${cards.length})` : page ? "" : " (0)"))}`, width)];

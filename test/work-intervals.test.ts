@@ -1,12 +1,19 @@
 /** Build intervals: the files and new Work cards that belong to each handback, saved when made and read back from storage. */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { test } from "node:test";
-import { restoreReviews, reviewGroups, reviewInventory } from "../src/app/reviews.ts";
+import { restoreReviews, reviewGroups, reviewInventory, intervalOverview } from "../src/app/reviews.ts";
 import { scope } from "./workspace-fixtures.ts";
-import { call, harness, KEY } from "./fixtures/shell.ts";
+import { call, harness, KEY, until } from "./fixtures/shell.ts";
+import { workingTreeReview } from "../src/app/working-tree.ts";
+import { diffCounts } from "../src/view/components/review/text.ts";
+import { sha256 } from "../src/core/files/hash.ts";
+import { savedLessons } from "./saved-lesson-fixtures.ts";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 
 type Harness = Awaited<ReturnType<typeof harness>>;
 const said = (text: string) => ({ type: "text", text });
@@ -139,4 +146,90 @@ test("records saved before intervals listed their cards gain no guessed members;
 	assert.deepEqual(state.reviews[0].files, pending.files);
 	assert.deepEqual(state.read().map((interval) => interval.cards), [undefined, undefined, [listed]]);
 	assert.deepEqual(r.errors, []);
+});
+
+const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args], { cwd, encoding: "utf8" });
+
+test("on-demand working-tree review is separate from immutable model intervals and a native pin", async (t) => {
+	const h = await harness(t), rows = Array.from({ length: 2000 }, (_, i) => `line ${i}\n`), original = rows.join("");
+	mkdirSync(join(h.cwd, "docs")); h.write("a.txt", original); h.write("dirty.txt", "clean\n"); h.write("pin.txt", "untouched\n"); h.write(".gitignore", "agent/\n");
+	for (const path of ["docs/one.md", "docs/two.md", "docs/three.md"]) h.write(path, "original doc\n");
+	git(h.cwd, "init", "-q"); git(h.cwd, "add", "a.txt", "dirty.txt", "pin.txt", "docs", ".gitignore"); git(h.cwd, "commit", "-qm", "baseline");
+	h.write("dirty.txt", "pre-existing dirty bytes\n");
+	for (const path of ["docs/one.md", "docs/two.md", "docs/three.md"]) h.write(path, "external doc edit\n");
+	const inserted = [...rows.slice(0, 835), ...Array.from({ length: 14 }, (_, i) => `inserted ${i}\n`), ...rows.slice(835)].join("");
+	await h.say("Insert fourteen lines", [call("read-large", "read", { path: "a.txt" })], [call("write-large", "write", { path: "a.txt", content: inserted })], [report("large-ready", "implemented", "Fourteen-line insertion")]);
+	assert.equal(git(h.cwd, "diff", "--numstat", "HEAD", "--", "a.txt").trim(), "14\t0\ta.txt");
+	const context = contextOf(h, h.workId), first = saved(h, h.workId, context), frozen = structuredClone(first.reviews[0]);
+	assert.deepEqual(first.read()[0].files.map(file => file.path), ["a.txt"]);
+	assert.deepEqual(diffCounts(first.read()[0].files[0]), { added: 14, removed: 0 });
+	const workBefore = structuredClone(h.record()), turns = h.state.contracts.length;
+	h.key("g"); await until(() => h.text().includes("Current saved files vs HEAD"), "on-demand working-tree capture");
+	assert.match(h.text(), /Review working tree/); assert.match(h.text(), /dirty\.txt/); assert.match(h.text(), /docs\/one\.md/);
+	assert.match(h.text(), /pre-existing changes/); assert.doesNotMatch(h.text(), /your edits|this Work’s edits|this Work's edits/i);
+	for (const width of [38, 64, 80, 130]) for (const height of [12, 24, 40]) {
+		h.resize(height); const rows = h.draw(width);
+		assert.equal(rows.length, height); assert.ok(rows.every(row => visibleWidth(row) === width));
+		assert.match(rows.map(stripTerminalSequences).join("\n"), /files vs HEAD/i, "the baseline survives optional chrome clipping");
+	}
+	h.resize(50); h.draw(); h.key(KEY.esc); await h.turn();
+	const tree = await workingTreeReview(h.cwd);
+	assert.ok(["a.txt", "dirty.txt", "docs/one.md", "docs/two.md", "docs/three.md"].every(path => tree.files.some(file => file.path === path)));
+	assert.deepEqual(h.record(), workBefore); assert.equal(h.state.contracts.length, turns, "review sends no model request or file input");
+	assert.deepEqual(saved(h, h.workId, context).reviews[0], frozen);
+	// An intervening external save belongs to neither model interval. The next interval starts there.
+	h.write("a.txt", "external baseline\n");
+	await h.say("Add one line", [call("read-next", "read", { path: "a.txt" })], [call("write-next", "write", { path: "a.txt", content: "external baseline\none model line\n" })], [report("next-ready", "implemented", "One more line")]);
+	const next = saved(h, h.workId, context), old = intervalOverview(h.cwd, next.groups, next.groups[0]).files[0], latest = intervalOverview(h.cwd, next.groups, next.groups[1]).files[0];
+	assert.deepEqual([old.before, old.after, diffCounts(old)], [original, inserted, { added: 14, removed: 0 }]);
+	assert.deepEqual([latest.before, latest.after, diffCounts(latest)], ["external baseline\n", "external baseline\none model line\n", { added: 1, removed: 0 }]);
+	assert.deepEqual(next.reviews[0], frozen, "opening old intervals never reconstructs from HEAD or disk");
+	await h.setSettings({ driver: "user", learning: { enabled: true, approach: "checked" } });
+	await h.edit(async storage => {
+		const delta = savedLessons(h.record()), path = delta.lessonPath!;
+		path.lessons[0].steps = path.lessons[0].steps.filter(step => step.kind === "try");
+		for (const step of path.lessons[0].steps) if (step.kind === "try") {
+			step.check.attempts = []; const card = delta.cards!.find(entry => entry.value.id === step.check.card)!.value;
+			card.path = "pin.txt"; card.code = { path: "pin.txt", start_line: 1, end_line: 1, text: "untouched" }; card.baselines = { "pin.txt": sha256("untouched\n") };
+		}
+		delta.history = delta.history!.filter(row => row.kind === "card" || !row.pathId); delta.evidence = delta.evidence!.filter(item => item.kind === "reasoning");
+		await storage.saveLocal(scope(storage, h.workId), delta);
+	});
+	h.key("l"); h.click("1  Trace and apply");
+	await until(() => h.text().includes("Save a change to pin.txt first."), "only the unchanged native pin");
+	assert.doesNotMatch(h.text(), /Review working tree|Saved change detected/);
+	const learnerBefore = structuredClone(h.record()), checksBefore = h.state.contracts.length; h.key("k"); await h.turn();
+	assert.equal(h.state.contracts.length, checksBefore); assert.deepEqual(h.record(), learnerBefore); assert.deepEqual(h.errors, []);
+});
+
+test("working-tree inventory respects project/privacy bounds, index bytes and safe previews", async (t) => {
+	const h = await harness(t);
+	assert.match((await workingTreeReview(h.cwd)).notice, /not an accessible Git working tree/);
+	mkdirSync(join(h.cwd, "sub")); h.write(".gitignore", "agent/\nignored.txt\n"); h.write("ignored.txt", "ignored before\n"); h.write(".env", "private before\n"); h.write("sub/inside.txt", "before\n");
+	git(h.cwd, "init", "-q"); git(h.cwd, "add", "a.txt", ".gitignore", "sub"); git(h.cwd, "add", "-f", ".env", "ignored.txt"); git(h.cwd, "commit", "-qm", "baseline");
+	h.write("a.txt", "staged\n"); git(h.cwd, "add", "a.txt"); h.write("a.txt", "current saved\n");
+	h.write("sub/inside.txt", "inside changed\n"); h.write("new.txt", "new\n"); h.write("ignored.txt", "ignored secret\n"); h.write(".env", "PRIVATE_SECRET\n"); h.write("private.pem", "PRIVATE_KEY\n");
+	writeFileSync(join(h.cwd, "binary.bin"), Buffer.from([0, 1, 2])); writeFileSync(join(h.cwd, "invalid.txt"), Buffer.from([0xff, 0xfe]));
+	h.write("large.txt", "x".repeat(300_000));
+	const outside = mkdtempSync(join(tmpdir(), "pair-review-private-")); t.after(() => rmSync(outside, { recursive: true, force: true }));
+	writeFileSync(join(outside, "secret"), "OUTSIDE_SECRET"); symlinkSync(join(outside, "secret"), join(h.cwd, "linked.txt"));
+	const index = readFileSync(join(h.cwd, ".git/index")), review = await workingTreeReview(h.cwd), byPath = new Map(review.files.map(file => [file.path, file]));
+	assert.deepEqual(readFileSync(join(h.cwd, ".git/index")), index, "no staging, refresh or index mutation");
+	assert.deepEqual([byPath.get("a.txt")!.before, byPath.get("a.txt")!.after], ["before\n", "current saved\n"]);
+	assert.match(byPath.get("a.txt")!.why!, /Tracked change/); assert.match(byPath.get("new.txt")!.why!, /Untracked file/);
+	assert.ok(["binary.bin", "invalid.txt", "large.txt", "linked.txt"].every(path => !!byPath.get(path)?.unavailable));
+	assert.ok([".env", "ignored.txt", "private.pem"].every(path => !byPath.has(path)));
+	assert.doesNotMatch(JSON.stringify(review), /PRIVATE_SECRET|PRIVATE_KEY|OUTSIDE_SECRET|ignored secret/); assert.match(review.notice, /private or unsafe paths omitted/);
+	const nested = await workingTreeReview(join(h.cwd, "sub")); assert.deepEqual(nested.files.map(file => file.path), ["inside.txt"]); assert.equal(nested.files[0].before, "before\n");
+	const immutable = structuredClone(review); h.write("a.txt", "later\n"); assert.deepEqual(review, immutable);
+	for (let i = 0; i < 210; i++) h.write(`extra-${i}.txt`, "bounded\n");
+	const limited = await workingTreeReview(h.cwd); assert.equal(limited.files.length, 200); assert.match(limited.notice, /first 200 paths/);
+});
+
+test("unborn HEAD has an explicit empty baseline and distinguishes indexed/untracked files", async (t) => {
+	const h = await harness(t); git(h.cwd, "init", "-q"); h.write("first.txt", "first\n"); git(h.cwd, "add", "first.txt");
+	h.write("loose.txt", "loose\n"); const tree = await workingTreeReview(h.cwd);
+	assert.match(tree.comparison, /No HEAD yet.*empty tree/);
+	const indexed = tree.files.find(file => file.path === "first.txt")!, loose = tree.files.find(file => file.path === "loose.txt")!;
+	assert.equal(indexed.before, null); assert.equal(indexed.after, "first\n"); assert.match(indexed.why!, /Tracked change/); assert.match(loose.why!, /Untracked file/);
 });

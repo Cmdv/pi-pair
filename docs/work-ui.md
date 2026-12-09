@@ -75,14 +75,18 @@ and its reply stay with that destination even if you browse elsewhere.
 
 ## Review changes and cards
 
-Build tasks show their conversation beside the **Interval** panel. Each interval
-collects the files and cards from a piece of work; **< / >** visits earlier ones.
+Build tasks show their conversation beside the **Interval** panel. **Model · this
+interval** identifies its recorded model changes, not all changes on disk. Each
+interval collects the files and cards from a piece of work; **< / >** visits earlier ones.
 On narrow screens, use **]** to access the folded panel.
 
 - **Changed files:** Enter or click a file to open its recorded diff in your
   editor, or Pair's viewer when an editor is unavailable. The diff compares
-  saved versions from the Work, not today's checkout. A viewed tick is only a
-  reading mark; it does not approve another edit or complete the task.
+  before/after versions recorded in that interval, not an earlier interval or
+  today's checkout. Line totals use those exact versions, independently of a large
+  full-replacement preview. If the bounded comparison cannot count reliably, it
+  says the counts are unavailable. A viewed tick is only a reading mark; it does
+  not approve another edit or complete the task.
 - **Cards:** open a title or **See cards** to read it. **Code** explains source,
   **Change** explains what the model changed, and **You write** guides your own
   changes. A card can highlight source in the editor and has its own conversation.
@@ -91,8 +95,24 @@ On narrow screens, use **]** to access the folded panel.
 
 Changes can appear while the model is still working. Recorded comparisons remain
 readable after a restart, but they are not a complete Git diff: shell changes,
-external files or older missing snapshots may not be covered. Use Git separately
-when reviewing everything in your checkout.
+external files or older missing snapshots may not be covered. An empty interval
+says **No model file changes recorded**, not that your checkout is clean.
+
+Choose **Review working tree** (`g`) on the Work page to capture a separate,
+read-only comparison of **current saved files vs HEAD**. It labels tracked changes
+and untracked files separately and can include pre-existing changes; it does not
+attribute them to you or this Work. It never sends files to the model, supplies an
+Exercise or creates a model interval. Close and reopen to refresh.
+
+This view is project-scoped and excludes Git-ignored and common private paths
+(such as `.env`, private keys and Pair metadata) before reading contents. Binary,
+non-regular, invalid UTF-8 and oversized files have no text preview. The viewer is
+bounded to 200 paths, 256 KiB per side, 8 MiB total and a five-second capture;
+omitted paths and incomplete
+captures are labelled. With no HEAD it names an empty baseline; outside Git it
+explains that the comparison is unavailable, without walking the folder. No files
+are staged and neither the checkout nor the index is changed. Use Git for a full
+review beyond these local preview limits. Neither review view feeds Learning.
 
 ## Finish and return later
 

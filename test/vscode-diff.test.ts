@@ -9,7 +9,7 @@ import { initTheme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { theme } from "../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme.js";
 import { painter } from "../src/view/theme/paint.ts";
-import { diffCounts, gutterDiff, reviewText } from "../src/view/components/review/text.ts";
+import { countLabel, diffCounts, gutterDiff, reviewText } from "../src/view/components/review/text.ts";
 import { closeStaleDiffTabs, diffMethods } from "../editors/vscode/src/diff.ts";
 import { checkDiff, MAX_PAYLOAD_BYTES, type Diff } from "../protocol/diff.ts";
 import { diff, closeDiff } from "../src/integrations/editor/adapter.ts";
@@ -39,7 +39,7 @@ test("Changes render numbered gutters without repeating file or unified headers,
 	assert.deepEqual(diffCounts(file), { added: 1, removed: 1 });
 	assert.deepEqual(diffCounts({ path: "new.ts", before: null, after: "one\ntwo\n" }), { added: 2, removed: 0 });
 	assert.deepEqual(diffCounts({ path: "header-like.ts", before: "---source\n", after: "+++source\n" }), { added: 1, removed: 1 });
-	assert.deepEqual(diffCounts({ path: "missing.ts", unavailable: "No saved snapshot." }), { added: 0, removed: 0 });
+	assert.equal(diffCounts({ path: "missing.ts", unavailable: "No saved snapshot." }), undefined);
 	for (const width of [18, 40, 80]) {
 		const lines = cache.lines(file, c, width).map(stripTerminalSequences), text = lines.join("\n");
 		assert.match(text, /1\s+1 │/); assert.match(text, /2\s+│ - old/); assert.match(text, /2 │ \+ new/);
@@ -51,7 +51,24 @@ test("Changes render numbered gutters without repeating file or unified headers,
 	assert.match(hunks, /2\s+│ - ---source/); assert.match(hunks, /2 │ \+ \+\+\+source/); assert.match(hunks, /No newline at end of file/); assert.match(hunks, /…/); assert.match(hunks, /9 │ \+ new/);
 	const large = { path: "large.ts", before: "old\n".repeat(1001), after: "new\n".repeat(1001) };
 	assert.match(cache.lines(large, c, 80).map(stripTerminalSequences).join("\n"), /Large change: exact full-file replacement/);
-	assert.deepEqual(diffCounts(large), { added: 1001, removed: 1001 });
+	assert.equal(diffCounts(large), undefined, "a bounded replacement preview must not become an inflated churn count");
+	assert.match(countLabel(large), /Line counts unavailable.*bounded diff/);
+});
+
+test("large-file counts use exact endpoints, including separated hunks and newline-only changes", () => {
+	const rows = Array.from({ length: 2000 }, (_, i) => `line ${i}\n`), before = rows.join("");
+	const inserted = [...rows.slice(0, 835), ...Array.from({ length: 14 }, (_, i) => `inserted ${i}\n`), ...rows.slice(835)].join("");
+	const first = { path: "large.rs", before, after: inserted };
+	assert.match(reviewText().text(first), /not a minimal diff/, "rendering can still be bounded independently");
+	assert.deepEqual(diffCounts(first), { added: 14, removed: 0 });
+	const changed = [...rows]; changed.splice(1750, 1, "new A\n", "new B\n"); changed.splice(10, 1, "early\n");
+	assert.deepEqual(diffCounts({ path: "separated.rs", before, after: changed.join("") }), { added: 3, removed: 2 });
+	const second = [...rows]; second.splice(1153, 2, ...Array.from({ length: 38 }, (_, i) => `replacement ${i}\n`));
+	assert.deepEqual(diffCounts({ path: "second-audit.rs", before, after: second.join("") }), { added: 38, removed: 2 });
+	assert.deepEqual(diffCounts({ path: "no-newline", before: "same", after: "same\n" }), { added: 1, removed: 1 });
+	assert.deepEqual(diffCounts({ path: "crlf", before: "same\r\n", after: "same\n" }), { added: 1, removed: 1 });
+	assert.equal(diffCounts({ path: "bounded", before: "old\n".repeat(8000), after: "new\n".repeat(8000) }), undefined);
+	assert.deepEqual(diffCounts(first), { added: 14, removed: 0 }, "other comparisons never alter a saved count");
 });
 
 test("diff validation bounds serialized text and rejects misleading or malformed snapshots before transport", async () => {

@@ -156,32 +156,8 @@ export function reviewInventory(root: string, group: Pick<ReviewGroup, "batch" |
 		unreviewed: new Set(files.filter((file) => file.unavailable || !reviewed.has(comparisonKey(file))).map((file) => file.path)).size };
 }
 
-/** One read-only overview per file in the chosen interval, from its first recorded baseline in this context
- * to that interval's last result. Never feed these projections back into saved receipts or permission checks. */
-export function intervalOverview(root: string, groups: ReviewGroup[], group: ReviewGroup) {
-	const { files: records, missing, notice } = reviewInventory(root, group);
-	const last = new Map(records.map((file) => [file.path, file])), first = new Map<string, DiffFile>();
-	const collect = (files: DiffFile[]) => {
-		for (const file of files) if (last.has(file.path) && !first.has(file.path)) first.set(file.path, file);
-	};
-	for (const earlier of groups) {
-		if (earlier.id === group.id || first.size === last.size) break;
-		// A closed receipt already holds frozen endpoints. Legacy report-only paths have no known baseline.
-		const receipt = earlier.batch?.receipt;
-		if (!receipt) collect(reviewInventory(root, earlier).files);
-		else {
-			collect(receipt.files);
-			for (const { path } of earlier.report?.changes ?? []) {
-				if (last.has(path) && !first.has(path) && !receipt.recorded.includes(path)) first.set(path, { path, unavailable: "No baseline was saved for this file." });
-			}
-		}
-	}
-	collect(records);
-	const files = [...last.values()].map((end): DiffFile => {
-		const start = first.get(end.path)!;
-		if (end.unavailable) return end;
-		if (start.unavailable || start.before === undefined) return { path: end.path, why: end.why, unavailable: start.unavailable ?? "No baseline was saved for this file." };
-		return { path: end.path, before: start.before, after: end.after, why: end.why, changedSince: end.changedSince };
-	});
-	return { files, missing, notice };
+/** Only this model interval's recorded endpoints. Earlier intervals and current disk bytes
+ * never supply a baseline. Intervening external saves retain separate recorded comparisons. */
+export function intervalOverview(root: string, _groups: ReviewGroup[], group: ReviewGroup) {
+	return reviewInventory(root, group);
 }

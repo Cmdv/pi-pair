@@ -184,8 +184,8 @@ for (const driver of ["model", "user"] as const) for (const kind of ["goal", "ta
 		if (editor) { const [, args] = diffs().at(-1)!; assert.equal(args.files[0].before, "before\n"); assert.equal(args.files[0].after, "first\n"); assert.equal(args.files[0].changedSince, true); }
 		else { ({ side } = lanes(h)); assert.match(side, /first/); assert.doesNotMatch(side, /my later edits/); }
 		await close(); h.key(">"); await preview(() => h.key(KEY.enter), "second");
-		if (editor) { const [, args] = diffs().at(-1)!; assert.equal(args.files[0].before, "before\n"); assert.equal(args.files[0].after, "second\n"); }
-		else { const diff = lanes(h).side; assert.match(diff, /before/); assert.match(diff, /second/); assert.doesNotMatch(diff, /first|my later edits/); }
+		if (editor) { const [, args] = diffs().at(-1)!; assert.equal(args.files[0].before, "first\n"); assert.equal(args.files[0].after, "second\n"); }
+		else { const diff = lanes(h).side; assert.match(diff, /- first/); assert.match(diff, /\+ second/); assert.doesNotMatch(diff, /- before|my later edits/); }
 		await close(); assert.equal(h.read("a.txt"), "my later edits\n"); assert.equal(h.state.contracts.length, requests + 1, "reopening never starts a request");
 		assert.deepEqual(h.errors, []);
 	});

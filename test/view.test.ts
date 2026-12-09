@@ -255,7 +255,7 @@ test("profile settings show the current Work, preserve the native draft and neve
 	h.key(KEY.esc); await h.say("An explicit conceptual request"); assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.errors, []);
 });
 
-test("Interval opens one frozen comparison per file, with one editor preview or a terminal fallback", async (t) => {
+test("Interval preserves separate frozen comparisons across external saves, with one active editor preview or terminal fallback", async (t) => {
 	for (const failed of [false, true]) await t.test(failed ? "failed preview" : "editor preview", async (t) => {
 		const review = reviewActions(t), h = await harness(t, { editor: true }); h.write("b.ts", "const b = 1;\n");
 		const preview = async (gesture: () => void, localText: string) => {
@@ -290,16 +290,21 @@ test("Interval opens one frozen comparison per file, with one editor preview or 
 		const previews = () => h.state.views.filter(([method]) => method === "diff").map(([, value]) => value as any);
 		assert.equal(previews().length, 0, "selection never opens a diff");
 		h.key("n"); assert.doesNotMatch(h.text(), /a\.txt[^\n]*✓/, "selection is not a view");
-		await preview(() => h.key(KEY.enter), "SECOND_MODEL_VERSION"); assert.equal(previews().length, 1); assert.equal(previews()[0].files.length, 1);
-		assert.equal(previews()[0].focus, undefined); assert.equal(previews()[0].files[0].before, "before\n"); assert.equal(previews()[0].files[0].after, "SECOND_MODEL_VERSION\n");
-		if (failed) { assert.match(h.text(), /SECOND_MODEL_VERSION/); assert.doesNotMatch(h.text(), /UNIQUE_REVIEW_AFTER|My intervening edit|const b/); outlined(); }
+		await preview(() => h.key(KEY.enter), "UNIQUE_REVIEW_AFTER"); assert.equal(previews().length, 1); assert.equal(previews()[0].files.length, 1);
+		assert.equal(previews()[0].focus, undefined); assert.equal(previews()[0].files[0].before, "before\n"); assert.equal(previews()[0].files[0].after, "UNIQUE_REVIEW_AFTER\n");
+		if (failed) { assert.match(h.text(), /UNIQUE_REVIEW_AFTER/); assert.doesNotMatch(h.text(), /SECOND_MODEL_VERSION|My intervening edit|const b/); outlined(); }
 		else { h.key("s"); assert.match(h.text(), /Sections/); h.key(KEY.esc); }
 		h.key(" "); h.key(KEY.enter); await h.turn();
 		assert.equal(previews().length, 1, "repeated Enter keeps the same editor preview or local reader open");
-		if (failed) assert.match(h.text(), /SECOND_MODEL_VERSION/);
+		if (failed) assert.match(h.text(), /UNIQUE_REVIEW_AFTER/);
 		if (failed) h.key(KEY.esc); else await review("diff_close", () => h.key(KEY.esc));
+		// The later model edit starts at the externally saved bytes, not the interval's first baseline.
+		h.key("]"); await preview(() => h.key(KEY.enter), "SECOND_MODEL_VERSION");
+		assert.equal(previews().length, 2); assert.equal(previews()[1].files[0].before, "My intervening edit\n"); assert.equal(previews()[1].files[0].after, "SECOND_MODEL_VERSION\n");
+		if (failed) { assert.match(h.text(), /My intervening edit/); assert.doesNotMatch(h.text(), /UNIQUE_REVIEW_AFTER/); h.key(KEY.esc); }
+		else await review("diff_close", () => h.key(KEY.esc));
 		assert.match(h.text(), /~ a\.txt[^\n]*✓/); assert.doesNotMatch(h.text(), /SECOND_MODEL_VERSION/); assert.equal(h.state.views.at(-1)![0], "diff_close");
-		h.key("j"); await h.turn(); assert.match(h.text(), /▌~ b\.ts/); assert.equal(previews().length, 1, "next-file navigation stays closed");
+		h.key("j"); await h.turn(); assert.match(h.text(), /▌~ b\.ts/); assert.equal(previews().length, 2, "next-file navigation stays closed");
 		h.key("/"); h.key("a.txt"); h.key(KEY.enter); await h.turn(); assert.match(h.text(), /▌~ a\.txt[^\n]*✓/);
 		h.key("/"); h.key(KEY.esc); h.key("u"); await h.turn(); assert.match(h.text(), /▌~ b\.ts/); assert.doesNotMatch(h.text(), /~ a\.txt/);
 		for (const width of [38, 80, 130]) for (const rows of [12, 20, 48]) {

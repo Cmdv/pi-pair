@@ -915,7 +915,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!task || !(at === "review" && task.questions.length || unsent || task.questions.some((q) => q.answer === undefined && (!ids || ids.includes(q.id))))) return;
 		return answer(ids, at);
 	}
-	const { reviews, review, refreshChanges, closeChanges, resetIntervalScroll } = createReviewActions(actionHost);
+	const { reviews, review, workingTree, refreshChanges, closeChanges, resetIntervalScroll } = createReviewActions(actionHost);
 	const { work, workCard, showPlanFile } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, offerFinishClosures, back, workOverview, openWorkTask, visit, review, async leaveWork(id) {
 		if (shell.subject !== id) throw new Error("You can only leave the current item.");
 		await shell.retarget(ctx!);
@@ -1270,6 +1270,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		retryPlanTask(id, revision) { const item = subjectOf(c()); if (item?.kind === "plan" && s.task === id) openItem(item, { retryRevision: revision }); }, lesson: openLesson, lessonChoice(choice) { run(() => chooseLesson(choice)); }, cards: openCards, fold, resizeTalk,
 		chooseProject() { run(() => chooseProjects()); },
 		changes(id) { run(() => showPage(id)); },
+		reviewWorkingTree() { run(workingTree); },
 		newInput,
 		attachOutput(target) { run(() => shell.attachNativeTryOutput(ctx!, target, initial => readText(ctx!, "Paste selected output for this Exercise. Pair will not run commands; this is learner-reported output.", undefined, initial, "Attach output"))); },
 		async type(label, submit, initial) {
@@ -1733,6 +1734,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		if (!m || !s.inPanel || !/^(change|cgroup):/.test(id)) return false;
 		if (data === " " && !m.typing && id.startsWith("change:")) return true;
+		if (!m.typing && (data === "[" || data === "]") && (id.startsWith("change:file:") || id === "change:reader")) {
+			if (id.startsWith("change:file:")) m.select(Number(id.slice(12)));
+			if ((m.files[m.selected]?.records.length ?? 0) > 1) { reviewKey(m, data, () => {}); delete s.scroll["work:changes"]; s.reveal = true; return true; }
+		}
 		if (m.typing || !m.reader && ["/", "u", "j"].includes(data)) {
 			if (!m.typing && id.startsWith("change:file:")) m.select(Number(id.slice(12)));
 			reviewKey(m, !m.typing && data === "j" ? "n" : data, () => {});

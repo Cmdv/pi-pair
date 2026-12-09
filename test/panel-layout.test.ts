@@ -142,7 +142,7 @@ test("both build drivers show the empty Interval beside the chat without reservi
 		h.resize(40); const rows = draw(h, 130), view = rows.join("\n"), side = rows.map((row) => row.split("┆").at(-1) ?? "").join("\n");
 		bounded(rows, 130, 40);
 		assert.match(view, /┆ First [─━]+ /); assert.match(side, /Interval [─━]+\]/); assert.match(side, /No intervals yet/);
-		assert.match(side, /Changed files[\s\S]*No changed files\.[\s\S]*Cards \(0\)[\s\S]*No cards here\./, "both bands show, empty");
+		assert.match(side, /Model · this interval[\s\S]*Changed files[\s\S]*No model file changes recorded\.[\s\S]*Cards \(0\)[\s\S]*No cards here\./, "both bands show, empty");
 		assert.doesNotMatch(view, /Review changes|View changes|See changes/, "the panel replaces the old review actions");
 		assert.match(view, /┆ First [─━]+ Not started/);
 		assert.doesNotMatch(view, /╌╌ Activity|First: not started/);
@@ -195,4 +195,23 @@ test("a Plan task's inline Accept stays in the centre, outside the page bar", as
 	h.mouse({ type: "click", button: "left", x: x + 3, y });
 	await until(() => !!h.plan().tasks[0].approved, "Plan acceptance through the inline action");
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+});
+
+test("model interval scopes and the on-demand working-tree action stay bounded and read-only", async (t) => {
+	const h = await harness(t), beforeText = Array.from({ length: 900 }, (_, i) => `row ${i}\n`).join("");
+	h.write("a.txt", beforeText);
+	await h.say("Insert fourteen lines", [call("read-layout", "read", { path: "a.txt" })], [call("write-layout", "write", { path: "a.txt", content: beforeText + "added\n".repeat(14) })],
+		[call("report-layout", "pair_report", { status: "implemented", summary: "Inserted fourteen lines", checks: "Fixture only", commitMessage: "fix: insert lines", changes: [{ path: "a.txt", why: "Fourteen lines" }] })]);
+	const record = structuredClone(h.record()), intervals = structuredClone(h.snapshot().reviews), turns = h.state.contracts.length;
+	await h.changes(); assert.match(h.text(), /Model · this interval/); assert.match(h.text(), /\+14\s+−0/);
+	h.key(KEY.enter); await h.turn(); assert.match(h.text(), /Review inline in Pair/); assert.match(h.text(), /PgUp\/PgDn[\s\S]*scroll/);
+	assert.doesNotMatch(h.text(), /reconnect|first recorded version/i);
+	const first = h.text(); h.key("\x1b[6~"); assert.notEqual(h.text(), first, "terminal diff scrolls without an editor");
+	h.key(KEY.esc); h.key("g"); await until(() => h.text().includes("Working tree review unavailable"), "local non-Git review");
+	for (const [width, height] of [[130, 40], [80, 24], [38, 12], [64, 22]]) {
+		h.resize(height); const rows = draw(h, width); bounded(rows, width, height);
+		assert.doesNotMatch(rows.join("\n"), /your edits|this Work's edits/i);
+	}
+	h.key(KEY.esc); await h.turn(); assert.deepEqual(h.record(), record); assert.deepEqual(h.snapshot().reviews, intervals);
+	assert.equal(h.state.contracts.length, turns); assert.deepEqual(h.errors, []);
 });

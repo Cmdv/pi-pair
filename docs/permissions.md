@@ -136,6 +136,10 @@ owners unless you want two sets of prompts.
 Save the file, resolve any external changes, and retry the intended request.
 A diff preview is a visual aid, not approval; Pair still owns the decision.
 An approval cannot be reused if the file or request changes while you review it.
+With no external editor expected, the prompt says **review inline in Pair**;
+**PgUp/PgDn** scroll the diff. A failed expected editor preview instead keeps its
+reconnection advice and the same inline fallback. Terminal-only review is not an
+editor connection failure.
 
 If a connected editor cannot confirm unsaved-buffer state, reconnect or update
 its companion instead of disabling save guards. If a preview stalls, stop the

@@ -14,11 +14,13 @@ import { editorProblem } from "../integrations/editor/messages.ts";
 import { temporaryRules } from "./grants.ts";
 
 export const ARM_MS = 500;
-const previewNote = (request: PermissionRequest) => editorProblem(request.editor, "The diff preview is unavailable.");
+const previewNote = (request: PermissionRequest) => request.editorExpected || request.editor
+  ? editorProblem(request.editor, "The diff preview is unavailable.") + " Review inline in Pair."
+  : "No external editor connected; review inline in Pair.";
 const scopeName = (scope: string) => scope === "global" ? "Everywhere" : scope === "project" ? "This project" : scope === "session" ? "Until Pi closes" : scope;
 export type PermissionRequest = {
   tool: string; what: string; home: string; task: boolean; input: Record<string, unknown>;
-  checks: Check[]; parts: Analysis["parts"]; proposal?: Proposal; editorPreview?: boolean; editor?: string; trusted: boolean; count: () => number;
+  checks: Check[]; parts: Analysis["parts"]; proposal?: Proposal; editorPreview?: boolean; editorExpected?: boolean; editor?: string; trusted: boolean; count: () => number;
   destinations?: { global: string; project: string }; issues?: readonly string[]; options?: UnifiedPermissionConfig;
 };
 export type PermissionAnswer = { kind: "yes" | "no" | "timeout" } | { kind: "reason"; reason: string } | { kind: "scope"; both?: boolean } | { kind: "always"; scope: "global" | "project"; pattern: string };
@@ -196,7 +198,7 @@ export class PermissionPrompt implements Component {
     ], detailWidth);
     const lines = (text: string, tone: "text" | "muted" | "warning" = "muted") => wrap(p.fg(tone, safeText(text)), w).map((line) => ` ${line}`);
     const heading = (text: string) => wrap(p.bold(p.fg("text", safeText(text))), w).map((line) => ` ${line}`);
-    const prefix = [...tabs.lines, "", ...(!details && req.proposal ? heading(req.proposal.path) : [])];
+    const prefix = [...tabs.lines, "", ...(!details && req.proposal ? [...heading(req.proposal.path), ...lines("PgUp/PgDn scroll the diff.")] : [])];
     const body = details ? [] : req.proposal ? renderDiff({ p, w }, safeText(req.proposal.patch), w).map((line) => ` ${line}`) : lines(field(req.what), "text");
     if (!details && req.parts.length > 1) body.push("", ...req.parts.flatMap((part) => wrap(p.fg(part.state === "allow" ? "muted" : part.state === "deny" ? "error" : "warning", `${part.state === "allow" ? "✓" : part.state === "deny" ? "×" : "?"} ${field(part.text)}`), w).map((line) => ` ${line}`)));
     const context: string[] = [], issues = req.issues ?? [];

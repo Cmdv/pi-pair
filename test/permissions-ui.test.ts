@@ -10,6 +10,7 @@ import { PermissionPrompt, ARM_MS, type PermissionRequest, type PermissionAnswer
 import { painter } from "../src/view/theme/paint.ts";
 import { filledChip } from "../src/view/components/chip.ts";
 import { modalPlacement } from "../src/view/components/modal-frame.ts";
+import { filePatch } from "../src/integrations/pi/file-patch.ts";
 import { harness, call, KEY, until } from "./fixtures/shell.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -276,15 +277,25 @@ test("temporary choices show the actual match surfaces, exact commands and lifet
 	assert.doesNotMatch(edit.renderContent(100, 24).map(stripVTControlCharacters).join("\n"), /Always|Yes for this task|Yes until/); edit.dispose();
 });
 
-test("permission preview copy names the authenticated editor or uses the generic reconnect step", async (t) => {
+test("permission preview copy distinguishes intentional terminal review from an expected editor failure", async (t) => {
 	const h = await harness(t, { pairOn: false });
 	const proposal = { cwd: h.cwd, path: "a.txt", target: "a.txt", stamp: "missing", before: "BEFORE", after: "AFTER", patch: "-BEFORE\n+AFTER" };
 	for (const [editor, name, next] of [["VS Code 1.140", "VS Code", 'Run "Pi Pair: Start"'], ["emacs", "Emacs", "Run M-x pi-pair"], ["fixture", "Your editor", "Restart Pi from your editor's Pair command"]]) {
 		const prompt = new PermissionPrompt({ ...request(), proposal, editor }, h.screen, h.theme, () => {});
 		const text = prompt.renderContent(100, 24).map(stripVTControlCharacters).map((line) => line.split("│")[0]).join(" ").replace(/\s+/g, " ");
 		assert.ok(text.includes(`${name}: The diff preview is unavailable.`)); assert.ok(text.includes(next));
-		assert.match(text, /-BEFORE/); assert.match(text, /\+AFTER/); assert.doesNotMatch(text, /Review the proposed diff/);
+		assert.match(text, /-BEFORE/); assert.match(text, /\+AFTER/); assert.doesNotMatch(text, /Review the proposed diff/); prompt.dispose();
 	}
+	const unknown = new PermissionPrompt({ ...request(), proposal, editorExpected: true }, h.screen, h.theme, () => {});
+	assert.match(unknown.renderContent(100, 24).map(stripVTControlCharacters).join("\n"), /Your editor: The diff preview is unavailable/); unknown.dispose();
+	let now = 0; const answers: PermissionAnswer[] = [];
+	const large = { path: "a.txt", before: "old line\n".repeat(120), after: "new line\n".repeat(120) };
+	const local = new PermissionPrompt({ ...request(), proposal: { ...proposal, ...large, patch: filePatch(large) } }, h.screen, h.theme, answer => answers.push(answer), () => now);
+	const before = local.renderContent(80, 18).map(stripVTControlCharacters);
+	assert.match(before.join("\n"), /PgUp\/PgDn scroll the diff/); now = ARM_MS;
+	local.handleInput("\x1b[6~"); const after = local.renderContent(80, 18).map(stripVTControlCharacters);
+	assert.notDeepEqual(after, before, "PageDown scrolls the local proposal"); assert.deepEqual(after.slice(-4), before.slice(-4), "decisions stay pinned");
+	assert.deepEqual(answers, []); local.dispose();
 });
 
 test("permission controls show a bottom-left info hint while the input safety guard remains armed", async (t) => {
@@ -309,7 +320,8 @@ test("permission controls show a bottom-left info hint while the input safety gu
 	prompt.handleInput(KEY.enter); assert.deepEqual([...answers], [{ kind: "yes" }]);
 	const fallback = new PermissionPrompt({ ...request(), proposal }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
 	const terminal = fallback.renderContent(100, 24).map(stripVTControlCharacters).join("\n");
-	assert.match(terminal, /Your editor: The diff preview is unavailable\./); assert.match(terminal, /-BEFORE/); assert.match(terminal, /\+AFTER/);
+	assert.match(terminal, /No external editor connected; review inline in Pair\./); assert.match(terminal, /PgUp\/PgDn scroll the diff/);
+	assert.doesNotMatch(terminal, /reconnect|preview is unavailable/); assert.match(terminal, /-BEFORE/); assert.match(terminal, /\+AFTER/);
 	assert.doesNotMatch(terminal, /Review the proposed diff in your editor/);
 	for (const width of [38, 64, 100]) for (const height of [12, 24]) {
 		const lines = fallback.renderContent(width, height);
@@ -390,11 +402,12 @@ test("Pair's gate stays inactive before /pair:start, even with diff review confi
 	assert.equal(h.dialogText(), ""); assert.equal(h.shown(), false); assert.deepEqual(h.errors, []);
 });
 
-test("without an editor a real write shows its proposed diff locally and offers reconnection", async (t) => {
+test("without an editor a real write shows its proposed diff and inline scroll instructions", async (t) => {
 	const h = await hiddenPair(t, { permissionConfig: reviewPolicy });
 	h.state.script = [[call("no-editor-write", "write", { path: "a.txt", content: "UNSHOWN_PATCH_BYTES\n" })]];
 	const pending = h.session.prompt("Propose an ordinary write"); await until(() => h.dialogText().includes("Allow?"));
-	assert.match(h.dialogText(), /Your editor: The diff preview is unavailable\./); assert.doesNotMatch(h.dialogText(), /Review the proposed diff in your editor/);
+	assert.match(h.dialogText(), /No external editor connected; review inline in Pair\./); assert.match(h.dialogText(), /PgUp\/PgDn scroll the diff/);
+	assert.doesNotMatch(h.dialogText(), /reconnect|preview is unavailable|Review the proposed diff in your editor/);
 	assert.match(h.dialogText(), /-before/); assert.match(h.dialogText(), /\+UNSHOWN_PATCH_BYTES/);
 	assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.state.views, []);
 	await sleep(ARM_MS + 30); h.key(KEY.enter); await pending; await h.turn();

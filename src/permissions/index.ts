@@ -228,7 +228,7 @@ export class Permissions {
           if (pathFlavorForPlatform(process.platform).fold(proposal.target) !== analysis.target) throw new Error("The file's location changed while preparing permission. Ask again.");
         }
         const request: PermissionRequest = { tool: event.toolName, what: String(input.command ?? input.path ?? event.toolName), home: run ? `${run.home.label}${run.scope.task && !run.home.key.startsWith("task:") && !run.home.label.split(" · ").includes(`Task ${run.scope.task}`) ? ` · Task ${run.scope.task}` : ""}` : "Pi", task: !!run?.scope.task,
-          input, checks: analysis.checks, parts: analysis.parts, proposal, editor: this.shell.editor?.editor, trusted: ctx.isProjectTrusted(), count: () => this.waiting.length,
+          input, checks: analysis.checks, parts: analysis.parts, proposal, editor: this.shell.editor?.editor, editorExpected: this.shell.editor.expected, trusted: ctx.isProjectTrusted(), count: () => this.waiting.length,
           destinations: { global: config.path("global"), project: config.path("project") }, issues: config.issues, options: config.merged };
         let deniedReason: string | undefined;
         const decide = () => this.enqueue(request, signal, async () => {
