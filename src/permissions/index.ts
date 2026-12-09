@@ -1,17 +1,16 @@
 import { getAgentDir, type ExtensionAPI, type ExtensionContext, type ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { PathNormalizer } from "./path/path-normalizer.ts";
-import { contentText } from "../app/conversation.ts";
 import { DRIVE_UNAVAILABLE, ProjectUnavailable } from "../core/projects/directory.ts";
 import { workRecord } from "../app/workspace.ts";
 import type { Run } from "../app/requests/run.ts";
 import type { Shell } from "../app/session.ts";
 import { pathFlavorForPlatform } from "./path/path-flavor.ts";
-import { surfaceFamilyMembers, surfaceFamilyOf } from "./access-intent/path-surfaces.ts";
+import { temporaryRules } from "./grants.ts";
 import { analyze, type Analysis } from "./analyze.ts";
 import { PermissionConfig, type ConfigScope, type PermissionRule } from "./config/store.ts";
 import { askPermission, type PermissionAnswer, type PermissionRequest } from "./prompt.ts";
 import { fileVersion, inputDigest, propose, verifyProposal, type Proposal } from "./proposal.ts";
-import type { Rule, Ruleset } from "./policy/rule.ts";
+import type { Ruleset } from "./policy/rule.ts";
 import { CONTEXT_TOOLS, READ_TOOLS, PAIR_TOOLS, refusal, nativeChat } from "./authority.ts";
 import { fileOperations, requireReadVersion } from "./files.ts";
 import { editorProblem } from "../integrations/editor/messages.ts";
@@ -142,23 +141,10 @@ export class Permissions {
   private rules(ctx: ExtensionContext, run?: Run) { return [...(this.grants.get(`session:${ctx.sessionManager.getSessionId()}`) ?? []), ...(run?.scope.task ? this.grants.get(this.scope(ctx, run)) ?? [] : [])]; }
   private addGrants(ctx: ExtensionContext, run: Run | undefined, analysis: Analysis, both = false) {
     const key = this.scope(ctx, run), rules = this.grants.get(key) ?? [];
-    for (const check of analysis.checks.filter((check) => check.result.state === "ask")) for (const surface of both ? surfaceFamilyMembers(surfaceFamilyOf(check.surface)) ?? [check.surface] : [check.surface]) for (const pattern of check.patterns) {
-      const rule: Rule = { surface, pattern, ...(surface === "bash" ? { exact: true } : {}), action: "allow", layer: "session", origin: "session" };
-      if (!rules.some((other) => other.surface === surface && other.pattern === pattern)) rules.push(rule);
+    for (const rule of temporaryRules(analysis.checks, both)) {
+      if (!rules.some((other) => other.surface === rule.surface && other.pattern === rule.pattern)) rules.push(rule);
     }
     this.grants.set(key, rules);
-  }
-  private why(ctx: ExtensionContext): string {
-    const entries = ctx.sessionManager.getBranch();
-    for (let i = entries.length - 1; i >= 0; i--) {
-      const entry = entries[i];
-      if (entry.type === "message" && entry.message.role === "assistant") {
-        const text = contentText(entry.message.content).trim();
-        if (!text) continue;
-        return text.match(/[^.!?]*[.!?]?\s*$/)?.[0]?.trim() || text;
-      }
-    }
-    return "";
   }
   private record(request: PermissionRequest, answer: string) {
     const text = `⚠ ${request.tool} ${request.what.replace(/\s+/g, " ").slice(0, 200)} · ${answer}`;
@@ -240,7 +226,7 @@ export class Permissions {
           if (pathFlavorForPlatform(process.platform).fold(proposal.target) !== analysis.target) throw new Error("The file's location changed while preparing permission. Ask again.");
         }
         const request: PermissionRequest = { tool: event.toolName, what: String(input.command ?? input.path ?? event.toolName), home: run ? `${run.home.label}${run.scope.task && !run.home.key.startsWith("task:") && !run.home.label.split(" · ").includes(`Task ${run.scope.task}`) ? ` · Task ${run.scope.task}` : ""}` : "Pi", task: !!run?.scope.task,
-          why: this.why(ctx), input, checks: analysis.checks, parts: analysis.parts, proposal, editor: this.shell.editor?.editor, trusted: ctx.isProjectTrusted(), count: () => this.waiting.length,
+          input, checks: analysis.checks, parts: analysis.parts, proposal, editor: this.shell.editor?.editor, trusted: ctx.isProjectTrusted(), count: () => this.waiting.length,
           destinations: { global: config.path("global"), project: config.path("project") }, issues: config.issues, options: config.merged };
         let deniedReason: string | undefined;
         const decide = () => this.enqueue(request, signal, async () => {
@@ -290,7 +276,7 @@ export class Permissions {
           } else if (answer.kind === "always") {
             const check = analysis.checks.find((check) => check.result.state === "ask");
             if (!check) throw new Error("No permission rule is waiting to be saved.");
-            config.saveRule(answer.scope, check.surface, answer.pattern, "allow");
+            this.config(ctx).saveRule(answer.scope, check.surface, answer.pattern, "allow");
             this.record(request, `always · ${answer.scope === "project" ? "This project" : "Everywhere"} · ${answer.pattern}`);
           } else this.record(request, "yes");
           return answer;

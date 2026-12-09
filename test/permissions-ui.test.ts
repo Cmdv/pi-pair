@@ -7,6 +7,9 @@ import { stripVTControlCharacters } from "node:util";
 import { Type } from "typebox";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { PermissionPrompt, ARM_MS, type PermissionRequest, type PermissionAnswer } from "../src/permissions/prompt.ts";
+import { painter } from "../src/view/theme/paint.ts";
+import { filledChip } from "../src/view/components/chip.ts";
+import { modalPlacement } from "../src/view/components/modal-frame.ts";
 import { harness, call, KEY, until } from "./fixtures/shell.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -18,7 +21,7 @@ async function hiddenPair(t: Parameters<typeof harness>[0], options: Parameters<
 	await h.command("/pair:start"); h.key(KEY.toggle);
 	return h;
 }
-const request = (): PermissionRequest => ({ tool: "bash", what: "printf hello", home: "Task 4", task: true, why: "Check it.", input: { command: "printf hello" }, parts: [], trusted: true, count: () => 1,
+const request = (): PermissionRequest => ({ tool: "bash", what: "printf hello", home: "Task 4", task: true, input: { command: "printf hello" }, parts: [], trusted: true, count: () => 1,
 	checks: [{ surface: "bash", value: "printf hello", patterns: ["printf hello"], result: { toolName: "bash", state: "ask", source: "bash", origin: "global", matchedPattern: "*" } }] });
 
 test("active Work refuses unclassified extensions; ordinary Chat still applies JSON policy regardless of provenance", async (t) => {
@@ -148,7 +151,7 @@ test("permission arrows and Enter decide after the arm delay; letters are ignore
 	temporary.renderContent(100, 24); now = ARM_MS; temporary.handleInput(KEY.tab);
 	const details = temporary.renderContent(100, 24).map(stripVTControlCharacters).join("\n");
 	assert.match(details, /Yes until Pi closes/); assert.match(details, /ask · Until Pi closes/);
-	assert.doesNotMatch(details, /\bsession\b/i);
+	assert.doesNotMatch(details, /ask · session\b/i);
 });
 
 test("opt-in double Enter and editable Always retain their input guards", async (t) => {
@@ -160,15 +163,16 @@ test("opt-in double Enter and editable Always retain their input guards", async 
 	const confirming = prompt.renderContent(100, 24).map(stripVTControlCharacters);
 	assert.match(confirming.at(-1)!, /Press Enter again/); assert.deepEqual(confirming.slice(0, -1), before.slice(0, -1));
 	prompt.handleInput(KEY.down); prompt.handleInput(KEY.down); prompt.handleInput(KEY.enter);
-	let lines = prompt.renderContent(100, 24).map(stripVTControlCharacters).join("\n"); assert.match(lines, /Save in: This project/); assert.doesNotMatch(lines, /config\.json|this directory|\bglobal\b/);
+	let lines = prompt.renderContent(100, 24).map(stripVTControlCharacters).join("\n"); assert.match(lines, /Save in:.*● This project/); assert.doesNotMatch(lines, /config\.json|this directory|\bglobal\b/);
 	prompt.handleInput(KEY.enter); assert.equal(answers.length, 0);
-	now += ARM_MS; prompt.handleInput(KEY.tab); prompt.handleInput("\x01"); prompt.handleInput("\x0b"); prompt.handleInput("printf *");
-	lines = prompt.renderContent(100, 24).map(stripVTControlCharacters).join("\n"); assert.match(lines, /Save in: Everywhere/); assert.match(lines, /printf \*/); assert.doesNotMatch(lines, /config\.json|\bglobal\b/);
+	now += ARM_MS; prompt.handleInput("\x1b[Z"); prompt.handleInput(KEY.right); prompt.handleInput(KEY.tab);
+	prompt.handleInput("\x01"); prompt.handleInput("\x0b"); prompt.handleInput("printf *");
+	lines = prompt.renderContent(100, 24).map(stripVTControlCharacters).join("\n"); assert.match(lines, /● Everywhere/); assert.match(lines, /printf \*/); assert.doesNotMatch(lines, /config\.json|\bglobal\b/);
 	const pattern = ["printf *", ...Array.from({ length: 12 }, (_, i) => `part ${i + 1}`)].join("\n");
 	for (const line of pattern.split("\n").slice(1)) { prompt.handleInput("\x1b[13;2u"); prompt.handleInput(line); }
 	const growing = prompt.renderContent(42, 12); assert.ok(growing.length <= 12); assert.ok(growing.every((line) => visibleWidth(line) <= 42));
 	assert.match(growing.map(stripVTControlCharacters).join("\n"), /part 12/);
-	prompt.renderContent(42, 3); prompt.handleInput(KEY.enter); assert.equal(answers.length, 0, "a clipped editing destination cannot save a rule");
+	prompt.handleInput(KEY.tab); prompt.renderContent(42, 3); prompt.handleInput(KEY.enter); assert.equal(answers.length, 0, "a clipped editing destination cannot save a rule");
 	prompt.renderContent(100, 24); prompt.handleInput(KEY.enter); assert.deepEqual([...answers], [{ kind: "always", scope: "global", pattern }]);
 	const hotkey = new PermissionPrompt({ ...request(), options: { doublePressToConfirm: true, permissionDialogKeys: { approve: "z", deny: "x" } } }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
 	hotkey.renderContent(100, 24); now += ARM_MS; hotkey.handleInput("z"); assert.equal(answers.length, 1);
@@ -190,6 +194,88 @@ test("opt-in double Enter and editable Always retain their input guards", async 
 	assert.deepEqual(answers.at(-1), { kind: "scope", both: true });
 });
 
+test("Tab and Shift+Tab only move rule focus; Everywhere requires an explicit choice and a painted review", async (t) => {
+	const h = await harness(t, { pairOn: false }); let now = 0;
+	const answers: PermissionAnswer[] = [];
+	const make = (trusted = true) => {
+		const prompt = new PermissionPrompt({ ...request(), trusted }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
+		prompt.renderContent(100, 24); now += ARM_MS; prompt.handleInput(KEY.down); prompt.handleInput(KEY.down); prompt.handleInput(KEY.enter);
+		prompt.renderContent(100, 24); now += ARM_MS; return prompt;
+	};
+	const project = make();
+	for (const key of [KEY.tab, KEY.tab, KEY.tab, KEY.tab, "\x1b[Z", "\x1b[Z", "\x1b[Z", "\x1b[Z"]) {
+		project.handleInput(key); const text = project.renderContent(100, 24).map(stripVTControlCharacters).join("\n");
+		assert.match(text, /● This project/); assert.match(text, /○ Everywhere/); assert.match(text, /printf hello/); assert.deepEqual(answers, []);
+	}
+	project.handleInput(KEY.tab); project.renderContent(100, 24); project.handleInput(KEY.enter);
+	assert.deepEqual(answers.pop(), { kind: "always", scope: "project", pattern: "printf hello" }); project.dispose();
+	const global = make();
+	global.handleInput("\x1b[Z"); global.handleInput(KEY.right); global.handleInput(KEY.tab); global.handleInput(KEY.tab); global.handleInput(KEY.enter);
+	assert.deepEqual(answers, [], "unpainted changes to scope cannot save");
+	const text = global.renderContent(100, 24).map(stripVTControlCharacters).join("\n");
+	assert.match(text, /● Everywhere/); assert.match(text, /Save rule · Everywhere/); assert.match(text, /printf hello/);
+	global.handleInput(KEY.enter); assert.deepEqual(answers.pop(), { kind: "always", scope: "global", pattern: "printf hello" }); global.dispose();
+	const untrusted = make(false);
+	for (const key of [KEY.tab, KEY.tab, KEY.enter]) { untrusted.handleInput(key); untrusted.renderContent(100, 24); }
+	assert.deepEqual(answers, [], "tabbing cannot pick Everywhere in an untrusted project");
+	assert.match(untrusted.renderContent(100, 24).map(stripVTControlCharacters).join("\n"), /requires trust/);
+	untrusted.handleInput("\x1b[Z"); untrusted.handleInput("\x1b[Z"); untrusted.handleInput(KEY.enter);
+	untrusted.renderContent(100, 24); untrusted.handleInput(KEY.tab); untrusted.handleInput(KEY.tab); untrusted.handleInput(KEY.enter);
+	assert.deepEqual(answers.pop(), { kind: "always", scope: "global", pattern: "printf hello" }); untrusted.dispose();
+});
+
+test("rule mouse choices are deliberate; Cancel, Escape and invisible Save cannot persist a rule", async (t) => {
+	const h = await harness(t, { pairOn: false }); let now = 0;
+	for (const action of ["scope", "cancel", "escape", "tiny", "untrusted"] as const) {
+		const answers: PermissionAnswer[] = [], prompt = new PermissionPrompt({ ...request(), trusted: action !== "untrusted" }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
+		prompt.renderContent(100, 24); now += ARM_MS; prompt.handleInput(KEY.down); prompt.handleInput(KEY.down); prompt.handleInput(KEY.enter); now += ARM_MS;
+		const click = (label: string, last = false) => {
+			const rows = prompt.renderContent(100, 24).map(stripVTControlCharacters), hits = rows.flatMap((line, y) => line.includes(label) ? [{ x: line.indexOf(label), y }] : []), at = last ? hits.at(-1)! : hits[0];
+			assert.ok(at, label); prompt.handleMouse({ type: "click", button: "left", ...at, screenX: at.x, screenY: at.y, width: 100, height: 24, shift: false, alt: false, ctrl: false });
+		};
+		if (action === "scope") { click("Everywhere"); click("Save rule"); assert.deepEqual(answers, [{ kind: "always", scope: "global", pattern: "printf hello" }]); }
+		else if (action === "cancel") { click("Everywhere"); click("Cancel"); assert.deepEqual(answers, [{ kind: "no" }]); }
+		else if (action === "escape") { prompt.handleInput(KEY.esc); assert.deepEqual(answers, [{ kind: "no" }]); }
+		else if (action === "untrusted") { click("This project"); click("Save rule"); assert.deepEqual(answers, [], "disabled project scope cannot be selected by mouse"); }
+		else {
+			prompt.handleInput(KEY.tab);
+			for (const [width, height] of [[42, 3], [18, 24], [100, 6]]) {
+				const rows = prompt.renderContent(width, height); assert.ok(rows.length <= height); assert.ok(rows.every((row) => visibleWidth(row) <= width));
+				prompt.handleInput(KEY.enter); assert.deepEqual(answers, []);
+			}
+		}
+		prompt.dispose();
+	}
+});
+
+test("temporary choices show the actual match surfaces, exact commands and lifetime, not blanket access", async (t) => {
+	const h = await harness(t, { pairOn: false }); let now = 0;
+	for (const task of [true, false]) {
+		const prompt = new PermissionPrompt({ ...request(), task, checks: [{ ...request().checks[0], resolved: "/private/request.txt" }] }, h.screen, h.theme, () => {}, () => now);
+		const first = prompt.renderContent(100, 30).map(stripVTControlCharacters);
+		assert.match(first.join("\n"), /Exact command: printf hello/, "mouse decisions can review matches before moving keyboard focus");
+		assert.match(first.join("\n"), /● Request.*○ Details/);
+		assert.doesNotMatch(first.join("\n"), /Policy checks|Tool input|Resolved paths|\/private\/request\.txt|Cleared on session switch|"command"/);
+		const left = first.map((line) => line.split("│")[0]), divider = left.findIndex((line) => /^\s*─+\s*$/.test(line));
+		assert.ok(divider >= 0); assert.match(left.slice(divider + 1).join(" "), /would allow:/);
+		now += ARM_MS; prompt.handleInput(KEY.down);
+		const text = prompt.renderContent(100, 30).map(stripVTControlCharacters).map((line) => line.split("│")[0]).join(" ").replace(/\s+/g, " ");
+		assert.match(text, /Exact command: printf hello/);
+		assert.ok(text.includes(task ? "This task in this Pi session only" : "This Pi session, including its tasks"));
+		prompt.handleInput(KEY.tab);
+		const details = prompt.renderContent(100, 30).map(stripVTControlCharacters).map((line) => line.split("│")[0]).join(" ").replace(/\s+/g, " ");
+		assert.match(details, /○ Request.*● Details/); assert.match(details, /Policy checks/); assert.match(details, /Tool input/);
+		assert.match(details, /bash · exact command: printf hello/); assert.match(details, /Cleared on session switch, Pair stop or Pi close/);
+		assert.match(details, /Resolved paths.*\/private\/request\.txt/); prompt.dispose();
+	}
+	const prompt = new PermissionPrompt({ ...request(), checks: [{ ...request().checks[0], surface: "external_directory_read", patterns: ["/tmp/project/tests/*"] }] }, h.screen, h.theme, () => {}, () => now);
+	prompt.renderContent(160, 30); now += ARM_MS; prompt.handleInput(KEY.down); prompt.handleInput(KEY.down);
+	const text = prompt.renderContent(160, 30).map(stripVTControlCharacters).join("\n");
+	assert.match(text, /external directory read: \/tmp\/project\/tests\/\*/); assert.match(text, /Read \+ write adds · external directory write: \/tmp\/project\/tests\/\*/); prompt.dispose();
+	const edit = new PermissionPrompt({ ...request(), tool: "edit" }, h.screen, h.theme, () => {});
+	assert.doesNotMatch(edit.renderContent(100, 24).map(stripVTControlCharacters).join("\n"), /Always|Yes for this task|Yes until/); edit.dispose();
+});
+
 test("permission preview copy names the authenticated editor or uses the generic reconnect step", async (t) => {
 	const h = await harness(t, { pairOn: false });
 	const proposal = { cwd: h.cwd, path: "a.txt", target: "a.txt", stamp: "missing", before: "BEFORE", after: "AFTER", patch: "-BEFORE\n+AFTER" };
@@ -201,7 +287,7 @@ test("permission preview copy names the authenticated editor or uses the generic
 	}
 });
 
-test("permission controls paint immediately without navigation tips while the input safety guard remains armed", async (t) => {
+test("permission controls show a bottom-left info hint while the input safety guard remains armed", async (t) => {
 	const h = await harness(t, { pairOn: false }); let now = 0; const answers: PermissionAnswer[] = [];
 	const proposal = { cwd: h.cwd, path: "a.txt", target: "a.txt", stamp: "missing", before: "BEFORE", after: "AFTER", patch: "-BEFORE\n+AFTER" };
 	const prompt = new PermissionPrompt({ ...request(), proposal, editorPreview: true }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
@@ -211,14 +297,54 @@ test("permission controls paint immediately without navigation tips while the in
 	assert.doesNotMatch(text, /↑↓|←→|Enter choose|a moment/);
 	const rows = first.map(stripVTControlCharacters), buttons = ["Yes once", "○ No ", "No, and say why"].map((label) => rows.findIndex((line) => line.includes(label)));
 	assert.deepEqual(buttons, [first.length - 4, first.length - 3, first.length - 2], "actions are consecutive at bottom-right");
+	assert.match(rows.at(-1)!, /^ Tab more info\s*$/);
+	const p = painter(h.theme, true);
+	assert.ok(first.at(-1)!.includes(p.bold(p.fg("key", "Tab"))), "Tab uses the red shortcut colour");
+	assert.ok(first.at(-1)!.includes(p.fg("dim", " more info")), "only the shortcut is accented");
+	assert.ok(first[buttons[1]].includes(filledChip(p, { label: "No", selected: false, width: 32, alt: true }, 32, 3)[0]), "the middle action uses the alternate fill");
+	assert.ok(first[buttons[2]].includes(filledChip(p, { label: "No, and say why", selected: false, width: 32 }, 32, 3)[0]), "the next action returns to the base fill");
 	assert.ok(first.length < 24, "a short edit does not fill the height cap");
-	prompt.handleInput(KEY.enter); assert.deepEqual(answers, []);
+	prompt.handleInput(KEY.enter); assert.deepEqual([...answers], []);
 	now = ARM_MS; assert.deepEqual(prompt.renderContent(100, 24), first, "arming does not change button styling, footer or layout");
-	prompt.handleInput(KEY.enter); assert.deepEqual(answers, [{ kind: "yes" }]);
-	const fallback = new PermissionPrompt({ ...request(), proposal }, h.screen, h.theme, () => {}, () => now);
+	prompt.handleInput(KEY.enter); assert.deepEqual([...answers], [{ kind: "yes" }]);
+	const fallback = new PermissionPrompt({ ...request(), proposal }, h.screen, h.theme, (answer) => answers.push(answer), () => now);
 	const terminal = fallback.renderContent(100, 24).map(stripVTControlCharacters).join("\n");
 	assert.match(terminal, /Your editor: The diff preview is unavailable\./); assert.match(terminal, /-BEFORE/); assert.match(terminal, /\+AFTER/);
 	assert.doesNotMatch(terminal, /Review the proposed diff in your editor/);
+	for (const width of [38, 64, 100]) for (const height of [12, 24]) {
+		const lines = fallback.renderContent(width, height);
+		assert.match(stripVTControlCharacters(lines.at(-1)!), /^ Tab more info\s*$/);
+		assert.ok(lines.length <= height && lines.every((line) => visibleWidth(line) <= width));
+	}
+	const clickTab = (label: string) => {
+		const rows = fallback.renderContent(100, 24).map(stripVTControlCharacters), y = rows.findIndex((line) => line.includes(label)), x = rows[y].indexOf(label);
+		fallback.handleMouse({ type: "click", button: "left", x, y, screenX: x, screenY: y, width: 100, height: 24, shift: false, alt: false, ctrl: false });
+	};
+	now += ARM_MS; clickTab("Details"); fallback.handleInput(KEY.enter);
+	assert.deepEqual(answers, [{ kind: "yes" }], "switching tabs cannot approve an unpainted view");
+	const expanded = fallback.renderContent(100, 24).map(stripVTControlCharacters);
+	assert.match(expanded.at(-1)!, /^ Tab less info\s*$/); assert.match(expanded.join("\n"), /○ Request.*● Details/);
+	assert.match(expanded.join("\n"), /"command"/); assert.doesNotMatch(expanded.join("\n"), /BEFORE|AFTER|preview is unavailable/);
+	clickTab("Request");
+	assert.match(stripVTControlCharacters(fallback.renderContent(100, 24).at(-1)!), /^ Tab more info\s*$/);
+	fallback.handleInput("\x1b[Z"); assert.match(fallback.renderContent(100, 24).map(stripVTControlCharacters).join("\n"), /○ Request.*● Details/);
+	fallback.handleInput("\x0f"); assert.match(fallback.renderContent(100, 24).map(stripVTControlCharacters).join("\n"), /● Request.*○ Details/);
+	assert.deepEqual(answers, [{ kind: "yes" }], "tab navigation never chooses an approval");
+	assert.doesNotMatch(fallback.renderContent(18, 3).map(stripVTControlCharacters).join("\n"), /Tab (more|less) info/, "resize warnings take priority");
+	prompt.dispose(); fallback.dispose();
+});
+
+test("modal growth keeps its initial top edge and uses only the space below it", () => {
+	for (const width of [38, 100]) for (const rows of [12, 24, 56, 200]) for (const top of [0, 3]) {
+		const owner = {}, first = modalPlacement(owner, width, top, rows), short = Math.min(9, rows);
+		const row = first.row(short); assert.equal(row, top + Math.floor((rows - short) / 2));
+		const larger = modalPlacement(owner, width, top, rows);
+		assert.equal(larger.maxHeight, top + rows - row); assert.equal(larger.row(larger.maxHeight), row);
+		assert.equal(modalPlacement(owner, width, top, rows).row(short), row, "a smaller tab cannot recenter the frame");
+		const resized = modalPlacement(owner, width + 1, top, rows + 4);
+		assert.equal(resized.maxHeight, rows + 4); assert.equal(resized.row(short), top + Math.floor((rows + 4 - short) / 2));
+		assert.equal(modalPlacement({}, width, top, rows).row(rows), top, "a new dialog owns its own anchor");
+	}
 });
 
 test("a successful editor preview makes the edit decision compact from its first frame", async (t) => {
@@ -230,8 +356,16 @@ test("a successful editor preview makes the edit decision compact from its first
 	assert.doesNotMatch(text, /Review the proposed diff|preview is unavailable/); assert.match(text, /Yes/); assert.match(text, /No, and say why/);
 	assert.match(text, /-before/); assert.match(text, /\+UNIQUE_AFTER/); assert.doesNotMatch(text, /↑↓|←→|Enter choose/);
 	assert.ok(h.state.views.some(([method]) => method === "diff"));
+	const options = h.state.customOptions.at(-1)!; assert.equal(options.overlay, true);
+	const placement = options.overlayOptions; assert.ok(placement && typeof placement !== "function");
+	const top = placement.row, firstHeight = text.split("\n").length; assert.equal(typeof top, "number");
 	h.key(KEY.enter); assert.equal(h.read("a.txt"), "before\n");
-	await sleep(ARM_MS + 30); h.key(KEY.enter); await pending; await h.turn();
+	await sleep(ARM_MS + 30);
+	h.key(KEY.tab); const details = h.dialogText();
+	assert.match(details, /● Details/); assert.ok(details.split("\n").length > firstHeight, "the larger tab grows the actual overlay");
+	assert.equal(placement.row, top, "growth moves only the bottom edge");
+	h.key(KEY.tab); assert.equal(h.dialogText().split("\n").length, firstHeight); assert.equal(placement.row, top);
+	h.key(KEY.enter); await pending; await h.turn();
 	assert.equal(h.read("a.txt"), "UNIQUE_AFTER\n"); assert.equal(h.state.views.at(-1)![0], "diff_close"); assert.deepEqual(h.errors, []);
 });
 
@@ -355,7 +489,9 @@ test("stopping Pi while Pair is active cancels an open permission without saving
 	const h = await hiddenPair(t, { permissionConfig: reviewPolicy });
 	h.state.script = [[call("cancelled-write", "write", { path: "a.txt", content: "not saved\n" })]];
 	const pending = h.session.prompt("Write it"); await until(() => h.dialogText().includes("Allow?"), "cancelable permission");
+	assert.match(h.state.workingMessage!, /Waiting for your permission/);
 	await h.session.abort(); await pending; await h.turn();
+	assert.equal(h.state.workingMessage, undefined);
 	assert.equal(h.read("a.txt"), "before\n"); assert.equal(h.dialogText(), ""); assert.deepEqual(h.errors, []);
 });
 
@@ -372,11 +508,13 @@ test("queued asks get their own arm and timeout; input stops the timer, and expi
 	}] });
 	h.state.script = [[call("parallel", "parallel_checks", {})]]; const pending = h.session.prompt("Check both");
 	await until(() => h.dialogText().includes("1 of 3"), "three queued asks");
+	assert.match(h.state.workingMessage!, /Waiting for your permission/); assert.equal(h.state.customOptions.at(-1)?.blocked?.kind, "permission");
 	await sleep(ARM_MS + 30); h.key(KEY.enter); await until(() => h.dialogText().includes("printf second"), "second ask");
 	h.key(KEY.enter); assert.match(h.dialogText(), /printf second/);
 	await sleep(ARM_MS + 350); assert.match(h.dialogText(), /printf second/); h.key(KEY.esc);
 	await until(() => h.dialogText().includes("printf third")); await pending; await h.turn();
 	assert.deepEqual(h.result("parallel").details, [{ error: false }, { error: true }, { error: true }]);
+	assert.equal(h.state.workingMessage, undefined);
 	const events = readFileSync(join(h.agentDir, "extensions/pi-pair/logs/pi-pair-review.jsonl"), "utf8");
 	assert.match(events, /Nobody answered the permission prompt before it timed out/); assert.deepEqual(h.errors, []);
 });

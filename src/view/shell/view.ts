@@ -86,7 +86,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	const taskBookmark = (workId: string, taskId: string, place: Place) => `${workId}/task/${taskId}/${place}`;
 	let restoreChat: (() => void) | undefined, theme: ReturnType<typeof pairTheme> | undefined;
 	let selection: ReturnType<typeof boundSelection> | undefined;
-	let rendered: { key: unknown[]; lines: string[] } | undefined, questionStatus = false, presentedAsk: Ask | undefined;
+	let rendered: { key: unknown[]; lines: string[] } | undefined, workingMessage: string | undefined, presentedAsk: Ask | undefined;
 	let lastLines: string[] = [];
 	// Saved Plan asks are rebuilt as answers settle; retain alternate custom text only in this Pi process.
 	const planOtherDrafts = new Map<string, Record<string, string>>();
@@ -162,9 +162,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		if (!s.help && (!shell.on || foreign || s.modal || s.error || native())) selection?.reset();
 		theme?.refresh(shell.on);
-		// Keep the actionable question cue visible without hiding Pi's loader.
-		const waiting = shell.on && !foreign && !!s.ask;
-		if (waiting !== questionStatus) { questionStatus = waiting; ctx?.ui.setWorkingMessage(waiting ? "? questions · Waiting for your answers" : undefined); }
+		// Native permission UI makes Pair foreign (or hidden), but its queue still owns the wait.
+		const message = permissions.count ? `⚠ Waiting for your permission · ${permissions.home}${permissions.count > 1 ? ` · ${permissions.count} queued` : ""}`
+			: shell.on && !foreign && s.ask ? "? questions · Waiting for your answers" : undefined;
+		if (message !== workingMessage) { workingMessage = message; ctx?.ui.setWorkingMessage(message); }
 		const inlineAnswer = (s.place === "plan" || s.place === "task") && questionsFocused({ s }) && !!s.planQuestions?.ask.input;
 		const connection = shell.editor.connection, navigation = shell.on && !s.help && !s.prompt && !foreign && !s.modal && !s.error && !filterOf(s).typing && !inlineAnswer;
 		if (connection !== focusConnection || navigation !== reportedNavigation) {
@@ -326,7 +327,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			: s.place === "tasks" ? "Task list" : task ? task.name : target.place === "learn" ? "Learning" : target.place === "talk" ? "Pi" : PLACES.find(([place]) => place === target.place)?.[1] ?? "Pi";
 		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : `${busy || shell.queue.length ? "Queue" : "Send"} to`;
 		const state = permissions.count || s.ask || busy ? undefined : workStatus(c()), mark = state && isLabel(state) ? stateMark(state) : undefined;
-		const status = permissions.count ? `⚠ asking${permissions.count > 1 ? ` (${permissions.count})` : ""}` : s.ask ? "? questions" : busy ? "working" : mark ? `${mark.glyph} ${mark.word}` : state;
+		const status = permissions.count ? `⚠ Waiting for your permission${permissions.count > 1 ? ` (${permissions.count})` : ""}` : s.ask ? "? questions" : busy ? "working" : mark ? `${mark.glyph} ${mark.word}` : state;
 		const compact = learning && !!at.lessonLabel && !command && !busy && !shell.queue.length;
 		return { label: compact ? destination : label, destination: command || compact ? undefined : `${destination}${shell.queue.length ? ` (${shell.queue.length} queued)` : ""}`, status, tone: mark?.tone, hint: s.prompt || !s.modal && !filterOf(s).typing };
 	}
@@ -1952,7 +1953,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		return start(ctx!).then(reveal);
 	}
 	function hide() { s.help = undefined; shell.unwatch(); cancelSavedFiles?.(); ctx?.ui.setStatus("pair-return", "Pair hidden · Ctrl+Alt+/ returns to Pair"); closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.readerChat = undefined; s.wideTalk = undefined; s.inPanel = false; s.foldCards = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
-	function dispose() { s.help = undefined; lastLines = []; shell.unwatch(); cancelSavedFiles?.(); afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
+	function dispose() { s.help = undefined; lastLines = []; shell.unwatch(); cancelSavedFiles?.(); afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (workingMessage) ctx?.ui.setWorkingMessage(undefined); workingMessage = undefined; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	let cancelSavedFiles: (() => void) | undefined;
 	shell.confirmSavedFiles = (paths, signal) => new Promise((resolve, reject) => {
 		if (!ctx || !shell.on || !online() || signal.aborted) { resolve(false); return; }
@@ -2094,8 +2095,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			afterStop = undefined; followed = undefined; presentedAsk = undefined;
 			for (const controller of textInputs.keys()) controller.abort();
 			s.ask?.cancel?.(); closeChanges(); close(false); selection?.reset(); hideScrollbars(s);
-			if (questionStatus) ctx?.ui.setWorkingMessage(undefined);
-			questionStatus = false; rendered = undefined; s = { ...fresh(), nativeChat: s.nativeChat };
+			if (workingMessage) ctx?.ui.setWorkingMessage(undefined);
+			workingMessage = undefined; rendered = undefined; s = { ...fresh(), nativeChat: s.nativeChat };
 		},
 		stop() {
 			close(); dispose();

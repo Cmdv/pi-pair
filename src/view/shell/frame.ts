@@ -19,7 +19,7 @@ import { workPage, taskListPage } from "../pages/work/page.ts";
 import { learnPage } from "../pages/learning/page.ts";
 import { talkPage } from "../pages/pi/page.ts";
 import { modalCard } from "../components/modal.ts";
-import { modalViewport } from "../components/modal-frame.ts";
+import { modalPlacement, modalViewport } from "../components/modal-frame.ts";
 import { dropdownBounds } from "../components/dropdown.ts";
 import { scrollbar, scrollKey, scrolling } from "./navigation.ts";
 import { activeProject, loadPlan, painting, snapshot } from "../../app/workspace/queries.ts";
@@ -415,9 +415,10 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 			// Rendering the Settings backdrop rebuilds controls. Keep the live parent's action callbacks bound to live state.
 			const setup = dropdown.returnSetup, form = setup?.draft ?? { ...dropdown.returnSettings! }, width = Math.max(20, Math.min(110, w - 6));
 			const parent = { ...pc, openDropdown: dropdown.anchor, dropdownPreview: s.modalSel, p: painter(t, true, "settings"), s: { ...s, sel: { ...s.sel }, modal: form, modalSel: setup?.selected ?? s.modalSel } };
-			const card = modalCard(parent, width, bodyH, nav), state = { top: setup?.top ?? dropdown.returnSettings!.top, end: 0, rows: 0 };
-			const shown = modalViewport(parent.p, card, width, bodyH, state, { target: `opt:${parent.s.modalSel}`, reveal: true, owner: setup?.draft ?? dropdown.returnSettings });
-			const x = Math.floor((w - width) / 2), y = headerH + Math.floor((bodyH - shown.lines.length) / 2);
+			const owner = setup?.draft ?? dropdown.returnSettings!, placement = modalPlacement(owner, w, headerH, bodyH);
+			const card = modalCard(parent, width, placement.maxHeight, nav), state = { top: setup?.top ?? dropdown.returnSettings!.top, end: 0, rows: 0 };
+			const shown = modalViewport(parent.p, card, width, placement.maxHeight, state, { target: `opt:${parent.s.modalSel}`, reveal: true, owner });
+			const x = Math.floor((w - width) / 2), y = placement.row(shown.lines.length);
 			out = out.map((line, i) => i >= y && i < y + shown.lines.length ? compositeTuiLine(line, shown.lines[i - y], x, width, w) : line);
 			rects.length = 0;
 			for (const r of shown.rects) if (r.dropdown) rects.push({ ...r, id: form.kind === "settings" ? form.controls[Number(r.id.slice(4))].id : r.id, x: r.x + x, y: r.y + y, region: "page" });
@@ -428,7 +429,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		if (scoped) out = out.map(line => t.fg("dim", stripTerminalSequences(line)));
 		const questionModal = s.modal.kind === "ask" || s.modal.kind === "grade";
 		// Questions use a fixed share of the whole Pair window, bounded by its page area.
-		const modalH = bounds ? bounds.h : scoped ? h - 2 : questionModal ? Math.min(bodyH, Math.max(1, Math.floor(h * .55))) : bodyH;
+		const placement = bounds ? undefined : modalPlacement(s.modal, w, scoped ? 1 : headerH, scoped ? h - 2 : bodyH);
+		const modalH = bounds ? bounds.h : Math.min(placement!.maxHeight, scoped ? h - 2 : questionModal ? Math.min(bodyH, Math.max(1, Math.floor(h * .55))) : bodyH);
 		const mp = painter(t, true, pageColour(s.place, s.modal)), mw = bounds ? bounds.w : Math.max(20, Math.min(scoped?.kind === "menu" ? 64 : isListModal(s.modal) || s.modal.kind === "action-panel" || s.modal.kind === "settings" || s.modal.kind === "work-setup" || s.modal.kind === "review" ? 110 : 76, w - (scoped ? 4 : 6))), card = modalCard({ ...pc, p: mp, w }, mw, modalH, nav);
 		const selected = s.modal.kind === "form" ? s.modal.field : s.modalSel, tab = s.modal.kind === "ask" || s.modal.kind === "plan-brief" ? s.modal.tab : undefined;
 		const state = { top: s.scroll.modal ?? 0, end: 0, rows: 0, choice: s.scroll.modalChoice, tab: s.scroll.modalTab };
@@ -442,7 +444,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		if (tab === undefined) delete s.scroll.modalTab; else s.scroll.modalTab = tab;
 		s.modal.controlsRect = [...card.rects, ...(card.fixed?.rects ?? [])];
 		if (isListModal(s.modal)) { s.modal.top = state.top; s.modal.rows = state.rows; }
-		const ch = shown.lines.length, row = bounds ? bounds.y : scoped ? Math.floor((h - ch) / 2) : headerH + Math.floor((bodyH - ch) / 2), col = bounds ? bounds.x : Math.floor((w - mw) / 2);
+		const ch = shown.lines.length, row = bounds ? bounds.y : placement!.row(ch), col = bounds ? bounds.x : Math.floor((w - mw) / 2);
 		// Selection/copy belongs to the visible body, never the pinned frame or another page.
 		areas.splice(0, areas.length, textArea({ key: `modal:${s.modal.kind}:${"title" in s.modal ? s.modal.title : ""}`, scroll: actual.error ? "error" : "modal",
 			x: col, y: row + shown.bodyY, w: mw, h: shown.bodyH, top: state.top, inset: 0 }, card.lines, copyText));
