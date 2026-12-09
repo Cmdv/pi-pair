@@ -135,7 +135,7 @@ for (const accepted of [false, true]) test(`code learning remains local and expl
 	if (accepted) await h.edit(async (storage) => { await storage.setWorkTaskDone({ workId: h.workId, revision: h.record().revision }, "1", true); await storage.setPlanClosed({ planId: h.planId, revision: h.plan().revision }, true); });
 	assert.deepEqual(h.record().evidence, evidence); assert.equal(h.record().status, "open"); assert.equal(pathOf(h).position, 1);
 	h.state.script = [[call("assess", "pair_lesson", { action: "assess", passed: true, feedback: "The saved comparison is correct." })]];
-	h.click("Check my changes", true); await until(() => !!h.result("assess"), "actual assessment tool result"); await h.turn();
+	await h.settledRequest("saved code check publication", () => h.click("Check my changes", true));
 	assert.equal(h.result("assess")?.isError, false, h.text()); assert.equal(pathOf(h).steps[1].code!.attempts.at(-1)!.state, "passed");
 	// A revalidated pass settles the check; only explicit Next finishes the path, never delivery.
 	assert.equal(pathOf(h).position, 1); h.click("Next lesson", true);

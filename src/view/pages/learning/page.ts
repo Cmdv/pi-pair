@@ -2,6 +2,7 @@
  * separate from check submissions, lesson advancement and explicit task completion. */
 import { checked, currentStep, journeyFor, lessonNeedsPreparation, taught, type Journey } from "../../../core/learning/lesson.ts";
 import { guidanceVersion } from "../../../core/learning/code.ts";
+import { retryWithOutput } from "../../../core/learning/saved-changes.ts";
 import { tryNeedsCompletion } from "../../../core/learning/lesson-gate.ts";
 import { savedChangesFor, savedTryChangesFor } from "../../components/saved-changes.ts";
 import { centreFocused } from "../../components/workspace-layout.ts";
@@ -26,7 +27,7 @@ export function learnPage(c: Ctx, nav: Nav): Sheet {
 	return taskView(c, nav, "learn", step, taskFooter(c, nav, "learn"), content);
 }
 const WRITE = "Do it myself";
-const KEYS: Record<string, string> = { Lessons: "l", "Start learning": "l", "Start lesson": "t", "Next lesson": "n", "Complete task": "c", "Choose answer": "enter", "Check my changes": "k", "Approve step": "a", [WRITE]: "d" };
+const KEYS: Record<string, string> = { Lessons: "l", "Start learning": "l", "Start lesson": "t", "Next lesson": "n", "Complete task": "c", "Choose answer": "enter", "Check my changes": "k", "Attach output": "o", "Approve step": "a", [WRITE]: "d" };
 
 export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; continueGoal?: () => void } {
 	const { shell, ctx, s } = c, { work, task, goal, journey, step, stepIndex, card } = lessonOf(c), def = shell.selectedTask(ctx.cwd);
@@ -41,11 +42,14 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 		const tryStep = reading.selected?.saved?.kind === "try" ? reading.selected.saved : undefined, guide = tryStep && work.cards[tryStep.check.card];
 		const approval = current && tryStep && tryNeedsCompletion(tryStep, guide) ? { ...target, step: tryStep.id, check: tryStep.check.id } : undefined;
 		const changes = current && tryStep && !tryStep.approved && !tryStep.implemented && !tryStep.show && guide && !guide.done && guide.baselines ? savedTryChangesFor(c, guide, tryStep) : undefined;
+		const output = tryStep && guide ? actualShell(shell).tryOutput({ ...target, step: tryStep.id, check: tryStep.check.id }, guide) : undefined;
+		const retry = !!(tryStep && guide && output && retryWithOutput(guide, tryStep.check.attempts, output.text, output.snapshot));
+		const checkable = tryStep?.check.attempts.at(-1)?.state !== "passed" && (changes?.active || retry);
 		const preparing = lessonNeedsPreparation(path, lesson), writingThis = writing && run?.scope.lesson === lesson.id;
 		const remaining = reading.summary?.remaining ?? 0;
 		const nextReason = preparing ? writingThis ? "Pair is preparing this lesson…" : lesson.state === "untaught" ? "Choose Start lesson to prepare its Steps." : "Choose Start lesson to prepare an Exercise or Question." : remaining ? `${remaining} check${remaining === 1 ? "" : "s"} remaining.` : undefined;
-		const labels = [...(current ? ["Next lesson", ...(preparing && !writingThis ? ["Start lesson"] : [])] : []), ...(current && question && !question.attempt ? ["Choose answer"] : []), ...(changes ? ["Check my changes"] : []), ...(approval ? ["Approve step"] : [])];
-		return { step: { ...base, labels, ready: can ? preparing ? "Start lesson" : "Next lesson" : undefined, reasons: { "Next lesson": nextReason, "Check my changes": changes?.reason ?? (changes?.active ? undefined : changes?.hint) }, disabled: labels.filter((label) => !can && !canStartElsewhere(c) && label !== "Lessons" || label === "Check my changes" && (!changes?.active || !!changes.reason || actualShell(shell).checking) || label === "Approve step" && actualShell(shell).checking || label === "Next lesson" && !!nextReason), act(label) {
+		const labels = [...(current ? ["Next lesson", ...(preparing && !writingThis ? ["Start lesson"] : [])] : []), ...(current && question && !question.attempt ? ["Choose answer"] : []), ...(changes ? ["Check my changes", "Attach output"] : []), ...(approval ? ["Approve step"] : [])];
+		return { step: { ...base, labels, ready: can ? preparing ? "Start lesson" : "Next lesson" : undefined, reasons: { "Next lesson": nextReason, "Check my changes": changes?.reason ?? (checkable ? undefined : tryStep?.check.attempts.at(-1)?.state === "failed" ? "Save a target change or attach new output to retry." : changes?.hint) }, disabled: labels.filter((label) => !can && !canStartElsewhere(c) && label !== "Lessons" || label === "Check my changes" && (!checkable || !!changes?.reason || actualShell(shell).checking) || label === "Attach output" && (actualShell(shell).checking || tryStep?.check.attempts.at(-1)?.state === "passed") || label === "Approve step" && actualShell(shell).checking || label === "Next lesson" && !!nextReason), act(label) {
 			if (label === "Lessons") return nav.lesson();
 			if (label === "Complete task") return nav.work(label);
 			if (label === "Choose answer") return nav.lessonChoice?.();
@@ -57,7 +61,10 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 					dialog: { kind: "confirm", positive: "Approve step", note: "Approval cannot be undone.", blocks: [{ text: "Use this when the requested change is no longer needed. Pair won't record a pass, change files, or advance the Lesson." }] },
 					options: [["Cancel", () => {}], ["Approve step", () => shell.approveNativeTry(ctx, captured)]], selected: 0 });
 			}
-			if (label === "Check my changes" && changes?.active && tryStep) {
+			if (label === "Attach output" && tryStep) {
+				return nav.attachOutput?.(shell.nativeTryTarget(ctx.cwd, { ...target, step: tryStep.id, check: tryStep.check.id }));
+			}
+			if (label === "Check my changes" && checkable && tryStep) {
 				const check = shell.nativeTryTarget(ctx.cwd, { ...target, step: tryStep.id, check: tryStep.check.id });
 				void shell.checkNativeTry(ctx, check).catch(nav.error); return;
 			}

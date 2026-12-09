@@ -1271,6 +1271,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		chooseProject() { run(() => chooseProjects()); },
 		changes(id) { run(() => showPage(id)); },
 		newInput,
+		attachOutput(target) { run(() => shell.attachNativeTryOutput(ctx!, target, initial => readText(ctx!, "Paste selected output for this Exercise. Pair will not run commands; this is learner-reported output.", undefined, initial, "Attach output"))); },
 		async type(label, submit, initial) {
 			const state = s, modal = s.modal, text = await readText(ctx!, label, undefined, initial);
 			if (text !== undefined && s === state && s.modal === modal) return submit(text);
@@ -1955,7 +1956,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function hide() { s.help = undefined; shell.unwatch(); cancelSavedFiles?.(); ctx?.ui.setStatus("pair-return", "Pair hidden · Ctrl+Alt+/ returns to Pair"); closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.readerChat = undefined; s.wideTalk = undefined; s.inPanel = false; s.foldCards = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
 	function dispose() { s.help = undefined; lastLines = []; shell.unwatch(); cancelSavedFiles?.(); afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (workingMessage) ctx?.ui.setWorkingMessage(undefined); workingMessage = undefined; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	let cancelSavedFiles: (() => void) | undefined;
-	shell.confirmSavedFiles = (paths, signal) => new Promise((resolve, reject) => {
+	shell.confirmSavedFiles = (paths, signal, reported) => new Promise((resolve, reject) => {
 		if (!ctx || !shell.on || !online() || signal.aborted) { resolve(false); return; }
 		const context = ctx, state = s, generation = shell.generation, subject = shell.subject, destination = unreadKey(home());
 		let finished = false;
@@ -1970,7 +1971,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		};
 		const cancel = () => finish(false);
 		const modal: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "No editor attached",
-			text: `Attach a supported editor (VS Code or Emacs) so Pair can detect unsaved edits.\nWithout one, unsaved buffers cannot be detected. Only these captured disk files will be checked:\n${paths.join("\n")}`,
+			text: `Attach a supported editor (VS Code or Emacs) so Pair can detect unsaved edits.\nWithout one, unsaved buffers cannot be detected. Only these captured disk files will be checked:\n${paths.join("\n")}${reported ? `\n\nLearner-reported output (not run by Pair):\n${reported}` : ""}`,
 			options: [["Check saved files only", () => finish(true)], ["Cancel", cancel]], selected: 1, closeOnChoose: false, close: cancel };
 		cancelSavedFiles = cancel; signal.addEventListener("abort", cancel, { once: true }); askModal(modal); toPrompt(false);
 	});

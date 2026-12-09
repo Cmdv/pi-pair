@@ -157,6 +157,53 @@ function sourceFixture(t: TestContext, connected = false) {
 	return { root, editor, controller, calls, sources, set: (next: typeof state) => { state = next; } };
 }
 
+function trySource(t: TestContext, connected = false) {
+	const e = sourceFixture(t, connected), { card } = addCard({}, { kind: "guidance", task: "1", path: "a.ts", start_line: 1, end_line: 1, text: "Change only a.ts.", code: { path: "a.ts", start_line: 1, end_line: 1, text: "saved" }, files: ["a.ts", "b.ts"], baselines: { "a.ts": sha256("saved\n"), "b.ts": sha256("saved\n") } });
+	return { ...e, card, check: { id: "check", card: card.id, expect: ["Changes the pinned source."], start: {}, attempts: [] as import("../src/core/learning/source-check.ts").SourceCheck["attempts"] }, signal: new AbortController().signal };
+}
+
+test("native Try capture ignores B-only saves and supplies/consents to only pinned A after A+B saves", async (t) => {
+	for (const connected of [false, true]) {
+		const e = trySource(t, connected); let prompts = 0;
+		const confirm = async (paths: readonly string[]) => { prompts++; assert.deepEqual(paths, ["a.ts"]); return true; };
+		writeFileSync(join(e.root, "b.ts"), "UNRELATED_B\n");
+		await assert.rejects(e.sources.pressTryCheck(e.root, e.check, e.card, undefined, confirm, e.signal), /real change/);
+		assert.equal(prompts, 0);
+		writeFileSync(join(e.root, "a.ts"), "target revision\n");
+		const source = await e.sources.pressTryCheck(e.root, e.check, e.card, undefined, confirm, e.signal); assert.ok(source);
+		assert.deepEqual(Object.keys(source.snapshot), ["a.ts"]); assert.equal(source.snapshot["a.ts"].text, "target revision\n");
+		assert.equal(prompts, connected ? 0 : 1); for (const paths of e.calls) assert.deepEqual(paths, ["a.ts"]);
+		const guard = await e.sources.verifyLessonSource(e.root, source.snapshot, source.connection, source); guard();
+		writeFileSync(join(e.root, "b.ts"), "another unrelated save\n"); guard();
+		writeFileSync(join(e.root, "a.ts"), "later target\n"); assert.throws(guard, /source changed/);
+	}
+});
+
+test("native Try output cannot replace a first edit, and only new bound output retries failed identical bytes", async (t) => {
+	const e = trySource(t), snapshot = await e.sources.outputSource(e.root, e.card), report = { text: "exit 1: expected red", snapshot };
+	await assert.rejects(e.sources.pressTryCheck(e.root, e.check, e.card, report, async () => true, e.signal), /real change/);
+	writeFileSync(join(e.root, "a.ts"), "exercise source\n");
+	const revision = await e.sources.outputSource(e.root, e.card);
+	e.check.attempts.push({ id: "failed", state: "failed", guidance: guidanceVersion(e.card), snapshot: revision, reported: report.text, result: { passed: false, feedback: "Need the selected green output." }, evidence: [] });
+	for (const text of [undefined, "", `  ${report.text}  `]) await assert.rejects(e.sources.pressTryCheck(e.root, e.check, e.card, text ? { text, snapshot: revision } : undefined, async () => true, e.signal), /attach new output/);
+	let selected = "";
+	const source = await e.sources.pressTryCheck(e.root, e.check, e.card, { text: "exit 0: green", snapshot: revision }, async (_paths, _signal, reported) => { selected = reported!; return true; }, e.signal);
+	assert.ok(source); assert.equal(selected, "exit 0: green"); assert.deepEqual(Object.entries(source.snapshot), Object.entries(revision));
+	e.check.attempts.push({ id: "cancelled", state: "cancelled", guidance: guidanceVersion(e.card), snapshot: revision, reported: "exit 0: green", evidence: [] });
+	assert.ok(await e.sources.pressTryCheck(e.root, e.check, e.card, { text: "exit 0: green", snapshot: revision }, async () => true, e.signal), "cancellation did not assess or consume the new evidence");
+	writeFileSync(join(e.root, "a.ts"), "new revision\n");
+	await assert.rejects(e.sources.pressTryCheck(e.root, e.check, e.card, { text: "new output", snapshot: revision }, async () => true, e.signal), /target changed after/);
+});
+
+test("native output attachment and retry preserve unsaved, disconnected and consent guards", async (t) => {
+	const e = trySource(t, true); e.set("dirty"); await assert.rejects(e.sources.outputSource(e.root, e.card), /Save this file/);
+	e.set("clean"); writeFileSync(join(e.root, "a.ts"), "changed\n"); const snapshot = await e.sources.outputSource(e.root, e.card);
+	e.set("dirty"); await assert.rejects(e.sources.pressTryCheck(e.root, e.check, e.card, { text: "green", snapshot }, async () => true, e.signal), /Save this file/);
+	e.set("clean"); e.editor.reset(); await assert.rejects(e.sources.outputSource(e.root, e.card), /Reconnect/);
+	const disk = trySource(t); writeFileSync(join(disk.root, "a.ts"), "changed\n");
+	assert.equal(await disk.sources.pressTryCheck(disk.root, disk.check, disk.card, undefined, async () => false, disk.signal), undefined);
+});
+
 test("press consent is explicit, per check, and cannot be restored, forged or borrowed by chat", async (t) => {
 	const e = sourceFixture(t), signal = new AbortController().signal; let prompts = 0;
 	const cancel = async (paths: readonly string[]) => { prompts++; assert.deepEqual(paths, ["a.ts", "b.ts"]); return false; };

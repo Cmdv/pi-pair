@@ -213,7 +213,7 @@ function preserveLessons(previous: LessonPath, next: LessonPath, cards: WorkReco
 				preserve(isDeepStrictEqual(key, nextKey));
 				for (const [j, attempt] of attempts.entries()) {
 					const saved = now[j]; preserve(saved);
-					preserve(attempt.state !== "checking" ? isDeepStrictEqual(attempt, saved) : attempt.id === saved.id && isDeepStrictEqual(attempt.snapshot, saved.snapshot)
+					preserve(attempt.state !== "checking" ? isDeepStrictEqual(attempt, saved) : attempt.id === saved.id && isDeepStrictEqual(attempt.snapshot, saved.snapshot) && attempt.reported === saved.reported
 						&& (attempt.guidance === saved.guidance || ["passed", "failed"].includes(saved.state) && assessedGuidance(step.check.card, attempt.snapshot, cards, updates))
 						&& (!attempt.result || isDeepStrictEqual(attempt.result, saved.result)));
 				}

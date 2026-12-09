@@ -49,7 +49,7 @@ import { PlanningRecovery } from "./plans/recovery.ts";
 import { eligibility, workspaceRuntime, type WorkspaceRuntime } from "./workspace-runtime.ts";
 import type { Check, Context } from "./requests/prompt.ts";
 import { Queue, TALK, type Home } from "./requests/routing.ts";
-import { codeSources, createLearningSources, type ConfirmSavedFiles, type SourceCheck } from "./learning/source.ts";
+import { codeSources, createLearningSources, type ConfirmSavedFiles, type ReportedOutput, type SourceCheck } from "./learning/source.ts";
 import { savedChanges } from "./learning/saved-changes.ts";
 
 export const ENTRY = "pi-pair", CONTRACT = "pi-pair-contract", BRIEF = "pi-pair-brief";
@@ -103,6 +103,31 @@ export class Shell {
 	requestSession?: (ctx: ExtensionContext, request: PromptRequest) => boolean;
 	askInView?: (questions: Question[], signal: AbortSignal, title: string, home: Home) => Promise<Answers>;
 	confirmSavedFiles?: ConfirmSavedFiles;
+	/** One explicitly selected output draft, bound to the exact owning Step and saved target revision. */
+	private tryOutputDraft?: { target: TryTarget; guidance: string; output: ReportedOutput };
+	tryOutput(target: TryTarget, card: import("../core/work/cards.ts").Card): ReportedOutput | undefined {
+		const draft = this.tryOutputDraft;
+		return draft && (["workId", "contextId", "pathId", "revision", "lesson", "step", "check"] as const).every(key => draft.target[key] === target[key]) && draft.guidance === guidanceVersion(card) ? draft.output : undefined;
+	}
+	async attachNativeTryOutput(ctx: ExtensionContext, target: NativeTryTarget, input: (initial: string) => Promise<string | undefined>) {
+		this.uiIdle(ctx, target.binding);
+		const work = this.work(ctx.cwd), origin = work.origin!, step = lessonTry(work.lessonPath!, target, { workId: origin.record.id, contextId: origin.contextId, evidence: origin.record.evidence, cards: origin.record.cards });
+		const card = codeGuidance(work, work.selection, step.check.card);
+		if (!tryNeedsCompletion(step, card) || step.show || this.checking) throw new Error("This Exercise is not available for an output attachment.");
+		this.checking = true; this.changed();
+		try {
+			const snapshot = await this.learningSources.outputSource(ctx.cwd, card), connection = this.editor.connection;
+			this.uiIdle(ctx, target.binding);
+			const text = await input(this.tryOutput(target, card)?.text ?? "");
+			if (text === undefined) return;
+			if (text.trim().length > 16000) throw new Error("Attach at most 16000 characters of selected output.");
+			const current = await this.learningSources.outputSource(ctx.cwd, card);
+			this.uiIdle(ctx, target.binding);
+			if (connection !== this.editor.connection || !isDeepStrictEqual(snapshot, current)) throw new Error("The target or editor changed while attaching output; attach it again.");
+			const { binding: _binding, ...owner } = target;
+			this.tryOutputDraft = text.trim() ? { target: owner, guidance: guidanceVersion(card), output: { text: text.trim(), snapshot: structuredClone(snapshot) } } : undefined;
+		} finally { this.checking = false; this.changed(); }
+	}
 	offerClosePlan?: (ctx: ExtensionContext) => void;
 	/** A finished step's next one is being written: the view shows the task's steps (only if Learning is already on screen). */
 	changed = () => {}; problem = (_error: unknown) => {};
@@ -566,11 +591,12 @@ export class Shell {
 			const work = this.work(ctx.cwd), origin = work.origin!, path = work.lessonPath!;
 			const links = { workId: origin.record.id, contextId: origin.contextId, evidence: origin.record.evidence, cards: origin.record.cards };
 			const step = lessonTry(path, target, links), card = codeGuidance(work, work.selection, step.check.card);
-			const source = await this.learningSources.pressCodeCheck(ctx.cwd, { code: step.check }, card, this.confirmSavedFiles, signal ?? new AbortController().signal);
+			const { binding: _binding, ...owner } = target, output = this.tryOutput(owner, card);
+			const source = await this.learningSources.pressTryCheck(ctx.cwd, step.check, card, output, this.confirmSavedFiles, signal ?? new AbortController().signal);
 			if (!source) return;
 			const guard = await this.verifyLessonSource(ctx.cwd, source.snapshot, source.connection, source);
 			this.uiIdle(ctx, target.binding); signal?.throwIfAborted();
-			const next = beginLessonTry(path, target, card, source.snapshot, links);
+			const next = beginLessonTry(path, target, card, source.snapshot, links, output?.text);
 			await this.saveWork(ctx.cwd, withTryHistory(work, next, target), target.workId, target.binding, false, guard);
 			const native = { pathId: path.id, lesson: target.lesson, step: target.step, check: target.check }, attempt = next.lessons[next.position].steps.find((part) => part.id === step.id);
 			if (attempt?.kind !== "try") throw new Error("The Try changed.");
@@ -861,8 +887,10 @@ export class Shell {
 		if (check.native) {
 			const native = check.native, path = (work as store.WorkView).lessonPath, step = path?.lessons.find((part) => part.id === native.lesson)?.steps.find((part) => part.id === native.step);
 			if (step?.kind !== "try" || step.check.id !== native.check) return undefined;
-			const before = step.check.attempts.slice(0, step.check.attempts.findIndex((attempt) => attempt.id === check.attempt)).filter((attempt) => ["failed", "passed"].includes(attempt.state));
-			return { step: step.title, card: check.card.text, at: `${check.card.path}:${check.card.start_line}-${check.card.end_line}`, expect: step.check.expect, files: codeSources(check.card, check.snapshot), earlier: before.slice(-2).map((attempt) => attempt.result!.feedback), said: [] };
+			const index = step.check.attempts.findIndex(attempt => attempt.id === check.attempt), attempt = step.check.attempts[index];
+			if (!attempt || attempt.state !== "checking") return undefined;
+			const before = step.check.attempts.slice(0, index).filter(attempt => ["failed", "passed"].includes(attempt.state));
+			return { step: step.title, card: check.card.text, at: `${check.card.path}:${check.card.start_line}-${check.card.end_line}`, expect: step.check.expect, files: codeSources(check.card, check.snapshot), earlier: before.slice(-2).map(attempt => attempt.result!.feedback), said: [], singleTarget: true, ...(attempt.reported ? { reported: attempt.reported } : {}) };
 		}
 		const step = journeyFor(work, run.scope.task)?.steps.find((item) => item.code?.attempts.some((attempt) => attempt.id === check.attempt));
 		if (!step?.code) return undefined;
@@ -879,6 +907,7 @@ export class Shell {
 		const why = this.refusal(cwd, run); if (why) return { facts: [why] };
 		const work = run.scope.workId ? this.work(cwd, run.scope.workId, run.scope.contextId) : undefined, card = run.scope.workCard && work?.cards[run.scope.workCard];
 		const check = run.codeCheck && run.purpose === "feedback" && work ? this.checkContext(work, run) : undefined; if (check) return { check };
+		if (run.codeCheck?.native) return { facts: ["The captured Exercise check is no longer available. Do not import chat or other files to reconstruct it."] };
 		if (run.examples) {
 			const lesson = work?.lessonPath?.lessons.find(part => part.id === run.scope.lesson);
 			return { examples: (lesson?.steps ?? []).flatMap(step => {

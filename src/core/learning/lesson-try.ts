@@ -4,6 +4,7 @@ import { guidanceVersion } from "./code.ts";
 import { tryNeedsCompletion, type LessonGateLinks } from "./lesson-gate.ts";
 import { checkLessonPath, expectLessonRevision, type LessonPath, type LessonPathLinks, type LessonRevision, type LessonStep } from "./lesson-model.ts";
 import { validSourceSnapshot } from "./source-check.ts";
+import { assessedBaseline, retryWithOutput } from "./saved-changes.ts";
 import type { Card } from "../work/cards.ts";
 import type { Snapshot } from "./precheck.ts";
 export type TryTarget = LessonRevision & { lesson: string; step: string; check: string };
@@ -20,7 +21,7 @@ export function lessonTry(path: LessonPath, expected: TryTarget, links: LessonPa
 }
 export function addLessonTry(path: LessonPath, expected: LessonRevision & { lesson: string }, card: Card, expect: string[], baseline: { start: Record<string, string | null>; startTree?: string }, title: string | undefined, links: LessonPathLinks, example?: string): LessonPath {
 	current(path, expected, links);
-	if (card.done || card.kind !== "guidance" || !card.baselines) throw new Error("A Try needs open saved guidance.");
+	if (card.done || card.kind !== "guidance" || !card.baselines || !Object.hasOwn(card.baselines, card.path)) throw new Error("A Try needs open saved guidance with a baseline for its one pinned target file.");
 	const next = structuredClone(path), lesson = next.lessons[next.position], showing = lesson.showTries ?? path.showTries;
 	if (showing && !example?.trim()) throw new Error("Include a worked example for this Try: the learner chose Show me.");
 	lesson.steps.push({ id: randomUUID(), kind: "try", title: title?.trim() || `Exercise: ${card.path}`.slice(0, 120), body: card.text, ...(example?.trim() ? { example: example.trim() } : {}), ...(showing ? { show: true } : {}), check: { id: randomUUID(), card: card.id, expect, ...baseline, attempts: [] } });
@@ -55,15 +56,20 @@ export function implementLessonTries(path: LessonPath, expected: readonly TryTar
 export function implementLessonTry(path: LessonPath, expected: TryTarget, links: LessonGateLinks): LessonPath {
 	return implementLessonTries(path, [expected], links);
 }
-export function beginLessonTry(path: LessonPath, expected: TryTarget, card: Card, snapshot: Snapshot, links: LessonPathLinks): LessonPath {
+export function beginLessonTry(path: LessonPath, expected: TryTarget, card: Card, snapshot: Snapshot, links: LessonPathLinks, reported?: string): LessonPath {
 	const original = lessonTry(path, expected, links);
 	if (original.implemented) throw new Error("The model implemented this exercise; no practice check is needed.");
 	if (original.approved) throw new Error("This Try was approved without a check.");
 	if (original.show) throw new Error("Choose Let me try this step before checking changes.");
-	if (original.check.card !== card.id || card.done || card.kind !== "guidance" || !validSourceSnapshot(snapshot)) throw new Error("The Try's saved guidance or source changed.");
+	if (original.check.attempts.at(-1)?.state === "passed") throw new Error("This Try already passed.");
+	if (original.check.card !== card.id || card.done || card.kind !== "guidance" || !validSourceSnapshot(snapshot)
+		|| Object.keys(snapshot).length !== 1 || !Object.hasOwn(snapshot, card.path)) throw new Error("Check only this Try's pinned target file.");
+	const source = snapshot[card.path], baseline = assessedBaseline(card, original.check.attempts);
+	if (!Object.hasOwn(card.baselines ?? {}, card.path) || source.digest === card.baselines![card.path]) throw new Error("Save a real change to the target file before its first check; output alone cannot pass an Exercise.");
+	if (source.digest === baseline[card.path] && !retryWithOutput(card, original.check.attempts, reported, snapshot)) throw new Error("Save a target change or attach new output to retry this failed check.");
 	const next = structuredClone(path), step = next.lessons[next.position].steps.find((step) => step.id === expected.step) as typeof original;
 	for (const attempt of step.check.attempts) if (attempt.state === "checking") attempt.state = "cancelled";
-	step.check.attempts.push({ id: randomUUID(), guidance: guidanceVersion(card), snapshot: structuredClone(snapshot), state: "checking", evidence: [] }); next.revision++;
+	step.check.attempts.push({ id: randomUUID(), guidance: guidanceVersion(card), snapshot: structuredClone(snapshot), ...(reported?.trim() ? { reported: reported.trim() } : {}), state: "checking", evidence: [] }); next.revision++;
 	return checkLessonPath(next, links);
 }
 export function assessLessonTry(path: LessonPath, expected: TryTarget, id: string, passed: boolean, feedback: string, nextSteps: string[] | undefined, links: LessonPathLinks): LessonPath {

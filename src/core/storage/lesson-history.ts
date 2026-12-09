@@ -1,7 +1,6 @@
 /** Native lesson links resolve to canonical Work history, never a Pi transcript or resumed execution. */
 import { checkLessonPath, type LessonStep } from "../learning/lesson-model.ts";
 import type { SourceCheck } from "../learning/source-check.ts";
-import { relevantFiles } from "../work/cards.ts";
 import type { LocalContext, ScopedHistory, WorkRecord } from "./model.ts";
 
 type Question = Extract<LessonStep, { kind: "question" }>["question"];
@@ -52,7 +51,7 @@ export function checkLessonHistory(work: WorkRecord, context: LocalContext): voi
 		if (step.kind === "try") {
 			const card = work.cards[step.check.card];
 			for (const attempt of step.check.attempts) {
-				requireLink(relevantFiles(card).every((file) => Object.hasOwn(attempt.snapshot, file)), "Try snapshot is missing a guidance file.");
+				requireLink(Object.hasOwn(attempt.snapshot, card.path), "Try snapshot is missing its pinned target file.");
 				const check = { ...subject, check: step.check.id, attempt: attempt.id };
 				expected.set(lessonHistoryId(path.id, attempt.id, "checking"), { subject: check, kind: "message", who: "You", card: card.id });
 				if (attempt.state !== "checking") expected.set(lessonHistoryId(path.id, attempt.id, "result"), { subject: check, kind: "message", who: "Model", text: lessonTryFeedback(attempt), card: card.id });

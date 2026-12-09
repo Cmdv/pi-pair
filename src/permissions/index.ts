@@ -103,6 +103,8 @@ export class Permissions {
     if (!run || nativeChat(run)) { pi.setActiveTools(this.loadout!); return; }
     // Check my changes sees only its own few messages, so context tools have nothing to fold: they would only add a silent turn.
     if (run.examples) { pi.setActiveTools([...READ_TOOLS, "pair_lesson"]); return; }
+    // A native Exercise is closed over its one saved target and explicit reported output.
+    if (run.codeCheck?.native && run.purpose === "feedback") { pi.setActiveTools(["pair_lesson"]); return; }
     const check = !!run.codeCheck && run.purpose === "feedback";
     const wanted = [...READ_TOOLS, ...this.loadout!.filter((name) => ![...READ_TOOLS, "edit", "write", ...(check ? CONTEXT_TOOLS : [])].includes(name))], purpose = run.purpose;
     if (purpose !== "progress") wanted.push("pair_ask");

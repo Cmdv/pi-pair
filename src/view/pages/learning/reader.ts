@@ -65,6 +65,7 @@ export function readerContent(c: Ctx, nav: Nav, note: string): Content {
 						text.add(markdown(body, w - 2).map((line) => ` ${line}`));
 						if (step.kind === "try" && !watching) {
 							const a = step.check.attempts.at(-1), notice = approved || implemented ? undefined : checkNotice(c, a);
+							if (a?.reported) text.add(["", p.fg("muted", "Learner-reported output (not run by Pair):"), ...safeText(a.reported).split("\n").flatMap(line => wrap(p.fg("muted", line), w - 2).map(row => ` ${row}`))]);
 							if (notice) text.add(["", ...wrap(p.fg("warning", notice), w - 2).map((line) => ` ${line}`)]);
 							else if (!approved && !implemented && a?.state === "checking") text.add(["", p.fg("muted", "Checking your saved changes…")]);
 							else if (a?.result && (a.state === "passed" || a.state === "failed")) {
@@ -77,7 +78,8 @@ export function readerContent(c: Ctx, nav: Nav, note: string): Content {
 					if (step.kind === "try" && !watching && current && !approved && !implemented) {
 						const card = work.cards[step.check.card];
 						if (card && !card.done && card.baselines) {
-							const changes = savedTryChangesFor(c, card, step);
+							const changes = savedTryChangesFor(c, card, step), output = actualShell(c.shell).tryOutput({ workId: open.path!.workId, contextId: open.path!.contextId, pathId: open.path!.id, revision: open.path!.revision, lesson: lesson!.id, step: step.id, check: step.check.id }, card);
+							if (output && !actualShell(c.shell).checking) text.add(wrap(p.fg("muted", "Output attached · learner-reported, not run by Pair."), w - 2).map(line => ` ${line}`));
 							if (changes.active) text.add(wrap(p.fg("accent", safeText(changes.hint)), w - 2).map((line) => ` ${line}`));
 						}
 					}
