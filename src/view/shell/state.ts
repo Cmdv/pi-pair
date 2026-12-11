@@ -3,7 +3,7 @@ import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import type { Editor } from "@earendil-works/pi-tui";
 import type { Answers, Question } from "../../integrations/pi/ask.ts";
 import type { Shell } from "../../app/session.ts";
-import { entryOf, loadPlan, projectEntries, projectPresentation, snapshot, type Entry } from "../../app/workspace/queries.ts";
+import { entries, entryOf, loadPlan, projectEntries, projectPresentation, snapshot, type Entry } from "../../app/workspace/queries.ts";
 import type { Home, Place, Route } from "../../app/requests/routing.ts";
 import type { Paint } from "../theme/paint.ts";
 import { actualShell } from "./presentation.ts";
@@ -167,10 +167,14 @@ export const fits = (place: Place, item: Entry) => place === "plan" ? item.kind 
 export const showsItem = (c: Pick<Ctx, "s" | "ctx" | "shell">, place = c.s.place) => { const item = subjectOf(c); return !!item && fits(PARENT[place] ?? place, item); };
 /** A tab is available only when it has a chosen item or the specified linked-item fallback. */
 export function tabAvailable(c: Pick<Ctx, "s" | "ctx" | "shell">, place: Place): boolean {
-	const state = snapshot(c.ctx.cwd), routes = c.s.routes;
-	if (place === "plan") return !!(routes?.plan && (state?.plans[routes.plan.planId] || c.s.bookmarks?.[routes.plan.planId]?.previewProject) || routes?.work && state?.works[routes.work.workId]?.planId);
-	if (place === "work") return !!(routes?.work && (state?.works[routes.work.workId] || c.s.bookmarks?.[routes.work.workId]?.previewProject || c.s.previewProject?.kind === "work") || routes?.plan && Object.values(state?.works ?? {}).some((work) => work.planId === routes.plan!.planId));
-	return true;
+	if (place !== "plan" && place !== "work") return true;
+	const { plan, work } = c.s.routes ?? {};
+	if (!plan && !work) return false;
+	const catalog = entries(c.ctx.cwd);
+	if (place === "plan") return !!(plan && (c.s.bookmarks?.[plan.planId]?.previewProject || catalog.some(item => item.kind === "plan" && item.id === plan.planId))
+		|| work && catalog.some(item => item.kind === "work" && item.id === work.workId && item.planId));
+	return !!(work && (c.s.bookmarks?.[work.workId]?.previewProject || c.s.previewProject?.kind === "work" || catalog.some(item => item.kind === "work" && item.id === work.workId))
+		|| plan && catalog.some(item => item.kind === "work" && item.planId === plan.planId));
 }
 export const hasTaskWorkflow = (c: Pick<Ctx, "s" | "ctx" | "shell">) => {
 	const item = subjectOf(c); if (item?.kind !== "work") return false;

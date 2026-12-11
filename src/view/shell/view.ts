@@ -285,9 +285,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function visit(place: Place) {
 		rememberView(); s.routes ??= {}; s.note = undefined;
-		const state = store.snapshot(ctx!.cwd);
 		if (place === "plan" && !s.routes.plan) {
-			const planId = s.routes.work && state?.works[s.routes.work.workId]?.planId;
+			const linked = s.routes.work && store.entryOf(ctx!.cwd, s.routes.work.workId);
+			const planId = linked?.kind === "work" && linked.planId;
 			if (planId) s.routes.plan = { kind: "plan", planId };
 		}
 		if (place === "work" && !s.routes.work && s.routes.plan) {
@@ -2032,7 +2032,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			// The immutable presentation retains identity only while the opened file's version
 			// is unchanged. Never serialize all history/diffs just to reuse an underlay while typing.
 			key = [width, last.h, ctx.ui.theme.colors, ctx.ui.theme.appearance, ctx.ui.theme.getColorMode(),
-				store.snapshot(ctx.cwd), shell.subject, foreground()];
+				s.place === "home" ? store.catalogStamp(ctx.cwd) : store.snapshot(ctx.cwd), shell.subject, foreground()];
 			const prior = rendered;
 			if (prior && key.length === prior.key.length && key.every((value, i) => value === prior.key[i])) return prior.lines;
 		}

@@ -6,7 +6,7 @@ import type { Run } from "../app/requests/run.ts";
 import type { Shell } from "../app/session.ts";
 import { pathFlavorForPlatform } from "./path/path-flavor.ts";
 import { temporaryRules } from "./grants.ts";
-import { analyze, type Analysis } from "./analyze.ts";
+import type { Analysis } from "./analyze.ts";
 import { PermissionConfig, type ConfigScope, type PermissionRule } from "./config/store.ts";
 import { askPermission, type PermissionAnswer, type PermissionRequest } from "./prompt.ts";
 import { fileVersion, inputDigest, propose, verifyProposal, type Proposal } from "./proposal.ts";
@@ -205,6 +205,9 @@ export class Permissions {
         this.receipts.set(event.toolCallId, { tool: event.toolName, input: hash, cwd: ctx.cwd, signal, run });
         return;
       }
+      // Loading the library doesn't need the tool analyzer or its shell grammar modules.
+      const { analyze } = await import("./analyze.ts");
+      signal.throwIfAborted();
       const config = this.config(ctx); config.refresh();
       const analysis = await analyze(config, event.toolName, input, this.rules(ctx, run));
       signal.throwIfAborted();

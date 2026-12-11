@@ -15,7 +15,7 @@ import { checkLessonReadReceipt, type LessonPath, type LessonReadReceipt } from 
 import type { SavedReview } from "../work/reviews.ts";
 import { contextPath, lessonReadKey, checkWorkspace, emptyWorkspace, fingerprint, nextRevision, type Focus, type Goal, type LocalContext, type PlanRecord, type PlanTalk, type ScopedEvidence, type ScopedHistory, type ScopedJourney, type ScopedCard, type WorkRecord, type Workspace } from "./model.ts";
 import { openWorkspaceReader, openWorkspaceWriter, type WorkspaceSqliteWriter } from "./sqlite/connection.ts";
-import { inspectSqliteWorkspace, readSqliteWorkspace } from "./sqlite/snapshot.ts";
+import { inspectSqliteWorkspace, readSqliteWorkspace, readWorkspaceRoot } from "./sqlite/snapshot.ts";
 import { publishSqliteWorkspace } from "./sqlite/publish.ts";
 import { markSqliteRead, rememberSqlitePlan, rememberSqliteSession } from "./sqlite/append.ts";
 import type { SessionOwner, SessionReference } from "./global/sessions.ts";
@@ -257,6 +257,18 @@ export class WorkspaceStore {
 		for (const path of this.options.global ? [this.dir] : [join(this.root, ".pi"), this.dir]) if (!directory(path, create)) return false;
 		return true;
 	}
+	/** Only the import decision needs this probe; a workspace can exist with no Plans or Works. */
+	hasWorkspace(): boolean {
+		if (!this.directories(false)) return false;
+		const global = this.options.global, reader = global ? openGlobalWorkspaceReader(global.agentDirectory) : openWorkspaceReader(this.root);
+		if (!reader) return false;
+		try { return reader.snapshot((db) => {
+			if (global) assertGlobalProject(db, global.projectId, global.project, true);
+			return !!readWorkspaceRoot(db, global?.projectId);
+		}); } finally { reader.close(); }
+	}
+	/** Display-cache invalidation only, including commits to other projects shown on Home. */
+	catalogStamp() { return this.directories(false) ? presentationVersion(this.stateFile) : undefined; }
 	/** Full validated inspection is a cold path; it never supplies cached execution authority. */
 	inspect(options?: { presentation: true }): Workspace | undefined {
 		if (!this.directories(false)) return undefined;
