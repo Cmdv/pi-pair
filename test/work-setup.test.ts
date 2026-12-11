@@ -154,7 +154,7 @@ test("all profile preferences and multiline Goal survive backtracking without a 
 	assert.match(modalWords(h.text()), /Model pauses: after the task/);
 	const changed = await memory.forget(memory.snapshot());
 	assert.equal(Object.keys(store.snapshot(h.cwd)?.works ?? {}).length, 0);
-	await pick(h, "Back to goal"); await pick(h, "Continue to start"); await pick(h, "Start work"); await pick(h, "Keep current session");
+	await pick(h, "Back to goal"); await pick(h, "Continue to start"); await pick(h, "Start work"); await until(() => h.state.contracts.length === 1, "first request");
 	assert.deepEqual(memory.snapshot(), changed, "setup does not write memory preferences or notes");
 	assert.equal(memory.snapshot().enabled, true); const [work] = Object.values(h.snapshot().works); assert.equal(work.intent, intent);
 	assert.deepEqual(work.profile, { ...defaultProfile(), driver: "user", learning: { enabled: true, approach: "explain" }, help: "examples", pauses: "task", create: "tdd" });
@@ -167,7 +167,7 @@ for (const learning of [false, true]) test(`empty Goal with Learning ${learning 
 	if (learning) dropdown(h, "[ Off", "On"); await start(h);
 	assert.match(modalWords(h.text()), learning ? /ask what you want to learn/ : /save only; no request will be sent/i);
 	await pick(h, "Start work");
-	if (learning) { assert.match(h.text(), /Which Pi session/); await pick(h, "Keep current session"); }
+	if (learning) { assert.doesNotMatch(h.text(), /Which Pi session/); await until(() => h.state.contracts.length === 1, "first Learning request"); }
 	else { assert.doesNotMatch(h.text(), /Which Pi session/); assert.equal(owner(h), undefined); }
 	const [work] = Object.values(h.snapshot().works); assert.equal(work.intent, undefined); assert.deepEqual(work.learningGoals, []);
 	assert.equal(h.state.contracts.length, learning ? 1 : 0); if (learning) assert.match(h.state.contracts[0], /If the goal is unclear, ask what I want to learn/);

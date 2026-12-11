@@ -170,6 +170,7 @@ export default function (pi: ExtensionAPI) {
 		if (!queued && painting(() => view.interact(event))) return { action: "handled" as const };
 		const target: Home = queued?.home ?? painting(() => shell.on ? view.home() : TALK);
 		if (!shell.on && !queued) { shell.route(TALK); return; }
+		if (view.holdInput(event, target, queued)) return { action: "handled" as const };
 		const generation = shell.generation, previous = inputAdmission;
 		let release!: () => void;
 		const admission = inputAdmission = new Promise<void>((resolve) => { release = resolve; });

@@ -101,6 +101,8 @@ export class Shell {
 	readonly ledger = new Map<string, ReviewBatch[]>();
 	/** Hold plain user intent before admission; the view may choose/switch the native session and replay it. */
 	requestSession?: (ctx: ExtensionContext, request: PromptRequest) => boolean;
+	/** Direct model actions (unlike local grades or navigation) can wait before they mutate the Work. */
+	holdModelAction?: (label: string, retry: () => unknown) => boolean;
 	askInView?: (questions: Question[], signal: AbortSignal, title: string, home: Home) => Promise<Answers>;
 	confirmSavedFiles?: ConfirmSavedFiles;
 	/** One explicitly selected output draft, bound to the exact owning Step and saved target revision. */
@@ -456,6 +458,7 @@ export class Shell {
 		expectLessonRevision(path, target);
 		if (!lessonNeedsPreparation(path, lesson)) return;
 		this.requireIdle(ctx);
+		if (this.holdModelAction?.("Start lesson", () => this.startNativeLesson(ctx, target))) return;
 		const binding = this.runtime(ctx.cwd).capture({ owner: { kind: "work", workId: target.workId }, contextId: target.contextId, operation: "teach" });
 		const where = { pathId: path.id, lesson: lesson.id };
 		const run = await this.newRun(ctx.cwd, "Prepare this current Lesson. Keep its existing Steps; teach Read/Code content only where needed and prepare a Try or Question for Guided practice. Do not repeat saved teaching or advance.",
@@ -482,6 +485,7 @@ export class Shell {
 			});
 			const cards = selected.flatMap(step => step.kind === "try" ? [step.check.card] : []);
 			if (target.exercises?.length !== expected.length || expected.some((step, i) => !target.exercises?.some(captured => captured.step === step.step && captured.check === step.check && captured.guidance === binding.cards?.[cards[i]]))) throw new Error("The captured Exercises or guidance changed. Review the scope again.");
+			if (this.holdModelAction?.("Implement Exercises", () => this.handoffTry(ctx, target))) return;
 			const runtime = this.runtime(ctx.cwd), context = origin.record.contexts[origin.contextId];
 			const why = eligibility(origin.record, { ...context, participates: true }, origin.record.planId ? store.snapshot(ctx.cwd)?.plans[origin.record.planId] : undefined, "implement-step"); if (why) throw new Error(why);
 			let epoch = origin.record.authorityEpoch;
@@ -503,6 +507,7 @@ export class Shell {
 			return;
 		}
 		const { next, missing } = handoff(work.lessonPath!, target);
+		if (missing.length && this.holdModelAction?.("Prepare example", () => this.handoffTry(ctx, target))) return;
 		await this.saveWork(ctx.cwd, { ...work, lessonPath: next }, target.workId, binding);
 		if (!missing.length) return;
 		// Older Tries have no pre-authored example. Generate only the missing material on explicit request.
@@ -522,6 +527,7 @@ export class Shell {
 		if (this.checking) throw new Error("Wait for the saved-file check to finish.");
 		const matches = (captured: RequestBinding) => (captured.planSnapshot?.taskHash ?? captured.taskSnapshot?.taskHash) === target.definition && captured.planSnapshot?.revision === target.planRevision;
 		if (!matches(binding)) throw new Error("The approved task brief changed. Review it again before implementation.");
+		if (this.holdModelAction?.("Implement task", () => this.handoffTask(ctx, target))) return;
 		const why = eligibility(origin.record, { ...context, participates: true }, origin.record.planId ? store.snapshot(ctx.cwd)?.plans[origin.record.planId] : undefined, "implement-task"); if (why) throw new Error(why);
 		let epoch = origin.record.authorityEpoch;
 		if (!context.participates) {
@@ -585,6 +591,7 @@ export class Shell {
 	}
 	async checkNativeTry(ctx: ExtensionContext, target: NativeTryTarget, signal?: AbortSignal) {
 		this.uiIdle(ctx, target.binding);
+		if (this.holdModelAction?.("Check Exercise", () => this.checkNativeTry(ctx, target, signal))) return;
 		if (this.checking) throw new Error("A saved-file check is already waiting.");
 		this.checking = true; this.changed();
 		try {
@@ -651,6 +658,7 @@ export class Shell {
 			await this.saveWork(ctx.cwd, nextCode(work, target.task, target.revision, target.step, previous.id), target.subject, target.binding, false, guard); this.continueTeaching(ctx, target); return;
 		}
 		if (this.checking) throw new Error("A saved-file check is already waiting.");
+		if (this.holdModelAction?.("Check Exercise", () => this.lessonCode(ctx, target, false, signal))) return;
 		this.checking = true;
 		try {
 			const source = await this.learningSources.pressCodeCheck(ctx.cwd, step, card, this.confirmSavedFiles, signal ?? new AbortController().signal);
@@ -1103,6 +1111,7 @@ export class Shell {
 		const subject = this.subject, work = this.work(ctx.cwd), cards = (ids ?? openGuidance(Object.values(work.cards)).map((card) => card.id)).map((id) => { const card = work.cards[id]; if (!card || card.kind !== "guidance") throw new Error("There is no owned guidance card to check."); return card; });
 		if (!cards.length) throw new Error("There is no open guidance to check."); const task = work.selection, journey = journeyFor(work, task), step = currentStep(journey);
 		if (cards.length === 1 && step?.code?.card === cards[0].id && this.lessonOpen(ctx.cwd, subject, task)) return this.lessonCode(ctx, this.lessonTarget(ctx.cwd, journey!.revision, step.id, cards[0].id), false, signal);
+		if (this.holdModelAction?.("Check changes", () => this.checkCards(ctx, cards.map(card => card.id), signal))) return;
 		const binding = this.runtime(ctx.cwd).capture({ owner: { kind: "work", workId: subject }, operation: "feedback", cardIds: cards.map((card) => card.id) }); this.checking = true;
 		try {
 			const paths = [...new Set(cards.flatMap(relevantFiles))], source = await this.learningSources.pressCheck(ctx.cwd, paths, {}, this.confirmSavedFiles, signal);

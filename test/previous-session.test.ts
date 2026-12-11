@@ -64,6 +64,16 @@ test("a deleted previous session is unavailable without losing the held prompt",
 	await h.pick("Cancel"); assert.equal(h.state.editorText, "Keep this draft"); assert.deepEqual(h.errors, []);
 });
 
+test("a deleted previous session is not an alternative to an empty current conversation", async t => {
+	const h = await harness(t); await h.say("Old native conversation");
+	const saved = lastSession(h.cwd, { kind: "work", id: h.workId })!;
+	await h.runtime.newSession(); rmSync(saved.file); const session = h.session;
+	await h.command(`/pair:start ${h.workId}`); await h.say("Use the empty session");
+	await until(() => messages(h, "Use the empty session").length === 1 && !h.session.isStreaming);
+	assert.equal(h.session, session); assert.equal(owner(h), h.workId); assert.doesNotMatch(h.text(), /Which Pi session|Resume previous/);
+	assert.equal(h.state.contracts.length, 2); assert.deepEqual(h.errors, []);
+});
+
 test("a previous file changed after confirmation cannot be resumed or create a replacement", async (t) => {
 	const h = await harness(t); await h.say("Persist the original");
 	const saved = lastSession(h.cwd, { kind: "work", id: h.workId })!;

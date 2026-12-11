@@ -255,6 +255,7 @@ test("unsubmitted answers and their original baseline survive a native session r
 	const native = h.session; await h.runtime.newSession(); assert.notEqual(h.session, native);
 	await h.command(`/pair:start ${h.planId}`); await h.pick("1  First");
 	assert.match(h.text(), /1 answer not submitted yet/); assert.equal(h.state.contracts.length, 0);
+	h.state.editorText = "Separate native draft"; // A real session choice to cancel.
 	h.key("?"); assert.match(h.text(), /Kept across restart/); assert.match(h.text(), /not submitted/);
 	await h.pick("Submit answers", true); assert.match(h.text(), /Which Pi session/);
 	await h.pick("Cancel"); assert.deepEqual(h.plan().tasks[0].pendingAnswers, { Q1: "saved" });
@@ -280,6 +281,7 @@ for (const entry of ["Plan", "linked Work"] as const) test(`from the ${entry}, a
 	await h.close();
 	const x = await harness(t, { reopen: { cwd: h.cwd, planId: h.planId, workId: h.workId } }); await review(x);
 	assert.match(x.text(), /● 1 not submitted/); assert.match(x.text(), /1 answer not submitted yet/);
+	x.state.editorText = "Separate native draft";
 	x.key("?"); assert.match(x.text(), /A changed decision/); assert.match(x.text(), /Last submitted: “saved”/, "the pick sits beside the answer Pi has");
 	await x.pick("Submit answers", true); assert.match(x.text(), /Which Pi session/);
 	await x.pick("Cancel"); assert.deepEqual(x.plan().tasks[0].pendingAnswers, { Q1: "saved" }); assert.equal(x.state.contracts.length, 0, "a cancelled chooser sends nothing");

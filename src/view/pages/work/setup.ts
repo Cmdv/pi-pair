@@ -132,7 +132,7 @@ export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet 
 		const first = m.profile.learning.enabled
 			? task ? `start Learning with “${task}”` : goal ? "start Learning with your goal" : "ask what you want to learn"
 			: task ? `begin task “${task}”` : goal ? "send your goal to Work chat" : undefined;
-		lines(first ? `After saving, choose a Pi session. Pair will ${first}.` : "Save only; no request will be sent.", "text");
+		lines(first ? `After saving, Pair will ${first}. If there’s a session choice, Pair asks first.` : "Save only; no request will be sent.", "text");
 		body.add([""]);
 		for (const line of profileSummary(m.profile, false)) lines(line);
 		if (goal) { body.add([""]); lines(`Goal: ${goal}`); }

@@ -114,8 +114,8 @@ test("outlining keeps its brief across task saves, whose results confirm them; t
 		[call("second", "pair_plan_write", { kind: "task", id: "2", text: "Second outcome.", brief: "Build the second outcome. Check the saved flow." })],
 		[call("ready", "pair_plan_write", { kind: "ready" })],
 	];
-	// Even a free conversation needs the first-prompt destination choice.
-	h.key(KEY.enter); await until(() => h.text().includes("Which Pi session"), "outline destination choice"); h.click("Keep current session"); await until(() => !h.state.script.length, "outline request"); await h.turn();
+	// The explicit first outline can use the empty conversation.
+	h.key(KEY.enter); await until(() => !h.state.script.length, "outline request"); await h.turn();
 	assert.doesNotMatch(h.text(), /Which Pi session/);
 	for (const id of ["issue", "names", "research", "first", "second", "ready"]) assert.equal(h.result(id).isError, false);
 	assert.match(textOf(h.result("issue")), /Issue research: issue view 2099 --repo IntersectMBO\/cardano-db-sync --comments/);

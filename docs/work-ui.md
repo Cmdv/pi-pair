@@ -29,8 +29,14 @@ Start work saves the Work. With Learning on, it starts a walkthrough or practice
 on the first eligible Plan task or your standalone Goal. With Learning off, it
 starts the first eligible task or sends your Goal. With
 Learning off and no Goal or Plan, it opens the prompt without sending anything.
-If Pair asks **Which Pi session?**, choose the session to use. Cancelling sends
-nothing; an already saved Work remains available on Home.
+An explicit first send uses the current Pi conversation if it is empty and unowned,
+with no separate draft or previous conversation to resume. Otherwise Pair asks
+which session to use. Cancelling sends nothing: a saved Work stays on Home, and
+cancelling a new Plan’s session choice returns to its unsaved draft.
+
+You can draft before configuring a model. If Pair holds a send, choose **Configure
+in Pi**, use `/login` or `/model`, then return with `/pair:start`. **Retry send**
+checks the configuration and destination again. Changing models alone never sends.
 
 **Settings** (`s` or `/pair:settings`) changes the viewed Work's profile. Test
 preferences are independent of the driver. **Tests first (TDD)** means running

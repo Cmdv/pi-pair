@@ -153,7 +153,7 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	h.key("m"); await h.pick("Reopen Plan"); assert.equal(h.snapshot().plans[h.planId].closed, false);
 	const sending = h.session.prompt("Discuss the linked Plan");
 	await until(() => h.text().includes("Which Pi session"), "explicit used-Plan session choice");
-	assert.match(h.text(), /Start Flow here/); assert.match(h.text(), /leaves Delivery A saved/);
+	assert.match(modalWords(h.text()), /Send to Plan · Flow/); assert.match(modalWords(h.text()), /leaves Work · Delivery A saved/);
 	await h.pick("Cancel"); await sending; await h.turn();
 	assert.equal(h.state.editorText, "Discuss the linked Plan");
 	assert.deepEqual(h.record(), work); assert.equal(h.session, session); assert.equal(owner(h), h.workId);
@@ -227,7 +227,7 @@ for (const closed of [false, true]) test(`preview prompt on ${closed ? "closed" 
 	assert.match(h.text(), /Preview/); assert.match(h.nativeDock(), closed ? /Send to Pi \(finished Plan\)/ : /Send to Plan/);
 	const sending = h.session.prompt("Discuss the displayed Plan");
 	await until(() => h.text().includes("Which Pi session"), "explicit preview session choice");
-	assert.match(h.text(), /Start Saved passive Plan here/);
+	assert.match(modalWords(h.text()), /Plan · Saved passive Plan/);
 	assert.equal(!!h.snapshot().plans[plan.id].closed, closed, "starting discussion never reopens the Plan");
 	assert.equal(owner(h), h.workId); await h.pick("Cancel"); await sending; await h.turn();
 	assert.equal(h.state.editorText, "Discuss the displayed Plan"); assert.deepEqual(h.snapshot(), current);

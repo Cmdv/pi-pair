@@ -32,7 +32,7 @@ export const modalWords = (screen: string) => screen.split("\n").map((line) => l
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 export async function until(check: () => boolean, message = "condition") { for (let i = 0; i < 200; i++) { if (check()) return; await tick(); } throw new Error(`Timed out waiting for ${message}`); }
 
-export async function harness(t: TestContext, { editor = false, editorName = "fixture", bufferState = true, separateHome = false, trusted = true, mode = "tui" as "tui" | "rpc", pairOn = true, place = "work", overview = false, selection = "1", approved = ["1", "2"], style = true, seed = true, startPair = false, extensions = [] as ExtensionFactory[], permissionConfig = { askEdits: "never", askTools: "never", showDiffs: false } as UnifiedPermissionConfig,
+export async function harness(t: TestContext, { editor = false, editorName = "fixture", bufferState = true, separateHome = false, trusted = true, mode = "tui" as "tui" | "rpc", pairOn = true, place = "work", overview = false, selection = "1", approved = ["1", "2"], style = true, seed = true, startPair = false, fixtureModel = true, extensions = [] as ExtensionFactory[], permissionConfig = { askEdits: "never", askTools: "never", showDiffs: false } as UnifiedPermissionConfig,
 	/** A cold restart: a new Pi process on a closed harness's project, with a fresh runtime, session file and store. It seeds nothing and opens on Home. */
 	reopen = undefined as { cwd: string; planId?: string; workId?: string } | undefined } = {}) {
 	const cwd = reopen?.cwd ?? mkdtempSync(join(tmpdir(), "pair-shell-"));
@@ -125,7 +125,7 @@ export async function harness(t: TestContext, { editor = false, editorName = "fi
 			noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, agentsFilesOverride: () => ({ agentsFiles: [] }),
 			extensionFactories: [...extensions, (pi) => {
 				pair(pi);
-				contractModel(pi, async (messages, signal, tools) => {
+				if (fixtureModel) contractModel(pi, async (messages, signal, tools) => {
 					state.tools.push(tools); state.seen.push(messages.length); // The request in force: its brief follows the user's message, so it is the latest user-role text; the standing rules and the request itself come with it.
 					const users = messages.filter((message: any) => message.role === "user"), contract = users.length ? textOf(users.at(-1)) : undefined, asked = users.length > 1 ? textOf(users.at(-2)) : "";
 					if (contract?.startsWith("Pair request ")) state.contracts.push(/chose Check my changes/.test(contract) ? contract : `${contract}\n\n${asked}\n\n${RULES}`);
@@ -136,7 +136,7 @@ export async function harness(t: TestContext, { editor = false, editorName = "fi
 		} });
 		const result = await createAgentSessionFromServices({ services, sessionManager, sessionStartEvent, thinkingLevel: "off" });
 		result.extensionsResult.runtime.flagValues.set("pair", startPair);
-		await result.session.setModel(result.session.modelRuntime.getModels("pair-fixture").find((model) => model.id === "fixture")!);
+		if (fixtureModel) await result.session.setModel(result.session.modelRuntime.getModels("pair-fixture").find((model) => model.id === "fixture")!);
 		return { ...result, services, diagnostics: services.diagnostics };
 	};
 	const runtime = await createAgentSessionRuntime(createRuntime, { cwd, agentDir, sessionManager: manager });

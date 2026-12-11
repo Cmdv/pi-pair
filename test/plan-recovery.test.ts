@@ -12,6 +12,25 @@ const finished = { type: "text", text: "Saved the continuation." };
 const centre = (h: { text(): string }) => h.text().split("\n").map((line) => line.split("┆")[1] ?? line).join("\n");
 const recovery = /Details\s+Try again/;
 
+test("a missing model leaves the new Plan as a draft until an explicit configured retry", async t => {
+	const h = await harness(t, { seed: false }), model = t.mock.getter(h.session, "model", () => undefined);
+	h.click("New plan"); h.key("First idea"); h.key(KEY.enter); h.key("Remember this outline goal");
+	assert.doesNotMatch(h.text(), /Set up a model/); h.key(KEY.enter); await h.turn();
+	assert.match(h.text(), /No model is selected/); assert.match(h.text(), /Plan · First idea/); assert.match(h.text(), /\/login/); assert.match(h.text(), /\/model/);
+	assert.equal(Object.keys(h.snapshot()?.plans ?? {}).length, 0); assert.equal(h.state.contracts.length, 0);
+	h.key(KEY.esc); await h.turn(); assert.match(h.text(), /Remember this outline goal/); h.click("Create plan"); await h.turn();
+	model.mock.restore(); assert.equal(h.state.seen.length, 0); await h.pick("Retry send", true);
+	await until(() => h.state.contracts.length === 1 && !h.session.isStreaming); assert.equal(Object.keys(h.snapshot().plans).length, 1);
+	assert.match(h.state.contracts[0], /Remember this outline goal/); assert.deepEqual(h.errors, []);
+});
+
+test("a configured model's transient failure is not a login diagnosis", async t => {
+	const h = await harness(t, { place: "plan" });
+	await h.say("Discuss the outline", async () => { throw new Error("Temporary upstream outage"); });
+	assert.equal(h.state.seen.length, 1); assert.match(JSON.stringify(h.session.messages), /Temporary upstream outage/);
+	assert.doesNotMatch(h.text(), /Set up a model|Configure in Pi|Retry send/); assert.deepEqual(h.errors, []);
+});
+
 test("a failed task keeps its draft, hides the error behind Details and Try again sends one fresh continuation", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
 	await savePlan(h, (plan) => writeTask(plan, "1", { brief: "" }));
@@ -110,8 +129,7 @@ for (const [width, height] of [[80, 24], [100, 30]]) for (const outcome of ["rea
 	h.state.script = [[call("first-idea", "pair_ask", { questions: [{ label: "Idea", question: "Which idea?", options: ["Coin flip", "Word counter"] }] })],
 		...(outcome === "ready" ? tasks() : outcome === "zero" ? [[{ type: "text", text: "You chose Coin flip." }]] : [block.step])];
 	click("Create plan");
-	await until(() => /Which Pi session|Clarification waiting/.test(view()), "Plan session choice or idea picker");
-	if (view().includes("Which Pi session")) click("Keep current session");
+	assert.doesNotMatch(view(), /Which Pi session/); // No owner, earlier messages, draft or previous Plan.
 	await until(() => /Clarification waiting|Which idea\?/.test(view()), "the native idea picker").catch(error => { throw new Error(`${error.message}\n${view()}\n${JSON.stringify(h.errors)}`); }); h.key("?"); view();
 	click("Coin flip"); click("Submit answers");
 	if (outcome === "stopped") { await block.entered; await h.session.abort(); }

@@ -13,7 +13,10 @@ import { call, harness, KEY, until } from "./fixtures/shell.ts";
 import { fixture, planToken } from "./workspace-fixtures.ts";
 
 const outline = () => addTasks(newPlan("Flow", "Build it"), ["First", "Second"]);
-async function chooseCurrent(h: Awaited<ReturnType<typeof harness>>) { await until(() => h.text().includes("Which Pi session"), "new Plan session choice"); h.click("Keep current session"); }
+async function chooseCurrent(h: Awaited<ReturnType<typeof harness>>) {
+	await until(() => h.text().includes("Which Pi session") || h.state.seen.length > 0, "outline admission");
+	if (h.text().includes("Which Pi session")) h.click("Keep current session");
+}
 const owner = (h: Awaited<ReturnType<typeof harness>>) => (h.session.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === "pi-pair") as { data?: { subject?: string } } | undefined)?.data?.subject;
 
 test("saved task text means ready to discuss, never implicit approval or implementation authority", () => {
@@ -80,7 +83,7 @@ test("partial outline cards are browse-only across an interruption, and explicit
 	const second = h.block("release", [call("second-draft", "pair_plan_write", { kind: "task", id: "2", text: "The second saved outcome" })]);
 	const finish = h.block("abort");
 	h.state.script = [[call("names", "pair_plan_write", { kind: "tasks", names: ["First", "Second"] })], first.step, second.step, finish.step];
-	// The first real prompt chooses its Pi conversation, even when the current one is free.
+	// No separate conversation to choose in this empty session.
 	h.key(KEY.enter); await chooseCurrent(h);
 	try {
 		await first.entered; assert.match(h.state.contracts[0], /Outline the smallest useful set of tasks/); assert.match(h.text(), /Wave plan\s+Plan/);

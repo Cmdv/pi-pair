@@ -3,7 +3,7 @@ import { type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext,
 import { isKeyRelease, Key, matchesKey, parseKey, truncateToWidth, type OverlayHandle, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { pairFocus } from "../../integrations/editor/adapter.ts";
 import { busyMessage, userMessage } from "../../core/messages.ts";
-import { previousSession, sessionAvailable } from "../../integrations/pi/sessions.ts";
+import { emptyConversation, modelSetupNeeded, previousSession, sessionAvailable } from "../../integrations/pi/sessions.ts";
 import type { SessionReference } from "../../core/storage/global/sessions.ts";
 import type { GlobalProject } from "../../core/storage/global/catalog.ts";
 import { editProjectLocation, deleteSavedProject } from "../../app/projects/manage.ts";
@@ -71,6 +71,14 @@ type LearningSelection = LessonPlace & { step: string; pathRevision: number; pat
 type WorkCardSelection = { group: string; card: string; revision: number };
 type Handoff = import("../../core/learning/handoff.ts").Handoff;
 type Interaction = { id: string; resume?: string; created?: true; place: Place; task?: string; contextId?: string; lesson?: LearningSelection; workCard?: WorkCardSelection; outline?: boolean; retryRevision?: number; answer?: true | string[]; send?: PromptRequest; action?: { kind: "work" | "learning" | "work-card" | "lesson-choice"; label: string; handoff?: Handoff; taskHandoff?: import("../../core/learning/handoff.ts").TaskHandoff }; input?: Pick<InputEvent, "text" | "images"> };
+type Destination = { title: string; kind: "work" | "plan"; id?: string };
+const destinationName = (item: Destination) => `${item.kind === "work" ? "Work" : "Plan"} · ${item.title}`;
+// Other interactions (e.g. grading a saved choice) can be entirely local. Their actual model calls gate themselves.
+function sendsImmediately(request: Interaction): boolean {
+	const { created, input, send, outline, retryRevision, action } = request;
+	return !!(created || input || send || outline || retryRevision !== undefined || action &&
+		(["Start learning", "Start task", "Start lesson", "Check my changes"].includes(action.label) || action.handoff?.implement || action.taskHandoff));
+}
 class SavedWorkActivationError extends Error {
 	readonly item: store.Entry;
 	readonly cwd: string;
@@ -348,10 +356,19 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!shell.dispatch(ctx!, text, target, purpose, scope, label, systemNote)) return;
 		sent(target);
 	}
+	shell.holdModelAction = (label, retry) => {
+		const item = ctx && shell.entry(ctx.cwd);
+		return !!item && holdForModel(`${destinationName(item)} · ${label}`, retry);
+	};
 	// Custom button messages skip Pi's input event. Gate them here too, before creating any Run or changing ownership.
 	shell.requestSession = (current, request) => {
 		const subject = request.scope?.subject ?? request.home.subject ?? shell.subject;
-		if (!shell.on || request.home.key === "talk" || !subject || shell.ownsDestination(current.cwd, subject, request.scope?.step)) return false;
+		if (!shell.on) return false;
+		if (request.home.key === "talk" || !subject || shell.ownsDestination(current.cwd, subject, request.scope?.step)) {
+			const item = subject && store.entryOf(current.cwd, subject);
+			return holdForModel(item ? `${destinationName(item)} · ${request.label}` : request.home.label,
+				() => dispatch(request.text, request.home, request.purpose, request.scope, request.label, request.systemNote));
+		}
 		if (ctx !== current) throw new Error("The current session changed. Send the request again.");
 		const item = store.entryOf(current.cwd, subject);
 		if (!item) throw new Error("This item is no longer here.");
@@ -641,6 +658,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (item.kind === "work" && request.contextId && store.workRecord(ctx!.cwd, item.id).selectedContextId !== request.contextId) throw new Error("This Work's selected task changed. Choose it again before sending.");
 		if (request.workCard && (item.kind !== "work" || request.place !== "work" || store.workRecord(ctx!.cwd, item.id).revision !== request.workCard.revision)) throw new Error("The Work card changed. Choose it again.");
 		if ("setup" in request) throw new Error("Learning setup has been removed. Open the task or goal instead.");
+		if (sendsImmediately(request) && holdForModel(`${destinationName(item)} in this Pi session`, () => activateItem(request), () => {
+			if (request.input && !ctx!.ui.getEditorText()) { ctx!.ui.setEditorText(request.input.text); toPrompt(true); }
+		})) return;
 		if (request.created) {
 			try { return await startCreatedWork(item); } catch (error) { throw savedWorkError(item, error); }
 		}
@@ -725,30 +745,73 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			});
 		}
 	}
+	/** Keep the original intent in this view while Pi handles /login or /model. No picker event sends it. */
+	function holdForModel(destination: string, retry: () => unknown, cancel: () => void = () => {}, id?: string, cancelText?: string) {
+		const current = ctx!, reason = modelSetupNeeded(current);
+		if (!reason) return false;
+		const state = s, generation = shell.generation, owner = shell.subject, place = s.place, target = unreadKey(home());
+		const item = id ? store.entryOf(current.cwd, id) : subjectOf(c());
+		const version = () => {
+			if (!item) return;
+			const saved = store.snapshot(current.cwd);
+			if (item.kind === "plan") return saved?.plans[item.id]?.revision;
+			const work = saved?.works[item.id];
+			return work && `${work.revision}:${work.planId ? saved?.plans[work.planId]?.revision : ""}`;
+		};
+		const revision = version();
+		let consumed = false;
+		const message = (why: string) => `${why}\nNot sent: ${destination}.\nIn Pi, use /login to configure a provider or /model to select a configured model. Return with /pair:start, then choose Retry send.${cancelText ? `\n${cancelText}` : ""}`;
+		const modal: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "Set up a model", text: message(reason), closeOnChoose: false,
+			options: [["Configure in Pi", hide], ["Retry send", () => {
+				if (consumed || s.modal !== modal) return;
+				if (ctx !== current || s !== state || shell.generation !== generation || shell.subject !== owner || s.place !== place || unreadKey(home()) !== target || revision !== version()) {
+					close(false); throw new Error("The destination changed. Review it before sending again.");
+				}
+				const why = modelSetupNeeded(current); if (why) { modal.text = message(why); return; }
+				shell.requireIdle(current); consumed = true; close(false); return retry();
+			}], ["Cancel", () => close(false)]], close: () => { if (!consumed) queueMicrotask(() => { if (ctx === current && s === state && shell.generation === generation) run(cancel); }); } };
+		askModal(modal); toPrompt(false); return true;
+	}
 	/** The only destination chooser: the first prompt, not browsing, commits a native session. */
-	function choosePiSession(item: { title: string; id?: string; kind?: "work" | "plan" }, confirm: (choice: "current" | "new" | "previous", previous?: SessionReference) => void, cancel: () => void) {
+	function choosePiSession(item: Destination, confirm: (choice: "current" | "new" | "previous", previous?: SessionReference) => void, cancel: () => void, cancelText: string, modelSend = true) {
 		const current = ctx!, state = s, generation = shell.generation, owner = shell.subject;
-		if (owner && owner === item.id) { confirm("current"); return; }
+		const name = destinationName(item), idleEmpty = () => !owner && emptyConversation(current);
 		const discovery = new AbortController();
 		let chosen = false, previous: SessionReference | undefined;
-		const select = (choice: "current" | "new" | "previous") => {
+		const select = (choice: "current" | "new" | "previous", implicit = false) => {
 			if (ctx !== current || s !== state || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The current item changed. Start again.");
-			chosen = true; confirm(choice, previous);
+			chosen = true;
+			const submit = () => confirm(choice, previous);
+			// Configuration can take long enough for a draft, conversation or previous session to appear.
+			const retry = implicit ? () => choosePiSession(item, confirm, cancel, cancelText, modelSend) : submit;
+			if (!modelSend || !holdForModel(`${name} in the ${choice} Pi session`, retry, cancel, item.id, cancelText)) submit();
 		};
-		const open = owner ? store.entryOf(current.cwd, owner)?.title ?? "Another item" : undefined;
+		const direct = modelSend && !s.modal && idleEmpty();
+		if (direct && !item.id) { select("current", true); return; } // An unsaved Plan has no previous session.
+		const entry = owner && store.entryOf(current.cwd, owner), open = entry ? destinationName(entry) : undefined;
 		const chooser: Extract<Modal, { kind: "choice" }> = { kind: "choice", helpTopic: "dialog:pi-session", title: "Which Pi session?",
-			text: open ? `${open} is open in this Pi session. Start ${item.title} here, or in a new Pi session?\nUsing current keeps the conversation and leaves ${open} saved. New keeps its conversation separate.` : `Send to ${item.title} in this Pi session, or start a new one?\nUsing current keeps this conversation. Resume previous is offered when a saved conversation is available.`,
+			text: `${open ? `${open} is open in this Pi session. Using current leaves ${open} saved.\n` : ""}Send to ${name}. Keep current uses this conversation; Start new uses a separate one.\n${cancelText}`,
 			options: [["Keep current session", () => select("current")], ["Start new session", () => select("new")], ["Cancel", () => {}]],
 			close: () => { discovery.abort(); queueMicrotask(() => run(() => { if (!chosen) cancel(); })); } };
-		askModal(chooser); toPrompt(false);
-		if (item.id && item.kind) void previousSession(current, { kind: item.kind, id: item.id }, store.lastSession(current.cwd, { kind: item.kind, id: item.id }), discovery.signal).then((session) => {
-			if (!session || ctx !== current || s !== state || s.modal !== chooser || shell.generation !== generation || chosen) return;
+		// A cancellable discovery is not itself a choice. Don't offer or assume a previous session before verifying it.
+		const pending: typeof chooser = { kind: "choice", title: "Checking saved conversation", text: `${name}\n${cancelText}`, options: [["Cancel", () => {}]], close: chooser.close };
+		const shown = direct ? pending : chooser;
+		askModal(shown); toPrompt(false);
+		if (item.id) void previousSession(current, { kind: item.kind, id: item.id }, store.lastSession(current.cwd, { kind: item.kind, id: item.id }), discovery.signal).then((session) => {
+			if (ctx !== current || s !== state || s.modal !== shown || shell.subject !== owner || shell.generation !== generation || chosen) return;
+			if (direct) {
+				if (!shell.on || foreign || s.help || s.error) { close(false); return; }
+				pending.close = undefined; close(false);
+				if (!session && idleEmpty()) { select("current", true); return; }
+				askModal(chooser);
+			}
+			if (!session) return;
 			previous = session;
 			const focused = modalOptions(chooser)[s.modalSel];
 			chooser.options.splice(chooser.options.length - 1, 0, ["Resume previous session", () => select("previous")]);
 			s.modalSel = Math.max(0, modalOptions(chooser).indexOf(focused));
 			redraw();
-		}).catch((error) => { if (!discovery.signal.aborted && ctx === current && s.modal === chooser) failed(error); });
+		}).catch((error) => { if (!discovery.signal.aborted && ctx === current && s.modal === shown) { close(false); failed(error); } });
 	}
 	function openItem(item: store.Entry, intent: Pick<Interaction, "input" | "outline" | "answer" | "action" | "retryRevision" | "created" | "send"> = {}) {
 		if (foreignWork(c())) return openForeignWork(item, intent);
@@ -797,6 +860,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (request.contextId && store.workRecord(current.cwd, request.id).selectedContextId !== request.contextId) throw new Error("This Work's selected task changed. Choose it again before sending.");
 				if (choice === "previous") {
 					if (!previous || !await sessionAvailable(current.cwd, previous)) throw new Error("The previous conversation is no longer available. Start again and choose Current or New.");
+					if (ctx !== current || s !== state || shell.generation !== generation || shell.subject !== owner || !shell.on || s.place !== place || subjectOf(c())?.id !== request.id) throw new Error("The destination changed. Choose the item again.");
+					shell.requireIdle(current);
 					pi.sendUserMessage(`/pair:start --resume ${JSON.stringify({ session: previous, interaction: request })}`, { expandPromptTemplates: true }); return;
 				}
 				if (choice === "new") { pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id: request.id, interaction: request, ...(request.created ? { created: true } : {}) })}`, { expandPromptTemplates: true }); return; }
@@ -805,7 +870,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				await activateItem(request);
 			})().catch((error) => { try { restoreDraft(); } finally { failed(error); } }).catch(failed);
 		};
-		choosePiSession(latest, confirm, restoreDraft);
+		choosePiSession(latest, confirm, restoreDraft, request.created ? "If you cancel, this Work stays saved and will not start." : request.input ? "If you cancel, your message stays unsent." : "If you cancel, nothing is sent.", sendsImmediately(request));
 	}
 	/** A foreign Work can be browsed, but interaction first switches the project. */
 	function openForeignWork(item: store.Entry, intent: Pick<Interaction, "input" | "outline" | "answer" | "action"> = {}) {
@@ -860,7 +925,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function newPlan() {
 		if (!tui || !ctx) return;
-		const current = ctx, generation = shell.generation, owner = shell.subject, state = s, place = s.place, beforePrompt = s.prompt;
+		const current = ctx, generation = shell.generation, owner = shell.subject, state = s, place = s.place;
 		const goal = newInput();
 		const form: Extract<Modal, { kind: "form" }> = { kind: "form", name: newInput(), goal, field: 0, error: "", done: (name, text) => {
 			// Choosing a session is still reversible: do not persist the Plan until confirmation.
@@ -887,7 +952,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 					}
 				})();
 			};
-			choosePiSession({ title: name }, confirm, () => { if (ctx === current && s === state && !s.modal) toPrompt(beforePrompt); });
+			choosePiSession({ title: name, kind: "plan" }, confirm, () => {
+				if (ctx === current && s === state && s.place === place && shell.generation === generation && !s.modal) { askModal(form); toPrompt(false); }
+			}, "If you cancel, you return to your draft. No Plan is created.");
 		} };
 		askModal(form);
 	}
@@ -2153,6 +2220,23 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (online()) go("settings");
 		},
 		sent, interact,
+		/** Native submissions (including images) bypass button dispatch. Bind the held input on explicit retry only. */
+		holdInput(input: Pick<InputEvent, "text" | "images">, target: Home, queued?: Run) {
+			if (!ctx || !shell.on || !modelSetupNeeded(ctx)) return false;
+			const current = ctx, { text, images } = structuredClone(input), item = target.subject && store.entryOf(current.cwd, target.subject);
+			const restore = () => { if (!current.ui.getEditorText()) current.ui.setEditorText(text); if (!s.modal) toPrompt(true); };
+			const purpose = queued?.purpose ?? shell.purposeFor(current.cwd, target), scope = queued?.scope ?? shell.scopeFor(current.cwd, target, purpose);
+			// Drop a provisional Run; retry may only recreate it against the original binding, never a newly acquired grant.
+			if (queued) { queued.close(); shell.runs.pending = shell.runs.pending.filter(run => run !== queued); }
+			return holdForModel(`${item ? `${destinationName(item)} · ` : ""}${target.label} in this Pi session`, async () => {
+				try {
+					if (queued?.append?.origin) shell.runtime(current.cwd).validate(queued.append.origin);
+					const run = await shell.newRun(current.cwd, text, target, purpose, scope, queued?.binding);
+					shell.nextInput = run;
+					pi.sendUserMessage(images?.length ? [{ type: "text", text }, ...images] : text, { expandPromptTemplates: true });
+				} catch (error) { restore(); throw error; }
+			}, restore, target.subject);
+		},
 		/** Setup cannot accidentally dispatch a native prompt; dialog text never enters this path. */
 		typed(): boolean { return shell.on && (!!s.help || s.modal?.kind === "work-setup"); },
 		beforeWork(): boolean { return false; }, // Setup is saved explicitly, never inserted into a pending request.
@@ -2241,8 +2325,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (args === "--created" && shell.subject) {
 				const item = shell.entry(command.cwd)!;
 				if (item.kind !== "work") throw new Error("Only Work can finish Work setup.");
-				try { await startCreatedWork(item); } catch (error) { throw savedWorkError(item, error); }
-				return;
+				await activateItem({ id: item.id, place: "work", created: true }); return;
 			}
 			if (args === "--ready" && shell.subject) {
 				const item = shell.entry(command.cwd)!;

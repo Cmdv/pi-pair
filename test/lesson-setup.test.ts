@@ -36,7 +36,7 @@ test("New work creates a Work draft with independent Model driving and optional 
 	h.key("h"); assert.match(h.text(), /New work/); assert.doesNotMatch(h.text(), /New lesson|Create lesson/);
 	h.click("New work"); h.key("Practice an argument"); h.click("Without a plan"); h.click("Continue to profile");
 	option(h, "Off", "On"); option(h, "Explain with examples", "Practice with feedback"); assert.match(h.text(), /Model pauses/); assert.match(h.text(), /Practice with feedback/); assert.doesNotMatch(h.text(), /Help level/); await pick(h, "Continue to goal"); h.key("Explain a counterexample"); await pick(h, "Continue to start"); await pick(h, "Start work");
-	assert.match(h.text(), /Which Pi session/); assert.equal(h.state.contracts.length, 0); await pick(h, "Keep current session");
+	assert.doesNotMatch(h.text(), /Which Pi session/); await h.turn();
 	const [work] = Object.values(h.snapshot().works); assert.equal(work.profile.driver, "model"); assert.deepEqual(work.profile.learning, { enabled: true, approach: "checked" });
 	assert.equal(work.intent, "Explain a counterexample"); assert.ok(work.history.every((entry) => entry.channel === "learn" && work.contexts[entry.contextId].binding.kind === "work")); assert.deepEqual(work.evidence, {}); assert.deepEqual(work.learningGoals, []);
 	assert.equal(h.state.contracts.length, 1); assert.ok(!work.history.some((entry) => entry.who === "You" && entry.kind === "message"), "starting a lesson is an action, not a typed prompt"); assert.match(h.state.contracts[0], /Explicit Work intent: Explain a counterexample/);
