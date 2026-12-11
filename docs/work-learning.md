@@ -135,13 +135,22 @@ understand the subject.
 ## Move on when ready
 
 Use Up and Down in the Lesson reader’s left rail to show another available Lesson
-and its chat. Browsing does not advance the path or unlock future Lessons.
+and its chat. From the Task page, **Open current exercise** goes straight to the
+pending Exercise; **Continue current lesson** opens a pending Question or the
+lesson itself. Both are reading actions, even when another Work owns the Pi
+conversation. Esc returns to the overview. On Home, use **→** on a Plan to
+select its child Work; **Enter** reopens it. Paused Work keeps its saved progress.
 
 **Next lesson** turns green when it’s ready to use. Every Question needs an
 answer. A native Exercise stops blocking Next with a valid pass, a successful model
 implementation, a prepared worked example, or your explicit approval. Read and Code Steps need no submission.
 Choosing **Next lesson** opens the next Lesson and starts preparing it. It does
-not finish the Work task or make a Git commit.
+not finish the Work task or make a Git commit. On the final lesson of a task,
+**Return to task review** finishes the path and returns to the task brief and
+Task chat. **Review deliverable** opens the requirements for comparison;
+its **View recorded changes** action shows model intervals for that task, not
+a diff of everything you wrote. Review before accepting; finishing the Work
+and optionally its Plan are separate decisions.
 
 Changing the learning preference does not remove checks from an existing Lesson.
 Turning Learning off keeps saved Lessons and feedback readable, without teaching

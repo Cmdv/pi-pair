@@ -138,9 +138,9 @@ for (const accepted of [false, true]) test(`code learning remains local and expl
 	await h.settledRequest("saved code check publication", () => h.click("Check my changes", true));
 	assert.equal(h.result("assess")?.isError, false, h.text()); assert.equal(pathOf(h).steps[1].code!.attempts.at(-1)!.state, "passed");
 	// A revalidated pass settles the check; only explicit Next finishes the path, never delivery.
-	assert.equal(pathOf(h).position, 1); h.click("Next lesson", true);
+	assert.equal(pathOf(h).position, 1); const turns = h.state.contracts.length; h.click("Return to task review", true);
 	await until(() => pathOf(h).position === 2, "explicit Next after the pass"); await h.turn();
 	assert.equal(!!h.record().completedTasks?.includes("1"), accepted); assert.equal(!!h.plan().closed, accepted); assert.equal(h.record().status, "open");
-	assert.doesNotMatch(h.text(), /Finish the Plan\?/);
-	assert.equal(!!h.record().completedTasks?.includes("1"), accepted); assert.equal(!!h.plan().closed, accepted); assert.equal(h.record().status, "open"); assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.errors, []);
+	assert.match(h.text(), /Task review/); assert.doesNotMatch(h.text(), /Finish the Plan\?/);
+	assert.equal(h.state.contracts.length, turns); assert.equal(pathOf(h).steps[1].code!.attempts.length, 1); assert.deepEqual(h.snapshot().works[b.id], b); assert.deepEqual(h.errors, []);
 });

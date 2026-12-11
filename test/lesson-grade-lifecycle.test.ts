@@ -33,7 +33,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: hidden shuffle
 	assert.equal(e.record().history.filter((row) => row.id === `${check.id}:answer`).length, 1); assert.equal(e.record().history.filter((row) => row.id === `${check.id}:continue`).length, 1);
 	assert.equal(Object.values(e.record().evidence).filter((entry) => entry.kind === "question").length, 1); assert.deepEqual(e.work().cards, {}); assert.deepEqual(h.snapshot().works[b.id], b);
 	h.key(KEY.esc); h.click("2  Explain the repair"); await submit(e); assert.equal(e.path()!.position, 1);
-	h.click("Next lesson", true); await h.turn(); assert.equal(e.path()!.position, 2); assert.equal(e.record().status, "open"); assert.equal(e.record().completedTasks, undefined);
+	h.click("Return to task review", true); await h.turn(); assert.equal(e.path()!.position, 2); assert.equal(e.record().status, "open"); assert.equal(e.record().completedTasks, undefined);
 	assert.doesNotMatch(h.text(), /Finish the Plan\?/); assert.deepEqual(e.path()!.steps[0].check, { ...saved, continued: true }); assert.deepEqual(h.errors, []);
 });
 test("an incorrect answer retains feedback and order without inserting a review or advancing", async (t) => {
@@ -46,7 +46,7 @@ test("an incorrect answer retains feedback and order without inserting a review 
 	h.state.script = [[]]; h.click("Next lesson", true); await h.turn(); assert.equal(e.path()!.position, 1); assert.deepEqual(e.path()!.steps.map((step) => step.id), order);
 	await e.save((work) => teachStep(work, e.task, e.path()!.revision, e.step().id, [{ title: "Repair", body: "Rebinding never changes the old value." }]) as WorkView);
 	await e.save((work) => questionStep(work, e.task, e.path()!.revision, e.step().id, draft) as WorkView);
-	await submit(e, false); assert.equal(e.path()!.position, 1); h.click("Next lesson", true); await h.turn(); assert.equal(e.path()!.position, 2); assert.deepEqual(h.errors, []);
+	await submit(e, false); assert.equal(e.path()!.position, 1); h.click("Return to task review", true); await h.turn(); assert.equal(e.path()!.position, 2); assert.deepEqual(h.errors, []);
 });
 test("explicit Next retains an already-saved review without inserting another", async (t) => {
 	const e = await learning(t), { h } = e; await prepare(e);

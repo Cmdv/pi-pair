@@ -15,7 +15,8 @@ import { painter } from "../src/view/theme/paint.ts";
 import { paletteFor } from "../src/view/theme/palette.ts";
 import type { Ctx, Nav } from "../src/view/shell/state.ts";
 import { navigation, KEY } from "./fixtures/navigation.ts";
-import { harness } from "./fixtures/shell.ts";
+import { call, harness } from "./fixtures/shell.ts";
+import { defaultProfile } from "../src/core/work/profile.ts";
 
 type Home = Awaited<ReturnType<typeof navigation>>;
 const SIZES = [[120, 40], [80, 30]] as const;
@@ -129,6 +130,22 @@ for (const [width, height] of SIZES) {
 		assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 	});
 }
+
+test("finishing a human-written standalone review distinguishes no task list from an empty Plan", async t => {
+	const h = await harness(t, { seed: false });
+	const work = await h.edit(async s => {
+		await s.createPlan({ title: "Empty plan", goal: "Still planning" });
+		return (await s.createWork({ title: "Standalone review", profile: { ...defaultProfile(), driver: "user", learning: { enabled: false, approach: "explain" } } })).value;
+	});
+	await h.command(`/pair:start --session ${JSON.stringify({ id: work.id, ready: true })}`); h.key(KEY.esc); h.key("w");
+	h.write("a.txt", "example output\n");
+	await h.say("Review my saved example", [call("read-example", "read", { path: "a.txt" })], [{ type: "text", text: "I read the saved example; it matches the expected output." }]);
+	assert.equal(h.result("read-example").isError, false); assert.match(h.text(), /expected output/); const turns = h.state.contracts.length; h.key("f"); await h.turn(); assert.equal(h.snapshot().works[work.id].status, "finished");
+	h.key("h"); const rows = plain(h, 120);
+	assert.match(rows.find(row => row.includes("Standalone review"))!, /Build\s+no task list\s+✓ Finished/);
+	assert.match(rows.find(row => row.includes("Empty plan"))!, /Plan\s+no tasks yet/);
+	assert.equal(h.state.contracts.length, turns); assert.deepEqual(h.errors, []);
+});
 
 test("Tab visits Home's populated groups and controls while Filter keeps normal text input", async (t) => {
 	const { h } = await home(t, 40);

@@ -70,7 +70,7 @@ export const homePlanHelp: HelpProvider = context => {
 			const home = context.home;
 			const notes = [
 				...(home?.current ? ["**[Current]** marks the item Pi is using, not the row you are pointing at."] : []),
-				...(home?.linked ? ["**Indented Works** belong to the Plan above them. Each Work keeps its own progress."] : []),
+				...(home?.linked ? ["**Indented Works** belong to the Plan above them. On a Plan, press **→** to select a child Work, **↑/↓** to choose a sibling, then **Enter** to open it. Each Work keeps its own progress."] : []),
 				...(home?.plans && home.works ? ["A **Plan's count** shows accepted task definitions. A **Work's count** shows tasks done in that Work."]
 					: home?.plans ? ["A **Plan's count** shows accepted task definitions, not completed work."] : home?.works ? ["A **Work's count** shows tasks done in that Work."] : []),
 				...(home?.otherProjects ? ["Items from another project open as **previews**. Browsing them does not switch the project Pi is working in."] : []),
@@ -87,7 +87,7 @@ export const homePlanHelp: HelpProvider = context => {
 				list("`New plan` → describe your goal and review the suggested tasks.", "Accepting a task agrees to its definition. It does **not** mean the work is done."),
 			] }, { id: "home-work", topic: "page:home", title: "Work", paragraphs: [
 				"A **Work** is where you **carry out a goal** with Pi. It keeps your conversation and progress together.",
-				list("`New work` → set up work with or without a Plan.", "Works using the same Plan keep **separate progress**."),
+				list("`New work` → set up work with or without a Plan.", "Works using the same Plan keep **separate progress**. A paused Learning Work can show its current lesson. Opening it lets you read without reconnecting a model conversation."),
 			] }, homeView(context)];
 		}
 		case "dialog:home-view": return [homeView(context)];

@@ -579,8 +579,12 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.sel[place] = undefined; go(place, true, true);
 		if (!restoreView(latest.id)) {
 			if (latest.kind === "plan") s.task = store.planRecord(ctx!.cwd, latest.id).tasks[0]?.id;
-			else { const record = store.workRecord(ctx!.cwd, latest.id), task = store.presentationTasks(store.snapshot(ctx!.cwd)!, latest.id).tasks.find((task) => !record.completedTasks?.includes(task.id)) ?? store.presentationTasks(store.snapshot(ctx!.cwd)!, latest.id).tasks[0];
-				if (task) void openWorkTask(task.id); else go(taskPlace(record)); }
+			else {
+				const record = store.workRecord(ctx!.cwd, latest.id), local = record.contexts[record.selectedContextId], tasks = store.presentationTasks(store.snapshot(ctx!.cwd)!, latest.id).tasks;
+				const saved = record.profile.learning.enabled && local.focus !== "build" && (local.lessonPath || local.path) ? tasks.find(task => task.id === contextTask(local) && !record.completedTasks?.includes(task.id)) : undefined;
+				const task = saved ?? tasks.find(task => !record.completedTasks?.includes(task.id)) ?? tasks[0];
+				if (task) void openWorkTask(task.id); else go(taskPlace(record));
+			}
 		}
 		toPrompt(false);
 	}
@@ -1032,6 +1036,13 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const view = ownsView(c()) ? c() : presentWork(c()), before = readingOf(view), { work, task } = before;
 		if (!step) { shell.unwatch(); restoreLesson(s.lesson?.overview); if (before.goal) s.lesson = { overviewOnly: true }; redraw(); return; }
 		const native = !!options.native, path = work.lessonPath, journey = before.legacy.journey;
+		const resume = options.resume;
+		if (resume) {
+			const origin = work.origin!, saved = path ?? origin.record.contexts[origin.contextId].path;
+			if (s.place !== "learn" || origin.record.id !== resume.workId || origin.contextId !== resume.contextId || task !== resume.task || saved?.id !== resume.pathId) return;
+			const now = lessonOverview(work, task, view.shell.readCards(ctx!.cwd)).resume;
+			if (!now || now.lesson !== step || now.step !== card) return;
+		}
 		const at = native ? path?.lessons.findIndex((part) => part.id === step) ?? -1 : journey?.steps.findIndex((part) => part.id === step) ?? -1;
 		if (at < 0 || at > (native ? path!.position : journey!.position)) return;
 		const choices = native ? path!.lessons[at].steps : savedCardsOf(work, journey!.steps[at]);
@@ -1368,6 +1379,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		planQuestions: inlineQuestions,
 		answer(ids, at) { run(() => requestAnswer(ids, at)); }, approve() { run(approve); },
 		work(action) { run(async () => {
+			// Saved interval inspection uses the displayed Work/task, never a session adoption or a model send.
+			if (action === "Review changes" && subjectOf(c())?.kind === "work") return review();
 			if (action === LEARNING_OFF || action === LEARNING_ON) {
 				const item = subjectOf(c()); if (item?.kind !== "work") return;
 				if (foreignWork(c())) return openForeignWork(item);

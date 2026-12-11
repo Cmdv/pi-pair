@@ -128,7 +128,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: one Work mixes
 	const check = structuredClone(question()); e.answer(); assert.doesNotMatch(h.text(), /recommended|other association survives/);
 	h.click(check.options.find((option) => option.id === check.correct)!.text);
 	await until(() => !!question().attempt); await h.turn(); assert.equal(path().position, 2); assert.equal(question().attempt!.correct, true);
-	h.click("Next lesson", true); await h.turn(); assert.equal(path().position, 3);
+	h.click("Return to task review", true); await h.turn(); assert.equal(path().position, 3);
 	const saved = structuredClone(path()), old = h.session.sessionFile!, turns = h.state.contracts.length;
 	await open(h, e.id); rmSync(old); assert.deepEqual(path(), saved); assert.equal(h.state.contracts.length, turns); assert.deepEqual(question().options, check.options);
 	await h.say("Review saved reasoning and results without advancing");

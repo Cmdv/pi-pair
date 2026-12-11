@@ -26,6 +26,6 @@ export function manageMenu(kind: "Plan" | "Work", title: string, owned: boolean,
 		finished ? ["Reopen", () => act("Reopen")] : [openTasks ? "Finish…" : "Finish", () => act("Finish")], ["Delete…", () => act("Delete")]];
 	// Delete is a database operation and doesn't need to wait for the model.
 	const disabledWhenBusy = busy ? actions.map(([label]) => label).filter((label) => label !== "Delete…") : [];
-	return { kind: "choice", title: `Manage ${kind}`, text: busy ? busyMessage() : kind === "Work" && owned ? `${title}\nLeave Work takes you Home. This Work stays saved and ${finished ? "finished" : "open"}.` : title,
+	return { kind: "choice", title: `Manage ${kind}`, text: busy ? busyMessage() : kind === "Work" && owned ? `${title}\nLeave Work takes you Home. This Work stays saved and ${finished ? "finished" : "open"}.${finished ? "" : " Home will show it as Paused."}` : title,
 		disabled: disabledWhenBusy, options: [...actions, ["Cancel", noop]] };
 }

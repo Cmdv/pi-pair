@@ -7,6 +7,7 @@ import { planPath } from "../src/core/learning/lesson.ts";
 import { emptyWork, type Work } from "../src/core/work/work.ts";
 import * as store from "../src/app/workspace.ts";
 import { scope } from "./workspace-fixtures.ts";
+import { savedLessons } from "./saved-lesson-fixtures.ts";
 
 const said = (text: string) => ({ type: "text", text });
 async function learningWork(t: Parameters<typeof harness>[0], standalone: boolean) {
@@ -133,6 +134,31 @@ test("a reopened native goal keeps its overview prompt separate and ends reading
 	h.key("n"); await h.turn(); assert.match(h.text(), /Read-only/); assert.equal(path().position, 1);
 	const finished = structuredClone(path()); h.key(KEY.esc); h.key("n");
 	assert.deepEqual(path(), finished); assert.equal(record().status, "open"); assert.equal(record().outline, undefined); assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.errors, []);
+});
+
+test("pause at Lesson 2 of 4, reopen the Plan's child on its saved task, and read the exercise without adopting it", async t => {
+	let h = await harness(t, { selection: "2" });
+	const { cwd, workId, planId } = h;
+	await h.edit(async s => {
+		const work = (await s.updateWork({ workId, revision: h.record().revision }, { profile: { ...defaultProfile(), driver: "user", learning: { enabled: true, approach: "explain" } } })).value;
+		const saved = savedLessons(work), path = saved.lessonPath!;
+		path.approach = "explain"; path.position = 1;
+		path.lessons.unshift({ id: "first", title: "First reading", state: "taught", steps: [{ id: "first-text", kind: "read", title: "Setup", body: "Read the example." }] });
+		path.lessons.push({ id: "last", title: "Final lesson", state: "untaught", steps: [] });
+		await s.saveLocal(scope(s, workId), saved);
+	});
+	h.click("2  Second"); await h.pick("Open current exercise"); assert.match(h.text(), /Step 5 chat/);
+	h.key(KEY.esc); await h.pick("Manage Work"); assert.match(h.text().replace(/[┆│\s]+/g, " "), /stays saved and open\. Home will show it as Paused/);
+	h.key(KEY.enter); await h.turn(); assert.match(h.text(), /Delivery A[^\n]*Lesson 2 of 4[^\n]*Paused/);
+	// Restart on Home to exclude any reader bookmark. The first undone task is 1, not the saved task 2.
+	await h.close(); h = await harness(t, { reopen: { cwd, workId, planId } });
+	const before = structuredClone(h.record()), branch = h.session.sessionManager.getBranch(), file = h.session.sessionFile;
+	assert.match(h.text(), /→ select child Work/); h.key(KEY.right); assert.match(h.text(), /▌└ Delivery A/); h.key(KEY.enter); await h.turn();
+	assert.match(h.text(), /1\/4 done/); assert.match(h.text(), /Open current exercise/); h.key("o"); await h.turn();
+	assert.match(h.text(), /Step 5 chat/); assert.match(h.text(), /Change the saved example/); assert.doesNotMatch(h.text(), /Which Pi session/);
+	assert.equal(h.session.sessionFile, file); assert.deepEqual(h.session.sessionManager.getBranch(), branch);
+	assert.deepEqual(h.record(), before, "no changes to selected context, attempts, evidence or participation");
+	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
 test("saved writing targets require code steps ending in code", () => {

@@ -106,7 +106,13 @@ export function homeWhen(iso: string, now = new Date(), made = false): string {
 }
 export function homeProgress(item: Entry): string {
 	const total = item.taskTotal ?? 0, done = Math.min(total, item.kind === "plan" ? item.acceptedTotal ?? 0 : item.doneTotal ?? 0), word = item.kind === "plan" ? "accepted" : "done";
-	return !total ? "no tasks yet" : done === total ? `all ${total} ${word}` : `${done}/${total} ${word}`;
+	if (!total) return item.kind === "work" && !item.open && !item.planId ? "no task list" : "no tasks yet";
+	return done === total ? `all ${total} ${word}` : `${done}/${total} ${word}`;
+}
+function lessonProgress(item: Entry): string | undefined {
+	const path = item.steps;
+	if (item.kind !== "work" || !item.learning || !path?.total) return;
+	return path.done < path.total ? `Lesson ${path.done + 1} of ${path.total}` : `${path.total}/${path.total} lessons done`;
 }
 /** Home's name width. Kind, progress and status follow at fixed starts and the time is right-aligned; narrow rows drop kind and
  * progress, then the time. */
@@ -158,6 +164,8 @@ function workState(c: Ctx, item: Entry, current: boolean): string {
 /** Below 100%: an 8-cell bar in the item's colour and a muted count. Otherwise the words say it. */
 function progressCell(c: Ctx, item: Entry): string {
 	const { p } = c, total = item.taskTotal ?? 0, done = Math.min(total, item.kind === "plan" ? item.acceptedTotal ?? 0 : item.doneTotal ?? 0);
+	const lesson = lessonProgress(item);
+	if (lesson && item.open) return p.fg("muted", lesson);
 	if (!total || done >= total) return p.fg("dim", homeProgress(item));
 	const filled = Math.round(8 * done / total), colour = item.kind === "plan" ? "plans" : item.learning ? "learning" : "work";
 	return `${filled ? p.page(colour, "█".repeat(filled)) : ""}${p.fg("borderMuted", "░".repeat(8 - filled))} ${p.fg("muted", `${done}/${total}`)}`;
@@ -246,7 +254,9 @@ export function homeDetails(c: Ctx, item: Entry, w: number): string {
 	const total = item.taskTotal ?? 0, accepted = Math.min(total, item.acceptedTotal ?? 0);
 	const rest = item.kind === "plan" ? part("Tasks: ", total ? `${accepted} of ${total} accepted` : "none yet") + part("Made ", homeWhen(item.created, new Date(), true))
 		: part("Plan: ", item.planTitle ?? "") + part("Tasks: ", (item.taskNames ?? []).join(", ")) + part(item.steps?.unit === "lessons" ? "Lessons " : "Steps ", item.steps ? `${item.steps.done} of ${item.steps.total}` : "");
-	return fitTo(` ${p.bold(p.fg("text", safeText(item.title)))}${part("Goal: ", item.goal ?? "")}${rest}`, w);
+	const lesson = lessonProgress(item);
+	const lead = lesson ? part("", lesson) + (total ? part("Tasks: ", homeProgress(item)) : "") : item.kind === "work" && !item.open && !item.planId && !total ? part("", "Standalone · no task list") : "";
+	return fitTo(` ${p.bold(p.fg("text", safeText(item.title)))}${lead}${part("Goal: ", item.goal ?? "")}${lesson ? part("Plan: ", item.planTitle ?? "") + part("Tasks: ", (item.taskNames ?? []).join(", ")) : rest}`, w);
 }
 export function lifecycleList(c: Ctx, nav: Nav, all: Entry[], w: number, from: Scope, states = [true, false]): Sheet {
 	const sheet = new Sheet(), items = matching(all, filterOf(c.s).query).sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));

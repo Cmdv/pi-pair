@@ -34,6 +34,8 @@ for (const outline of [false, true]) test(`${outline ? "outline" : "Plan"} learn
 	assert.match(h.text(), /Lessons[\s\S]*0\/2 done · 6 steps/); assert.match(h.text(), /6 steps · 2 to do · 5 new/);
 	assert.match(h.text(), /Not taught yet/); assert.match(h.text(), /Task chat/); assert.match(h.text(), outline ? /Explain and apply the binding/ : /First paragraph/);
 	assert.doesNotMatch(h.text(), /PRIVATE_TRY_KEY|OTHER_FEEDBACK|Lesson discussion|Step discussion|Show me this lesson|Show me this task|Open lesson/);
+	assert.deepEqual(data.resume, { label: "Open current exercise", lesson: "mixed", step: "try-2" });
+	assert.match(h.text(), /Open current exercise/);
 	h.key(KEY.right); h.key(KEY.down); assert.match(h.text(), /▌ ○ 2  Compare another case.*Later/);
 	h.key(KEY.up); h.key(KEY.enter); assert.match(pairText(h).split("\n")[2], /^ Work → Task → Lesson\s*$/); h.key(KEY.esc);
 	h.click("2  Compare another case");
@@ -69,6 +71,26 @@ for (const outline of [false, true]) test(`${outline ? "outline" : "Plan"}: past
 	await h.pick("Manage task"); await h.pick("Mark task completed", true); await h.pick("Mark task completed", true);
 	assert.ok(e.record().completedTasks?.includes(e.task!)); assert.equal(e.record().status, "open"); assert.deepEqual(e.work().lessonPath, path);
 	assert.match(h.text(), /Done/); assert.deepEqual(h.errors, []);
+});
+
+test("the final Lesson returns to review; inspection and closing the syllabus do not accept or delegate", async t => {
+	const e = await learning(t, { approach: "explain" }), { h } = e;
+	await h.edit(async s => {
+		const saved = savedLessons(e.record(), true), path = saved.lessonPath!;
+		path.approach = "explain"; path.position = 3;
+		path.lessons.unshift(...[1, 2, 3].map(n => ({ id: `lesson-${n}`, title: `Reading ${n}`, state: "taught" as const, steps: [{ id: `step-${n}`, kind: "read" as const, title: "Read", body: "A saved reading." }] })));
+		await s.saveLocal(scope(s, e.id), saved);
+	});
+	h.key("l"); assert.match(h.text(), /3\/4 done/); await h.pick("Continue current lesson");
+	assert.match(h.text(), /Return to task review/); const before = structuredClone(e.work().lessonPath!), evidence = structuredClone(e.record().evidence);
+	h.key("n"); await h.turn(); assert.match(h.text(), /Task review · Lessons finished/); assert.match(h.text(), /4\/4 done/);
+	assert.match(h.text(), /Review deliverable/); assert.doesNotMatch(h.text(), /Next lesson|Start lesson|Model implements task/);
+	await h.pick("Manage task", true); assert.match(h.text(), /▏Review deliverable/); h.key(KEY.enter); assert.match(h.text(), /Compare the saved deliverable/);
+	await h.pick("View recorded changes"); assert.match(h.text(), /No recorded changes/); h.key(KEY.esc);
+	await h.pick("Review deliverable", true); assert.match(h.text(), /Compare the saved deliverable/); h.key(KEY.esc);
+	assert.deepEqual(e.work().lessonPath, { ...before, position: 4, revision: before.revision + 1 });
+	assert.deepEqual(e.record().evidence, evidence); assert.ok(!e.record().completedTasks?.length); assert.equal(e.record().status, "open"); assert.ok(!h.plan().closed);
+	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
 test("a goal-led native Work enters its Lesson directly, with no invented Task page or task rail", async (t) => {

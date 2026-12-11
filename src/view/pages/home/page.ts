@@ -12,7 +12,7 @@ import { welcomeHome } from "./welcome.ts";
 import { PULL_START } from "./pull.ts";
 
 /** Home's keys, at the right of the trail row wherever focus is. */
-export const HOME_HINT = "Tab groups · ↑↓ rows · → a Plan's Works · Enter open · m manage";
+export const HOME_HINT = "Tab groups · ↑↓ rows · → select child Work · Enter open · m manage";
 
 export function homePage(c: Ctx, nav: Nav): Sheet {
 	const { p, s, w } = c, sheet = new Sheet(), filter = filterOf(s);
