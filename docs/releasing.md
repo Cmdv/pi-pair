@@ -126,14 +126,17 @@ published while the GitHub Release is still pending.
 
 ## Checks and artifacts
 
-`.github/workflows/ci.yml` runs on branch pushes, pull requests and manual
-dispatch. It is also a reusable workflow called by `publish.yml` for tag
-releases, so there is only one tag pipeline. Node **22.19.0** is used throughout
-checks, packaging and Marketplace publication.
+The **CI** workflow (`.github/workflows/ci.yml`) runs on pushes to `main`,
+pull requests and manual dispatch. Feature-branch pushes do not start a second
+run alongside their PR. It is also a reusable workflow called by `publish.yml`
+for tag releases, so there is only one tag pipeline. Node **22.19.0** is used
+throughout checks, packaging and Marketplace publication.
 
-Branch pushes, pull requests and manual dispatch run only the backend
-TypeScript check/full test suite and VS Code TypeScript check. They do not
-build or upload release artifacts.
+PRs, `main` pushes and manual dispatch run backend/VS Code TypeScript checks
+and separately labelled test sections. At most two section jobs run concurrently;
+each uses two test-file workers. The existing **checks** gate requires every
+section and both type checks to pass. See [running tests](testing.md) for local
+section commands. These events do not build or upload release artifacts.
 
 Only `publish.yml` opts into `build_artifacts` for a `v*` tag release. After the
 checks pass, it validates matching backend/VS Code/Emacs versions and a tag

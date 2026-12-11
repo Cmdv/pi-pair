@@ -195,8 +195,9 @@ See the [guide index](docs/README.md) for troubleshooting and editor-specific he
 
 ## Development and releases
 
-Maintainers: see [release preparation](docs/releasing.md) for development checks,
-packaging and automatic GitHub/Marketplace publication.
+See [running tests](docs/testing.md) for independently runnable test sections
+and lower-CPU test execution. Maintainers: see [release preparation](docs/releasing.md)
+for packaging and automatic GitHub/Marketplace publication.
 
 ## Licence
 

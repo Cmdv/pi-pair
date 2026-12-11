@@ -375,8 +375,11 @@ test("a successful editor preview makes the edit decision compact from its first
 	h.key(KEY.enter); assert.equal(h.read("a.txt"), "before\n");
 	await sleep(ARM_MS + 30);
 	h.key(KEY.tab); const details = h.dialogText();
-	assert.match(details, /● details/); assert.ok(details.split("\n").length > firstHeight, "the larger tab grows the actual overlay");
-	assert.equal(placement.row, top, "growth moves only the bottom edge");
+	assert.match(details, /● details/); assert.match(details, /Policy checks|Tool input/);
+	// Host path lengths change wrapping: Details need not be taller than Request.
+	// The placement unit test above covers forced growth; this checks the real overlay's anchor and bounds.
+	assert.ok(details.split("\n").length <= h.screen.terminal.rows - (top as number), "the tab fits below its original top edge");
+	assert.equal(placement.row, top, "switching tabs keeps the top edge fixed");
 	h.key(KEY.tab); assert.equal(h.dialogText().split("\n").length, firstHeight); assert.equal(placement.row, top);
 	h.key(KEY.enter); await pending; await h.turn();
 	assert.equal(h.read("a.txt"), "UNIQUE_AFTER\n"); assert.equal(h.state.views.at(-1)![0], "diff_close"); assert.deepEqual(h.errors, []);

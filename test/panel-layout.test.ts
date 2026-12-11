@@ -1,7 +1,8 @@
 /** Current workspace columns, folded rails and pinned actions share their hit geometry. */
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { foregroundAnsi, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { homePalette } from "../src/view/pages/home/animation.ts";
 import { learning, prepare, call, KEY, open } from "./fixtures/learning.ts";
 import { harness, until } from "./fixtures/shell.ts";
 
@@ -260,8 +261,9 @@ test("the real Home plays the approved symbols without background queries, movin
 	const shown = h.draw(100), question = shown.findIndex(row => stripTerminalSequences(row).includes("What would you like")), canvas = shown.slice(3, question);
 	bounded(shown, 100, 30); assert.equal(shown.findIndex(row => stripTerminalSequences(row).includes("⇧P new Plan")), controls);
 	assert.match(canvas.join(""), /[⠂⠒⠲⠶⠷⠿⡿⣷⣿]/);
-	const colors = new Set(canvas.join("").match(/\x1b\[38;2;\d+;\d+;\d+m/g));
-	assert.equal(colors.size, 6); assert.ok(colors.has("\x1b[38;2;16;84;96m") && colors.has("\x1b[38;2;245;255;253m"), "the live dark Home spans deep teal to white highlights");
+	const colors = new Set(canvas.join("").match(/\x1b\[38;(?:2;\d+;\d+;\d+|5;\d+)m/g));
+	const expected = new Set(homePalette(h.theme).map(color => foregroundAnsi(color, h.theme.getColorMode())));
+	assert.deepEqual(colors, expected, "the live dark Home spans its full palette in the terminal's color mode");
 	assert.doesNotMatch(canvas.join(""), /\x1b\[48;/);
 	h.key("+"); assert.match(draw(h, 100).join("\n"), /Help · Home/); await h.turn(); const quiet = h.state.renders;
 	await new Promise(resolve => setTimeout(resolve, 100)); assert.equal(h.state.renders, quiet, "help stops decorative repaint requests");

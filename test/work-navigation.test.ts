@@ -98,8 +98,11 @@ for (const choice of ["keep", "escape", "close"] as const) test(`Finish work off
 	else {
 		const readyFill = backgroundAnsi(paletteFor(h.theme).ready.bg, h.theme.getColorMode());
 		const footer = () => h.draw().find(row => /finish\s+cancel/.test(stripTerminalSequences(row)))!;
-		assert.match(h.text(), /▏○ finish plan/); assert.ok(!footer().includes(readyFill)); h.key(KEY.enter);
-		assert.match(h.text(), /● finish plan/); assert.match(stripTerminalSequences(footer()), /▏finish\s+cancel/); assert.ok(footer().includes(readyFill));
+		// In 256-color mode the modal surface and Ready fill quantize to the same color.
+		// Inspect the fill active at the button label, not unrelated row backgrounds.
+		const finishFill = () => footer().split("finish")[0].match(/\x1b\[48;[\d;]+m/g)?.at(-1);
+		assert.match(h.text(), /▏○ finish plan/); assert.notEqual(finishFill(), readyFill); h.key(KEY.enter);
+		assert.match(h.text(), /● finish plan/); assert.match(stripTerminalSequences(footer()), /▏finish\s+cancel/); assert.equal(finishFill(), readyFill);
 		assert.ok(!h.plan().closed, "selecting a row focuses Finish without confirming it"); h.key(KEY.enter);
 	}
 	await h.turn(); assert.equal(!!h.plan().closed, choice === "close"); assert.equal(h.record().status, "finished"); assert.deepEqual(h.snapshot().works[sibling.id], sibling);
