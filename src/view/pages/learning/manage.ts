@@ -12,6 +12,14 @@ import { nativeLessonOf } from "./overview.ts";
 import { readingOf } from "./steps.ts";
 import { confirmExercises, implementationReason } from "./handoff.ts";
 
+/** Inspect the requirements even when all changes were made by the learner, outside model intervals. */
+export function reviewDeliverable(c: Ctx, nav: Nav) {
+	const task = c.shell.selectedTask(c.ctx.cwd);
+	if (!task) return;
+	nav.modal({ kind: "choice", title: "Review deliverable", reading: true,
+		text: [task.name, task.text, task.brief, "Compare the saved deliverable and your check results with these requirements. Recorded changes cover model intervals only. Return to Task chat to discuss the result."].filter(Boolean).join("\n\n"),
+		options: [["View recorded changes", () => nav.work("Review changes")]] });
+}
 export function manageTask(c: Ctx, nav: Nav) {
 	const work = c.shell.work(c.ctx.cwd), origin = work.origin!, task = c.shell.selectedTask(c.ctx.cwd);
 	if (!task) return;
@@ -21,13 +29,16 @@ export function manageTask(c: Ctx, nav: Nav) {
 	const reason = implementationReason(c, true), shell = actualShell(c.shell), done = taskCompleted(work, task.id);
 	const completion = done ? "Reopen task" : "Mark task completed";
 	const completionReason = foreignWork(c) ? "Switch to this Work's project first." : !c.ctx.isIdle() || c.s.lessonSubmission || shell.checking || shell.runs.serving?.open || shell.queue.length || shell.runs.pending.some(run => run.open) ? busyMessage() : record.status !== "open" ? "Reopen this Work first." : undefined;
-	const count = work.lessonPath?.lessons.length ?? journeyFor(work, task.id)?.steps.length ?? 0;
+	const legacy = journeyFor(work, task.id), count = work.lessonPath?.lessons.length ?? legacy?.steps.length ?? 0;
+	const review = count > 0 && (work.lessonPath ?? legacy)?.position === count;
 	const implement = "Model implements task";
 	nav.modal({ kind: "choice", title: "Manage task", text: task.name,
 		dialog: { kind: "menu", blocks: [{ title: "Task brief", text: task.text || "No description yet." }, { text: `${count} saved ${count === 1 ? "Lesson" : "Lessons"}` }], rows: [
-			{ option: 0, group: "Model assistance", detail: reason ?? "Review the approved task requirements before starting." },
-			{ option: 1, separate: true, detail: completionReason ?? (done ? "Make this task active again." : "Accept the task deliverable.") },
+			...(review ? [{ option: 0, group: "Task review", detail: "Compare the deliverable with the task requirements." }] : []),
+			{ option: Number(review), group: "Model assistance", detail: reason ?? "Review the approved task requirements before starting." },
+			{ option: Number(review) + 1, separate: true, detail: completionReason ?? (done ? "Make this task active again." : "Accept the task deliverable.") },
 		] }, disabled: [...(reason ? [implement] : []), ...(completionReason ? [completion] : [])], options: [
+			...(review ? [["Review deliverable", () => { nav.close(false); reviewDeliverable(c, nav); }] as [string, () => void]] : []),
 			[implement, () => nav.modal({ kind: "choice", title: `${implement}?`, text: "", selected: 0,
 				dialog: { kind: "confirm", positive: implement, note: "Work driver stays the same.", blocks: [
 					{ title: "Scope", text: `${task.name}\n\n${[task.text, task.brief].filter(Boolean).join("\n\n")}` },

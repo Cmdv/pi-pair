@@ -2,6 +2,7 @@
 import { historyFor } from "../../../core/work/history.ts";
 import { userMessage } from "../../../core/messages.ts";
 import { changeGroups, intervalOverview, type ReviewGroup } from "../../../app/reviews.ts";
+import { workingTreeReview } from "../../../app/working-tree.ts";
 import { painting } from "../../../app/workspace/queries.ts";
 import { reviewNavigator, type Review } from "../../components/review/navigator.ts";
 import { workPanel } from "../../components/task-layout.ts";
@@ -32,10 +33,10 @@ export function createReviewActions(host: PageActionHost) {
 		const index = groups.findIndex((group) => group.id === id);
 		return { handbacks: groups.length > 1 ? () => {
 			if (!current()) return;
-			askModal({ kind: "choice", helpTopic: "dialog:work-result", title: "Handbacks", text: "Newest first. Each interval lists its own files. Open a file to compare its first recorded version with its version at that interval.",
-				options: [...reviews().toReversed().map((item): [string, () => void] => [
+			askModal({ kind: "choice", helpTopic: "dialog:work-result", title: "Handbacks", text: "Newest first. Each model interval lists only its recorded changes. Open a file to compare the before/after bytes recorded in that interval.",
+				options: [...reviews().toReversed().map((item): [string, () => void, "verbatim"] => [
 					`${item.label} · ${safeText(item.report?.summary ?? "Not yet handed back").slice(0, 70)}`,
-					() => { if (current()) review(item.id); },
+					() => { if (current()) review(item.id); }, "verbatim",
 				]), ["Back", () => { if (current()) review(id); }]] });
 		} : undefined, handback: groups.length > 1 ? { index, total: groups.length,
 			...(index > 0 ? { older: () => { if (current()) review(groups[index - 1].id); } } : {}),
@@ -68,7 +69,7 @@ export function createReviewActions(host: PageActionHost) {
 		const connection = foreignWork(view) ? Promise.resolve(undefined) : editorConnection;
 		const current = () => host.state === state && host.ctx === context && shell.on && shell.active && shell.generation === generation && shell.subject === subject && destination() === key;
 		const modal: Review = reviewNavigator({ files, request: group.batch?.request ?? 1, task: task ? `${task.id}: ${task.name}` : null,
-			partial: group.batch?.partial ?? false, connection, manual: true, redraw: () => {
+			partial: group.batch?.partial ?? false, connection, editorExpected: shell.editor.expected, manual: true, redraw: () => {
 				if (inline && host.state.changes?.model === modal) {
 					if (modal.reader) host.state.sel.work = "change:reader";
 					else if (host.state.sel.work === "change:reader") host.state.sel.work = `change:file:${modal.selected}`;
@@ -94,5 +95,19 @@ export function createReviewActions(host: PageActionHost) {
 			}
 		} else askModal(modal);
 	}
-	return { reviews, review, refreshChanges, closeChanges, resetIntervalScroll };
+	async function workingTree() {
+		const view = c();
+		if (view.s.place !== "work" || subjectOf(view)?.kind !== "work" || foreignWork(view)) throw new Error("Open this Work's project to review its working tree.");
+		const state = host.state, context = host.ctx, generation = shell.generation, key = destination();
+		const current = () => host.state === state && host.ctx === context && shell.on && shell.active && shell.generation === generation && destination() === key;
+		const loading = { kind: "choice" as const, title: "Review working tree", text: "Capturing current saved files against HEAD… No files are sent to the model.", options: [["Cancel", () => {}] as [string, () => void]] };
+		askModal(loading);
+		const inventory = await workingTreeReview(context.cwd);
+		if (!current() || host.state.modal !== loading) return;
+		const modal: Review = reviewNavigator({ ...inventory, title: "Review working tree", compactTitle: inventory.compactComparison, request: 1, task: null, partial: false, manual: true, viewed: new Set(),
+			connection: Promise.resolve(undefined), current: () => current() && host.state.modal === modal, redraw,
+			warn: (message) => { if (current()) context.ui.notify(safeText(userMessage(message)), "warning"); } });
+		askModal(modal);
+	}
+	return { reviews, review, workingTree, refreshChanges, closeChanges, resetIntervalScroll };
 }

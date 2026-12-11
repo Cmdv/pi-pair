@@ -60,7 +60,7 @@ for (const existing of [false, true]) test(`an unowned Work's Changes reads its 
 	assert.match(h.text(), / 1\/2  <  >/); assert.match(h.text(), /Historical handback 1/); assert.match(h.text(), /a.txt/);
 	await page(">"); assert.match(h.text(), / 2\/2  <  >/); assert.match(h.text(), /Historical handback 2/);
 	h.state.bridgeGate = async (method, args) => { if (method === "diff" && args.phase === "review") throw new Error("Use the saved local reader"); };
-	h.click("~ a.txt"); h.key(KEY.enter); await until(() => /1\s+│ - before/.test(h.text()), "saved local comparison"); assert.match(h.text(), /1\s+│ - before/); assert.match(h.text(), /1 │ \+ snapshot 2/);
+	h.click("~ a.txt"); h.key(KEY.enter); await until(() => /1\s+│ - snapshot 1/.test(h.text()), "saved local comparison"); assert.match(h.text(), /1\s+│ - snapshot 1/); assert.match(h.text(), /1 │ \+ snapshot 2/);
 	h.key(KEY.esc);
 	assert.equal(owner(h), expectedOwner); assert.equal(h.state.contracts.length, turns);
 	assert.deepEqual(h.snapshot(), before, "review browsing never mutates saved Work or snapshots");

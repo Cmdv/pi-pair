@@ -4,6 +4,7 @@ import { approachLabel } from "../../core/learning/approach.ts";
 import { effectiveRun } from "../../core/work/profile.ts";
 import type { Label } from "../../core/work/status.ts";
 import { filledChip } from "../components/chip.ts";
+import { NEW_PLAN_CAPTION, NEW_WORK_CAPTION } from "../components/action-labels.ts";
 import { dropdownField } from "../components/dropdown.ts";
 import { stateMark } from "../components/status.ts";
 import { diff } from "../components/sheet.ts";
@@ -12,7 +13,7 @@ import { fitTo, safeText, W, wrap, type Paint, type Tone } from "../theme/paint.
 import type { PageColour } from "../theme/palette.ts";
 
 export type HelpElement =
-	| { readonly kind: "button"; readonly label: string; readonly selected?: boolean; readonly disabled?: boolean; readonly danger?: boolean }
+	| { readonly kind: "button"; readonly label: string; readonly prefixKey?: string; readonly verbatim?: boolean; readonly selected?: boolean; readonly disabled?: boolean; readonly danger?: boolean }
 	| { readonly kind: "dropdown"; readonly label: string; readonly value: string; readonly disabled?: boolean }
 	| { readonly kind: "field"; readonly label: string; readonly value: string; readonly disabled?: boolean }
 	| { readonly kind: "status"; readonly label: Label }
@@ -26,7 +27,7 @@ const field = (label: string, value: string): HelpElement => ({ kind: "field", l
 const status = (label: Label): HelpElement => ({ kind: "status", label });
 const label = (text: string, page?: PageColour, tone?: Tone): HelpElement => ({ kind: "label", label: text, page, tone });
 const steps = (): HelpElement[] => (["read", "code", "question", "try"] as const).map(step => ({ kind: "step", step }));
-const answers = (): HelpElement[][] => [[label("★"), button("Recommended answer", { selected: false })], [button("Chosen answer", { selected: true })]];
+const answers = (): HelpElement[][] => [[label("★"), button("Recommended answer", { selected: false, verbatim: true })], [button("Chosen answer", { selected: true, verbatim: true })]];
 const run = (value: string) => ({ asked: "Only when asked", handback: "Before task hand-back", each: "After each change" })[value] ?? value;
 
 /** Article identities, not title parsing. Values come only from the already-detached Help context. */
@@ -35,8 +36,8 @@ export function helpExamples(c: HelpContext, id: string): readonly HelpExample[]
 	const example = (...rows: HelpElement[][]): HelpExample[] => [{ after: 0, rows }];
 	switch (id) {
 		case "home": return example([label("Plan", "plans"), label("Work", "work")]);
-		case "home-plan": return example([button("New plan")]);
-		case "home-work": return example([button("New work")]);
+		case "home-plan": return example([button(NEW_PLAN_CAPTION, { prefixKey: "⇧P" })]);
+		case "home-work": return example([button(NEW_WORK_CAPTION, { prefixKey: "⇧W" })]);
 		case "home-view": return example([field("Filter", c.home?.filter || "name, goal or task")], [dropdown("View", !c.home?.views || c.home.views.length === 5 ? "Everything" : c.home.views.join(" · ") || "Nothing")]);
 		case "projects": return example(c.projectsTab === "manage" ? [button("Edit location"), button("Delete saved project", { danger: true })] : [button("All projects"), button("Current project")]);
 		case "plan": case "plan-task":
@@ -50,10 +51,10 @@ export function helpExamples(c: HelpContext, id: string): readonly HelpExample[]
 		case "plan-brief": return example([button("Brief", { selected: c.briefTab !== 1 }), button("Research", { selected: c.briefTab === 1 })]);
 		case "new-plan": return example([field("Name", "Short name")], [field("Goal", "What do you want to work on?")], [button("Create plan"), button("Cancel")]);
 		case "new-task": return example([field("Name", "Short name")], [field("Description", "What should this task do?")], [button("Add draft"), button("Cancel")]);
-		case "task-position": return example([button(task ? `Before ${task.id} · ${task.name}` : "Before 1 · First task"), label("→"), button("Add draft")]);
+		case "task-position": return example([button(task ? `before ${task.id} · ${task.name}` : "before 1 · First task", { verbatim: true }), label("→"), button("Add draft")]);
 		case "linked-works": return example([label("Work", "work"), status("Not started"), status("Done")]);
 		case "plan-order": return example([button("Move up"), button("Move down")], [button("Save order"), button("Cancel")]);
-		case "pi-chat": return example([label("Home", "home"), label("Plan", "plans"), label("Work", "work"), label("π", "pi")]);
+		case "pi-chat": return example([label("home", "home"), label("plan", "plans"), label("work", "work"), label("π", "pi")]);
 		case "settings-profile": case "setup-profile":
 			if (!p) return [];
 			return [{ after: 0, rows: [[dropdown("Code writer", p.driver === "user" ? "Human" : "Model"), dropdown("Learning", p.learning.enabled ? "On" : "Off")],
@@ -87,7 +88,7 @@ export function helpExamples(c: HelpContext, id: string): readonly HelpExample[]
 		case "work-tasks": return example([status("Not started"), status("Ready for review"), status("Done")]);
 		case "work-activity": return example([status("Running"), status("Interrupted"), button("View")]);
 		case "work-result": return example([status("Ready for review"), button(c.work?.taskId || c.work?.tasks ? "Complete task" : "Finish Work")]);
-		case "work-cards": return example([label("Code", undefined, "dim"), label("Change", undefined, "dim"), label("You write", undefined, "dim")], [button("See cards")]);
+		case "work-cards": return example([label("Code", undefined, "dim"), label("Change", undefined, "dim"), label("User writes", undefined, "dim")], [button("See cards")]);
 		case "work-role": return p ? example([dropdown("Code writer", p.driver === "user" ? "Human" : "Model"), dropdown("Learning", p.learning.enabled ? "On" : "Off")]) : [];
 		case "learn-lessons": return example(steps());
 		case "learn-step": return example(c.work?.lesson?.kind ? [{ kind: "step", step: c.work.lesson.kind }] : steps());

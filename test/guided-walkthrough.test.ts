@@ -76,7 +76,7 @@ for (const driver of ["user", "model"] as const) for (const linked of [false, tr
 		await open(h, e.id); e.go("Open step");
 		assert.equal(h.state.contracts.length, afterAdvance, "opening the saved Lesson is passive");
 		h.state.script = [teaching, []];
-		await h.settledRequest("start the saved lesson", () => h.click("Start lesson"));
+		await h.settledRequest("start the saved lesson", () => h.click("start lesson", true));
 	}
 	assert.equal(h.result("next-reading")?.isError, false); assert.equal(path().lessons[1].state, "taught");
 	assert.deepEqual(e.record().evidence, {}); assert.equal(e.record().completedTasks, undefined);

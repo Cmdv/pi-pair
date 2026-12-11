@@ -19,9 +19,9 @@ const HELP = "+", F1 = "\x1bOP", PGDN = "\x1b[6~", PGUP = "\x1b[5~";
 type Harness = Awaited<ReturnType<typeof harness>>;
 const owner = (h: Harness) => h.session.sessionManager.getBranch().findLast(entry => entry.type === "custom" && entry.customType === "pi-pair");
 function clickHelp(h: Harness, width = 130) {
-	const lines = h.draw(width).map(stripTerminalSequences), y = lines.findIndex(line => line.includes("+ Help"));
+	const lines = h.draw(width).map(stripTerminalSequences), y = lines.findIndex(line => line.includes("+ help"));
 	assert.ok(y >= 0, lines.join("\n"));
-	h.mouse({ type: "click", button: "left", x: lines[y].indexOf("Help"), y });
+	h.mouse({ type: "click", button: "left", x: lines[y].indexOf("help"), y });
 }
 const plain = (lines: string[]) => lines.map(stripTerminalSequences).join("\n");
 
@@ -30,15 +30,15 @@ test("Help occupies the right footer without replacing page actions, including n
 	for (const page of ["h", "p", "w", "π"]) {
 		h.key(page);
 		for (const width of [38, 130]) {
-			const lines = h.draw(width).map(stripTerminalSequences), entries = lines.filter(line => line.includes("+ Help"));
+			const lines = h.draw(width).map(stripTerminalSequences), entries = lines.filter(line => line.includes("+ help"));
 			assert.equal(entries.length, 1, `${page} ${width}:\n${lines.join("\n")}`);
-			assert.ok(entries[0].endsWith("+ Help "), "right-aligned utility control");
+			assert.ok(entries[0].endsWith("+ help "), "right-aligned utility control");
 			assert.ok(h.draw(width).every(line => visibleWidth(line) <= width));
 		}
 		if (page === "π") {
 			// A real layout dispatch uses footer-local y=0, not the screen's footer row.
 			const footer = h.screen.getMountedRoots()[0].entries[0].component.entries.at(-1).component;
-			assert.match(plain(footer.render(130)), /\+ Help/);
+			assert.match(plain(footer.render(130)), /\+ help/);
 			footer.handleMouse({ type: "click", button: "left", x: 126, y: 0, screenX: 126, screenY: 47, width: 130, height: 1 });
 		} else clickHelp(h);
 		assert.match(h.text(), /Help ·/); h.key(KEY.esc);
@@ -49,7 +49,7 @@ test("Help occupies the right footer without replacing page actions, including n
 	}
 	for (const [width, rows] of [[38, 18], [130, 48]]) {
 		h.resize(rows);
-		const text = h.text(width); assert.match(text, /New plan/); assert.match(text, /New work/); assert.match(text, /\+ Help/);
+		const text = h.text(width); assert.match(text, /new Plan/); assert.match(text, /new Work/); assert.match(text, /\+ help/);
 	}
 	h.key("s"); const settings = h.text(); clickHelp(h); assert.match(h.text(), /Help · Settings/); h.key(F1);
 	assert.equal(h.text(), settings, "Close returns to the existing Settings reader");
@@ -58,7 +58,7 @@ test("Help occupies the right footer without replacing page actions, including n
 
 test("Help returns to a form's exact draft, caret, focus and scroll without dispatching keys or actions", async t => {
 	const h = await harness(t, { seed: false }); h.state.editorText = "native draft";
-	h.click("New plan"); h.key("Untouched title"); h.key(HELP);
+	h.click("new Plan"); h.key("Untouched title"); h.key(HELP);
 	assert.match(h.text(), /Untouched title\+/); assert.doesNotMatch(h.text(), /Help ·/); h.key("\x7f"); h.key(KEY.tab);
 	h.key("Goal line one"); h.key("\x1b[13;2u"); h.key("Goal line two"); h.key(KEY.left);
 	const before = h.text(), saved = h.snapshot(), requestOwner = owner(h), messages = h.session.messages.length;
@@ -165,7 +165,7 @@ test("the reader scrolls and resizes independently, with a pinned Close and sect
 		reader.viewport.top = 0;
 		const lines = helpFrame({ s, t: h.theme, w: width }, rows);
 		assert.equal(lines.length, rows); assert.ok(lines.every(line => visibleWidth(line) <= width), `${width}×${rows}`);
-		assert.match(plain(lines), /Close/); assert.ok(reader.rects.some(r => r.id === "help:close"));
+		assert.match(plain(lines), /close/); assert.ok(reader.rects.some(r => r.id === "help:close"));
 		assert.ok(reader.rects.some(r => r.id === "help:section:0"));
 		helpKey(reader, PGDN); helpFrame({ s, t: h.theme, w: width }, rows); assert.ok(reader.viewport.top > 0);
 	}
@@ -190,7 +190,7 @@ test("Help supports keyboard and mouse focus between sections, the reader and Cl
 	];
 	for (const width of [130, 9]) {
 		const footer = helpEntry({ t: theme, w: width }, 0);
-		assert.match(stripTerminalSequences(footer.text), /Help/); assert.equal(footer.rect.key, "+");
+		assert.match(stripTerminalSequences(footer.text), /help/); assert.equal(footer.rect.key, "+");
 	}
 	for (const [width, rows] of [[130, 48], [30, 8]]) {
 		const reader = openHelp(context, [], sections), s = { help: reader } as State;
@@ -219,7 +219,7 @@ test("Help Close has matching mouse bounds and stays available while scrolling",
 		const draw = () => helpFrame({ s, t: h.theme, w: width }, rows), lines = draw().map(stripTerminalSequences);
 		const close = reader.rects.find(r => r.id === "help:close")!;
 		assert.ok(close.x >= 0 && close.y >= 0 && close.x + close.w <= width && close.y < rows);
-		assert.match(lines[close.y].slice(close.x, close.x + close.w), /Close/);
+		assert.match(lines[close.y].slice(close.x, close.x + close.w), /close/);
 		const click = (x: number) => helpMouse(reader, { type: "click", button: "left", x, y: close.y } as Parameters<typeof helpMouse>[1]);
 		assert.equal(click(close.x - 1), false, "the inset is not part of the button");
 		assert.equal(click(close.x), true); assert.equal(click(close.x + close.w - 1), true);
@@ -239,7 +239,7 @@ test("Down reaches Close after the last Help section, and Up returns to the rail
 		helpFrame({ s, t: h.theme, w: width }, rows);
 		assert.ok(reader.rects.some(r => r.id === `help:section:${count - 1}`), "the final section stays visible");
 		assert.equal(helpKey(reader, KEY.down), false); assert.equal(reader.focus, "close"); assert.equal(reader.section, count - 1);
-		assert.match(plain(helpFrame({ s, t: h.theme, w: width }, rows)), /Close/);
+		assert.match(plain(helpFrame({ s, t: h.theme, w: width }, rows)), /close/);
 		helpKey(reader, KEY.down); assert.equal(reader.focus, "close", "Close does not wrap to the first section");
 		helpKey(reader, KEY.up); assert.equal(reader.focus, "sections"); assert.equal(reader.section, count - 1);
 		helpKey(reader, KEY.right); helpKey(reader, KEY.down); assert.equal(reader.focus, "reader", "reader arrows still scroll the article");

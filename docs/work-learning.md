@@ -95,13 +95,23 @@ counts as a pass. Questions keep their own checks.
 ## Complete an Exercise
 
 1. Read the guidance and open the named file. You write the requested change.
-2. Save the files you changed. Nothing is assessed merely because you saved.
-3. Choose **Check my changes**. Pair checks the saved code and leaves feedback.
-   If the result needs changes, discuss it or update your code and check again.
+2. Save the Exercise's one pinned target file. Nothing is assessed merely because you saved.
+3. If the criteria need test output, choose **Attach output** and paste only the
+   results you want included. Pair does not run commands or import chat into a check.
+4. Choose **Check my changes**. Pair checks that saved target and any explicitly
+   attached output. Feedback must distinguish what source shows from what you report.
 
-The saved-change notice and **Check my changes** availability watch only the current
-Step's pinned file. Reference files can remain assessment context without being
-watched. This also applies to existing saved Steps.
+Native Exercises capture only the pinned file: other repository saves cannot wake
+its button, enter its saved-files consent or be sent to its grader. Multi-file work
+belongs in separate Exercises. Historical multi-file results remain readable; legacy
+Steps and Work-wide review keep their existing inputs.
+
+A first check still requires a real target change; output alone cannot pass it. After
+a failed check, **Attach output** can enable another check of the same saved revision
+with new evidence—no meaningless edit is needed. Identical output does not enable a
+retry. Output is bound to its Work, Step, guidance and saved revision: if the target
+changes, attach it again. Cancel does not submit anything. Submitted output stays
+with that attempt and is labelled **learner-reported, not run by Pair**.
 
 If a native Exercise's requested change is no longer needed, choose **Approve step**
 from its page bar and confirm. Pair marks that Exercise as approved without changing
@@ -125,13 +135,22 @@ understand the subject.
 ## Move on when ready
 
 Use Up and Down in the Lesson reader’s left rail to show another available Lesson
-and its chat. Browsing does not advance the path or unlock future Lessons.
+and its chat. From the Task page, **Open current exercise** goes straight to the
+pending Exercise; **Continue current lesson** opens a pending Question or the
+lesson itself. Both are reading actions, even when another Work owns the Pi
+conversation. Esc returns to the overview. On Home, use **→** on a Plan to
+select its child Work; **Enter** reopens it. Paused Work keeps its saved progress.
 
 **Next lesson** turns green when it’s ready to use. Every Question needs an
 answer. A native Exercise stops blocking Next with a valid pass, a successful model
 implementation, a prepared worked example, or your explicit approval. Read and Code Steps need no submission.
 Choosing **Next lesson** opens the next Lesson and starts preparing it. It does
-not finish the Work task or make a Git commit.
+not finish the Work task or make a Git commit. On the final lesson of a task,
+**Return to task review** finishes the path and returns to the task brief and
+Task chat. **Review deliverable** opens the requirements for comparison;
+its **View recorded changes** action shows model intervals for that task, not
+a diff of everything you wrote. Review before accepting; finishing the Work
+and optionally its Plan are separate decisions.
 
 Changing the learning preference does not remove checks from an existing Lesson.
 Turning Learning off keeps saved Lessons and feedback readable, without teaching

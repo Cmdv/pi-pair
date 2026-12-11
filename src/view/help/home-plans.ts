@@ -1,6 +1,7 @@
 /** Page-local help: describe visible meaning and consequences, not a tour of other workflows. */
 import type { HelpContext, HelpProvider, HelpSection } from "./content.ts";
 import { safeText } from "../theme/paint.ts";
+import { NEW_WORK_HINT } from "../components/sheet.ts";
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const list = (...items: string[]) => items.map(item => `- ${item}`).join("\n");
@@ -11,9 +12,9 @@ function preview(context: HelpContext): string[] {
 	return ["**Preview** means you are reading a saved Plan while Pi has another item open. Reading does not start a request. Choosing a saved answer still updates this Plan."];
 }
 function planState({ plan }: HelpContext): string {
-	if (!plan) return "No Plan is selected. Choose a Plan on Home, or use `New plan` there to describe a goal.";
+	if (!plan) return "No Plan is selected. Choose a Plan on Home, or use `new Plan` there to describe a goal.";
 	if (plan.closed) return "This Plan is **Finished**. `Manage Plan` → `Reopen Plan` makes it editable again. Messages currently go to Pi, not Plan drafting.";
-	if (plan.drafting) return "Pair is still drafting the first task list. You can read the tasks as they arrive. `Accept` becomes available after drafting finishes.";
+	if (plan.drafting) return "The first task list is not ready. Read drafts as they arrive; `Accept` stays unavailable until drafting finishes. If the request stops, use `Turn idea into task` when no task was saved, or `Try again` to continue saved drafts and recorded answers. A choice alone is not a finished outline.";
 	if (!plan.taskCount) return "This Plan has no tasks yet. Use its prompt to discuss the goal and ask Pair for a task list. Check `Send to Plan` before sending.";
 	return plan.ready
 		? "Every task in this Plan is **Accepted**. Accepted means the task definitions are agreed, not that the work is done."
@@ -23,7 +24,7 @@ function taskState({ plan }: HelpContext): string {
 	const task = plan?.task;
 	if (!task) return "Choose a task in the list to read its details.";
 	if (plan.closed) return "This Plan is **Finished**. The task is available to read, not edit. `Manage Plan` → `Reopen Plan` makes it editable again.";
-	if (plan.drafting) return "The first task list is still being drafted. Wait for drafting to finish before accepting this task.";
+	if (plan.drafting) return "The first task list is not ready. Wait while Pair is drafting; if it stops, use `Try again` to continue saved drafts before accepting this task.";
 	if (task.accepted) return "**Accepted** means you agreed to this task's details, answers, Brief and Research. It does not mean the task is done in a Work.";
 	if (!task.drafted) return "**Not drafted** means the task still needs its details and Brief. Discuss what it should do in the task's prompt.";
 	if (task.unanswered) return `**${count(task.unanswered, "question")} still to answer.** Read Questions, choose an answer for each, then use Submit answers.`;
@@ -69,7 +70,7 @@ export const homePlanHelp: HelpProvider = context => {
 			const home = context.home;
 			const notes = [
 				...(home?.current ? ["**[Current]** marks the item Pi is using, not the row you are pointing at."] : []),
-				...(home?.linked ? ["**Indented Works** belong to the Plan above them. Each Work keeps its own progress."] : []),
+				...(home?.linked ? ["**Indented Works** belong to the Plan above them. On a Plan, press **→** to select a child Work, **↑/↓** to choose a sibling, then **Enter** to open it. Each Work keeps its own progress."] : []),
 				...(home?.plans && home.works ? ["A **Plan's count** shows accepted task definitions. A **Work's count** shows tasks done in that Work."]
 					: home?.plans ? ["A **Plan's count** shows accepted task definitions, not completed work."] : home?.works ? ["A **Work's count** shows tasks done in that Work."] : []),
 				...(home?.otherProjects ? ["Items from another project open as **previews**. Browsing them does not switch the project Pi is working in."] : []),
@@ -78,14 +79,15 @@ export const homePlanHelp: HelpProvider = context => {
 			return [{ id: "home", topic: "page:home", title: "Home", paragraphs: [
 				"Find your Plans and Work here. Opening a row lets you **browse** it; it does not start or switch Pi's work.",
 				"**Tab** and **Shift+Tab** move between the populated groups and controls. Use **↑/↓** to browse rows within the list.",
+				...(home?.total ? ["Press `*` or click `* Welcome` beside Help to see the animation. Press `*` again or choose **Browse plans & works** to return to your place. In Filter, `*` is text."] : []),
 				...(notes.length ? ["**In this list**", list(...notes)] : []),
-				...(home && !home.total ? ["**Nothing here yet.** Start with `New plan` or `New work` below."] : []),
+				...(home && !home.total ? ["**Plan to decide; Work to start.** Below the borderless symbol animation, the centered `new Plan` (⇧P) and `new Work` (⇧W) buttons are the only creation controls. `new Plan` is focused. Describe your goal there, or use `new Work` (⇧W) to start directly. Nothing is sent until you submit a form. Decoration stops behind dialogs, help and Pi chat, without a pause control. Dark themes use teal shadows and white highlights; light themes keep the warm palette. Your terminal background stays unchanged; no color detection or background painting is needed. Pi chat stays separate."] : []),
 			] }, { id: "home-plan", topic: "page:home", title: "Plan", paragraphs: [
 				"A **Plan** breaks a goal into tasks. It describes **what to do** before you begin the work.",
-				list("`New plan` → describe your goal and review the suggested tasks.", "Accepting a task agrees to its definition. It does **not** mean the work is done."),
+				list("`new Plan` → describe your goal and review the suggested tasks.", "Accepting a task agrees to its definition. It does **not** mean the work is done."),
 			] }, { id: "home-work", topic: "page:home", title: "Work", paragraphs: [
 				"A **Work** is where you **carry out a goal** with Pi. It keeps your conversation and progress together.",
-				list("`New work` → set up work with or without a Plan.", "Works using the same Plan keep **separate progress**."),
+				list("`new Work` → set up work with or without a Plan.", "Works using the same Plan keep **separate progress**. A paused Learning Work can show its current lesson. Opening it lets you read without reconnecting a model conversation."),
 			] }, homeView(context)];
 		}
 		case "dialog:home-view": return [homeView(context)];
@@ -109,6 +111,8 @@ export const homePlanHelp: HelpProvider = context => {
 				{ id: "plan", topic: "page:plan", title: "This Plan", paragraphs: [planState(context), ...preview(context),
 					...(context.plan ? ["**Driving and Learning belong to each Work, not the Plan.** Works using this Plan can have different settings."] : []),
 					...(context.plan && !context.plan.closed ? ["The `Send to` or `Queue to` line names your message's destination. Opening Help does not change it."] : []),
+					...(context.plan?.ready && !context.plan.closed ? [`\`${NEW_WORK_HINT}\` starts a Work from this accepted Plan. \`s\` still opens Settings.`] : []),
+					"`[` folds or opens Tasks. At narrow widths, Plan chat folds before task names; `]` reads the folded chat.",
 					...(context.plan ? ["`}` — Expand or restore chat when it's open beside the Plan. You can also click the arrow at the chat's left edge. `]` still folds the chat."] : []),
 				] },
 				...(task ? [{ id: "plan-task", topic: "page:task" as const, title: "Task details", paragraphs: [taskState(context),
@@ -131,7 +135,8 @@ export const homePlanHelp: HelpProvider = context => {
 		] }];
 		case "dialog:new-plan": return [{ id: "new-plan", topic: "dialog:new-plan", title: "New plan", paragraphs: [
 			"**Fields**\n\n`Name` → `What do you want to work on?` → `Create plan`",
-			"Use a short **Name**. In the goal, describe the result you want and any limits that matter.",
+			"Use a short **Name**. In the goal, describe the result you want and any limits that matter. If you want help choosing between ideas, say so here; the model can ask before drafting tasks.",
+			"The model may need more than one turn. If it stops before saving a task, `Turn idea into task` continues from recorded choices; it does not choose or accept for you.",
 			list("`Create plan` asks Pair for a task list.", "If `Which Pi session?` appears, the Plan is saved only after you choose how to continue.", "`Cancel` leaves without creating it."),
 		] }];
 		case "dialog:new-task": return [{ id: "new-task", topic: "dialog:new-task", title: "New task", paragraphs: [

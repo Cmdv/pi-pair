@@ -21,6 +21,7 @@ type WorkNavigation = Pick<ReturnType<typeof createReviewActions>, "review"> & {
 	deleteItem(item: store.Entry): void;
 	leaveWork(id: string): Promise<void>;
 	offerClosePlan(chosen?: string): void;
+	finishItems(ids: readonly string[], save: () => Promise<unknown>): Promise<boolean>;
 	offerFinishClosures(workId: string): void;
 	back(): boolean;
 	workOverview(): void;
@@ -29,7 +30,7 @@ type WorkNavigation = Pick<ReturnType<typeof createReviewActions>, "review"> & {
 };
 export function createWorkActions(host: PageActionHost, navigation: WorkNavigation) {
 	const { shell, c, go, toPrompt, dispatch, askModal, redraw } = host;
-	const { pick, setupWork, deleteItem, leaveWork, offerClosePlan, offerFinishClosures, back, workOverview, openWorkTask, visit, review } = navigation;
+	const { pick, setupWork, deleteItem, leaveWork, offerClosePlan, finishItems, offerFinishClosures, back, workOverview, openWorkTask, visit, review } = navigation;
 	// A confirmation covers only the Work, task source and session shown when it opened.
 	function captureChoice(id: string) {
 		const { cwd } = host.ctx, generation = shell.generation, owner = shell.subject, record = store.workRecord(cwd, id);
@@ -120,8 +121,8 @@ export function createWorkActions(host: PageActionHost, navigation: WorkNavigati
 		if (action === "Finish Work") {
 			const { cwd, record, plan, guard } = captureChoice(entry.id);
 			const finish = async () => {
-				await shell.runtime(cwd).controlWork({ workId: record.id, revision: record.revision }, { status: "finished" }, guard);
-				if (plan) offerFinishClosures(record.id);
+				const here = await finishItems([record.id], () => shell.runtime(cwd).controlWork({ workId: record.id, revision: record.revision }, { status: "finished" }, guard));
+				if (here && plan && subjectOf(c())?.id === record.id && !foreignWork(c())) offerFinishClosures(record.id);
 			};
 			const warning = openTaskWarning(record, plan);
 			if (!warning) return finish();

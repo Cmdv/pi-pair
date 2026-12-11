@@ -10,7 +10,7 @@ import { harness, KEY } from "./fixtures/shell.ts";
 const pageUp = "\x1b[5~", pageDown = "\x1b[6~";
 type Harness = Awaited<ReturnType<typeof harness>>;
 const rows = (h: Harness) => h.draw().map(stripTerminalSequences);
-const footerAt = (h: Harness) => rows(h).findIndex((line) => line.includes("Manage Plan"));
+const footerAt = (h: Harness) => rows(h).findIndex((line) => line.includes("manage plan"));
 const withoutBars = (text: string) => text.replace(/[┃│]/g, " ");
 test("Brief and Research share a read-only reader while task text stays inline", async (t) => {
 	const h = await harness(t, { place: "plan" });
@@ -38,9 +38,9 @@ test("Brief and Research share a read-only reader while task text stays inline",
 	assert.equal(top, 5); assert.equal(bottom, pairFooter - 2, "the reader stops above the page bar's spacer");
 	assert.equal(rows(h)[pairFooter - 1].trim(), "");
 	const title = rows(h)[top], divider = rows(h)[bottom - 2], firstBody = withoutBars(rows(h)[top + 2]);
-	assert.match(divider, /│ ─+ │/); assert.match(rows(h)[bottom - 1], /Close/);
+	assert.match(divider, /│ ─+ │/); assert.match(rows(h)[bottom - 1], /close/);
 	h.mouse({ type: "wheel", x: 65, y: top + 3, wheelDelta: 1000 });
-	assert.match(h.text(), /Last research paragraph/); assert.equal(rows(h)[top], title); assert.equal(rows(h)[bottom - 2], divider); assert.match(rows(h)[bottom - 1], /Close.*100%/);
+	assert.match(h.text(), /Last research paragraph/); assert.equal(rows(h)[top], title); assert.equal(rows(h)[bottom - 2], divider); assert.match(rows(h)[bottom - 1], /close.*100%/);
 	const right = visibleWidth(title.slice(0, title.indexOf("╮") + 1)) - 1, lastBody = rows(h)[bottom - 3];
 	assert.equal(sliceByColumn(lastBody, right - 1, 1), "┃", "scrollbar is in the last cell inside the border");
 	assert.equal(sliceByColumn(lastBody, right, 1), "│", "right border remains intact");
@@ -54,7 +54,7 @@ test("Brief and Research share a read-only reader while task text stays inline",
 		for (let i = 0; i < 6 && !text.includes("Task paragraph"); i++) { h.mouse({ type: "wheel", x: Math.max(32, Math.floor(width / 2)), y: 5, wheelDelta: 1 }); lines = h.draw(width); text = lines.map(stripTerminalSequences).join("\n"); }
 		assert.ok(lines.length <= height); assert.ok(lines.every((line) => visibleWidth(line) <= width), `${width}×${height}`);
 		assert.match(text, /Task paragraph/, `task text remains visible at ${width}×${height}:\n${text}`);
-		assert.match(text, /Manage Plan/); assert.doesNotMatch(rows(h)[footerAt(h)], /Research|Implementation brief|Activity|Next task|\bAsk\b|Accept/, "only Plan actions are pinned");
+		assert.match(text, /manage plan/); assert.doesNotMatch(rows(h)[footerAt(h)], /Research|Implementation brief|Activity|Next task|\bAsk\b|Accept/, "only Plan actions are pinned");
 		h.key("b"); h.key(KEY.right); const modal = h.draw(width), modalRows = modal.map(stripTerminalSequences); assert.match(modalRows.join("\n"), /Saved finding/);
 		assert.deepEqual(modalRows.slice(0, 3), lines.slice(0, 3).map(stripTerminalSequences), `Pair header remains visible at ${width}×${height}`);
 		assert.equal(modalRows.at(-1), lines.map(stripTerminalSequences).at(-1), `Pair footer remains visible at ${width}×${height}`);

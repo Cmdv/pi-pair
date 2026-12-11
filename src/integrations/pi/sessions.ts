@@ -6,6 +6,19 @@ import { createInterface } from "node:readline";
 import { CURRENT_SESSION_VERSION, SessionManager, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SessionOwner, SessionReference } from "../../core/storage/global/sessions.ts";
 
+/** Local admission only. Pi owns authentication, including refresh and provider errors. */
+export function modelSetupNeeded(ctx: Pick<ExtensionContext, "model" | "modelRegistry">): string | undefined {
+	const model = ctx.model;
+	if (!model || model.provider === "unknown" && model.api === "unknown") return "No model is selected in Pi.";
+	if (!ctx.modelRegistry.hasConfiguredAuth(model)) return `Pi has no configured credentials for ${model.provider}.`;
+}
+
+/** Ignore setup metadata, not chat (including compacted, custom or other-branch messages). */
+export function emptyConversation(ctx: ExtensionContext): boolean {
+	return ctx.isIdle() && !ctx.hasPendingMessages() && !ctx.ui.getEditorText() && !ctx.sessionManager.getEntries().some(entry =>
+		entry.type === "message" || entry.type === "custom_message" || entry.type === "compaction" || entry.type === "branch_summary");
+}
+
 /** Never open a SessionManager just to inspect a file: it can create or migrate sessions. */
 export async function sessionAvailable(cwd: string, session: SessionReference): Promise<boolean> {
 	if (!session?.id || typeof session.file !== "string" || !isAbsolute(session.file)) return false;

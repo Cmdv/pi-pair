@@ -1,5 +1,5 @@
 /** Bounded, read-only diff presentation. Never used to apply changes. */
-import { filePatch } from "../../../integrations/pi/file-patch.ts";
+import { filePatch, lineCounts } from "../../../integrations/pi/file-patch.ts";
 import type { DiffFile } from "../../../../protocol/diff.ts";
 import { safeText, wrap } from "../../theme/paint.ts";
 import type { Ctx } from "../../shell/state.ts";
@@ -24,17 +24,16 @@ export function gutterDiff(p: Ctx["p"], patch: string, width: number): string[] 
 	return out.length ? out : wrap(p.fg("muted", "No content changes."), width);
 }
 
-const counts = new WeakMap<DiffFile, { added: number; removed: number }>();
-/** Counts belong to the recorded comparison, never the current checkout. Headers are not source lines. */
-export function diffCounts(file: DiffFile): { added: number; removed: number } {
-	const prior = counts.get(file); if (prior) return prior;
-	const result = { added: 0, removed: 0 }; let hunk = false;
-	if (!file.unavailable) for (const line of filePatch(file).split("\n")) {
-		if (line.startsWith("@@ ")) { hunk = true; continue; }
-		if (hunk && line.startsWith("+")) result.added++;
-		if (hunk && line.startsWith("-")) result.removed++;
-	}
+const counts = new WeakMap<DiffFile, ReturnType<typeof lineCounts>>();
+/** Counts belong to the exact endpoints, never the renderer's replacement block or current checkout. */
+export function diffCounts(file: DiffFile): ReturnType<typeof lineCounts> {
+	if (counts.has(file)) return counts.get(file);
+	const result = file.unavailable || file.before === undefined || file.after === undefined ? undefined : lineCounts(file.before ?? "", file.after);
 	counts.set(file, result); return result;
+}
+export function countLabel(file: DiffFile): string {
+	const count = diffCounts(file);
+	return count ? `+${count.added} −${count.removed}` : "Line counts unavailable (bounded diff).";
 }
 
 /** One immutable comparison and one layout are retained; scrolling does no diff work. */

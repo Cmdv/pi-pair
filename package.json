@@ -31,12 +31,22 @@
     "docs/learning-memory.md",
     "docs/saved-learning.md",
     "docs/releasing.md",
+    "docs/testing.md",
     "docs/images/pair-logo.png",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test test/*.test.ts",
+    "test": "node test/scripts/run.ts",
+    "test:list": "node test/scripts/run.ts --list",
+    "test:storage": "node test/scripts/run.ts storage",
+    "test:plans": "node test/scripts/run.ts plans",
+    "test:work": "node test/scripts/run.ts work",
+    "test:learning": "node test/scripts/run.ts learning",
+    "test:ui": "node test/scripts/run.ts ui",
+    "test:sessions": "node test/scripts/run.ts sessions",
+    "test:permissions": "node test/scripts/run.ts permissions",
+    "test:editors": "node test/scripts/run.ts editors",
     "check": "tsc --noEmit",
     "gallery:install": "node test/scripts/gallery/install.ts"
   },

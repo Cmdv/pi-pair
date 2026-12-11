@@ -27,6 +27,7 @@ export function workFacts(s: State, record: WorkRecord, plan?: PlanRecord) {
 		acceptedTask: planned ? approved(planned) : undefined,
 		done: taskCompleted(record, taskId), progress: context?.progress, focus: context?.focus,
 		savedPath: !!reading, lesson: lesson && reading && { current: reading.index === reading.position,
+			...(taskId && reading.index + 1 === (reading.path?.lessons.length ?? reading.legacy.journey?.steps.length) ? { finalTaskLesson: true } : {}),
 			remaining: reading.summary?.remaining ?? 0, taught: !!reading.summary?.taught,
 			needsCheck: (context?.lessonPath ?? context?.path)?.approach === "checked" && !reading.steps.some(step => step.kind === "question" || step.kind === "try"),
 			...(reading.native ? { native: true } : {}),

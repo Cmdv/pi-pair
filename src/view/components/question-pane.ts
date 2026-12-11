@@ -108,7 +108,7 @@ function answerRows(c: Ctx, nav: Nav, m: Ask, inner: number, focused: boolean, m
 	for (const [i, label] of choices(m).entries()) {
 		const own = i === q.options.length, typed = own && !!previous?.typed, chosen = typed || !!previous && !previous.typed && previous.answer === q.options[i];
 		// ★ has its own gutter, apart from focus and the choice.
-		const lines = filledChip(p, { label: typed ? "Your own answer" : label, selected: chosen, disabled: saving(m, m.tab), focused: focused && !m.input && s.modalSel === n + i, width: chipW, alt: i % 2 === 1 }, chipW, 2);
+		const lines = filledChip(p, { label: typed ? "Your own answer" : label, verbatim: !own, selected: chosen, disabled: saving(m, m.tab), focused: focused && !m.input && s.modalSel === n + i, width: chipW, alt: i % 2 === 1 }, chipW, 2);
 		const y = picks.lines.length;
 		picks.add(lines.map((line, j) => `${!j && i === q.recommended ? p.bold(p.fg("muted", "★")) : " "} ${line}`));
 		if (!saving(m, m.tab)) picks.place(`opt:${n + i}`, y, 0, inner, lines.length, () => { m.input = undefined; return chooseQuestion(s, nav, m, n + i); });
@@ -221,7 +221,7 @@ export function gradedQuestionPane(c: Ctx, q: GradedQuestion, width: number, cho
 	q.options.forEach((option, i) => {
 		const chosen = q.attempt?.choice === option.id, correct = !!q.attempt && q.correct === option.id;
 		const mark = correct ? p.bold(p.fg("success", "✓")) : chosen && !q.attempt!.correct ? p.bold(p.fg("danger", "✗")) : " ";
-		const lines = filledChip(p, { label: option.text, selected: chosen, focused: editable && !pending && !q.attempt && !c.s.listFocus && !c.s.chatFocus && c.s.sel.learn === `qopt:${option.id}`, width: room, alt: i % 2 === 1 }, room, Number.MAX_SAFE_INTEGER);
+		const lines = filledChip(p, { label: option.text, verbatim: true, selected: chosen, focused: editable && !pending && !q.attempt && !c.s.listFocus && !c.s.chatFocus && c.s.sel.learn === `qopt:${option.id}`, width: room, alt: i % 2 === 1 }, room, Number.MAX_SAFE_INTEGER);
 		const y = sheet.lines.length; sheet.add(lines.map((line, index) => ` ${index ? " " : mark} ${line}`));
 		if (editable && !q.attempt && !pending) sheet.place(`qopt:${option.id}`, y, 0, width, lines.length, () => choose(option.id));
 	});

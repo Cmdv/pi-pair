@@ -1,18 +1,38 @@
 /** Home: one toolbar row, Plans and Works in sections, the focused row's details and the page bar. Browsing never adopts a session. */
+import { mixColors } from "@earendil-works/pi-tui";
 import { fitTo } from "../../theme/paint.ts";
-import { Sheet, chips, hot } from "../../components/sheet.ts";
+import { paletteFor } from "../../theme/palette.ts";
+import { Sheet, chips, hot, NEW_WORK_KEY } from "../../components/sheet.ts";
 import { filterOf, isOn, type Ctx, type Nav } from "../../shell/state.ts";
 import { homeCount, homeDetails, homeGroups, homeList, moreCue, HOME_VIEWS } from "../../components/library.ts";
 import { dropdownField, dropdownState, focusMark } from "../../components/dropdown.ts";
 import { inputField } from "../../components/text-input.ts";
 import { projectChooser, scopedEntries } from "../projects/selector.ts";
+import { welcomeHome } from "./welcome.ts";
+import { PULL_START } from "./pull.ts";
 
 /** Home's keys, at the right of the trail row wherever focus is. */
-export const HOME_HINT = "Tab groups · ↑↓ rows · → a Plan's Works · Enter open · m manage";
+export const HOME_HINT = "Tab groups · ↑↓ rows · → select child Work · Enter open · m manage";
 
 export function homePage(c: Ctx, nav: Nav): Sheet {
-	const { p, s, w } = c, sheet = new Sheet(), filter = filterOf(s), all = scopedEntries(c);
+	const { p, s, w } = c, sheet = new Sheet(), filter = filterOf(s);
+	if (s.homeMotion) s.homeMotion.visible = false;
 	projectChooser(c, sheet, nav);
+	// Reuse the count at departure. Don't scan the catalog on every animation frame.
+	if (s.homeWelcome) {
+		const welcome = welcomeHome(c, nav, sheet, s.homeWelcome.count);
+		if (s.homeWelcome.pull && s.homeMotion && s.homeMotion.opening < 0) {
+			// Fade just the shortcut text into a quiet theme colour; leave the breadcrumb alone.
+			const fade = Math.max(0, 1 - s.homeMotion.opening / PULL_START);
+			welcome.hint = fade === 0 ? p.fg("dim", HOME_HINT) : c.t.style(HOME_HINT, {
+				fg: mixColors(c.t.colors.dim, paletteFor(c.t).surface, fade, "srgb"),
+			});
+		}
+		return welcome;
+	}
+	const all = scopedEntries(c);
+	if (!all.length && !filter.query && !filter.typing && !Object.values(s.homeView ?? {}).includes(false)) return welcomeHome(c, nav, sheet);
+	sheet.homeLibraryCount = all.length;
 	filter.input ??= nav.newInput();
 	if (filter.input.getText() !== filter.query) filter.input.setText(filter.query);
 	// One row below the trail, flush with it: `Filter [ name, goal or task ]  N shown` … `▌View [ Everything ▾ ]`. View drops
@@ -35,7 +55,7 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	sheet.add([""]); sheet.sticky = sheet.lines; sheet.lines = []; sheet.stickyRects = sheet.rects; sheet.rects = [];
 	sheet.fixed = new Sheet();
 	chips(c, sheet.fixed, ["New plan", "New work"], (label) => label === "New plan" ? nav.newPlan() : nav.startWork(focused?.item.kind === "plan" ? focused.item : undefined),
-		{ pageBar: true, lead: "", keys: { "New plan": "P", "New work": "W" } });
+		{ pageBar: true, lead: "", keys: { "New plan": "P", "New work": NEW_WORK_KEY } });
 	// The sections share what the toolbar, the details (with a blank row either side) and the page bar leave.
 	const listed = homeCount(groups) > 0, details = listed ? 2 : 0;
 	const room = c.h === undefined ? Infinity : c.h - Math.max(0, sheet.fixed.lines.length - 1) - details - sheet.sticky.length;
@@ -44,6 +64,6 @@ export function homePage(c: Ctx, nav: Nav): Sheet {
 	// The focused row's details stay just above the page bar, so a long list never scrolls them away.
 	const focused = list.rects.find((rect) => rect.id === s.sel.home)?.tree;
 	if (listed) { sheet.aboveFooter = new Sheet(); sheet.aboveFooter.add([below ? `${" ".repeat(Math.max(0, w - 8))}${moreCue(c, false)}` : "", focused ? homeDetails(c, focused.item, w) : ""]); }
-	sheet.more = true; sheet.hint = HOME_HINT;
+	sheet.more = true; sheet.hint = p.fg("dim", HOME_HINT);
 	return sheet;
 }

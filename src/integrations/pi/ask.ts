@@ -149,16 +149,17 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 					const picked = !!current && (current.typed ? own : current.answer === question.options[i]);
 					// The rulebook's filled answer chips: ○/●, focus on the amber ▏, a long answer wrapping onto a second row.
 					if (i) body.add([""]);
-					body.add(filledChip(p, { label: `${i + 1}. ${safeText(text + typed)}`, selected: picked, focused: i === row }, inner, 2).map((line) => ` ${line}`), `opt:${i}`);
+					body.add(filledChip(p, { label: `${i + 1}. ${safeText((own ? text.toLowerCase() : text) + typed)}`, verbatim: true, selected: picked, focused: i === row }, inner, 2).map((line) => ` ${line}`), `opt:${i}`);
 				}
 				const hint = typing ? "Enter to answer · Shift+Enter new line · Esc to go back" : `↑↓ row · Enter select · ${tabbed ? "Tab/←→ question · " : ""}Esc cancel`;
 				body.aboveFooter = new Sheet(); body.aboveFooter.add(wrap(p.fg("dim", hint), inner).map((line) => ` ${line}`));
 				const ready = !question && answers.every(Boolean) ? SUBMIT[0] : undefined;
-				body.fixed = dialogRow({ p }, question ? typing ? ["Answer", "Back"] : ["Cancel"] : SUBMIT, question ? -1 : row, width - 2, [], 0, ready);
+				body.fixed = dialogRow({ p }, question ? [typing ? "Answer" : "Cancel"] : SUBMIT, question ? -1 : row, width - 2, [], 0, ready);
 				// Submit-tab buttons keep their normal option indices. On answer tabs the footer mirrors Enter/Esc.
-				if (question) body.fixed.rects.forEach((r, i) => {
-					r.id = `ask-action:${i}`; r.act = typing && i === 0 ? () => this.handleInput("\r") : () => this.handleInput("\x1b");
-				});
+				if (question) {
+					const action = body.fixed.rects[0]; action.id = "ask-action:0";
+					action.act = typing ? () => this.handleInput("\r") : () => this.handleInput("\x1b");
+				}
 				const height = Math.max(1, Math.floor(tui.terminal.rows * .55));
 				const shown = modalViewport(p, modalBox(p, body, width, { title: ` ${safeText(title ?? "Question")} ` }), width, height, view,
 					{ choice: row, target: `opt:${row}`, tab, reveal, caret: !!typing && reveal, minBodyRows: height, bar, redraw: () => tui.requestRender() });

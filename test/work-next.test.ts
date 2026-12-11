@@ -16,7 +16,7 @@ const selected = (h: Awaited<ReturnType<typeof harness>>) => { const w = h.recor
 
 test("learning tasks browse directly without a skip dialog, saved selection or request", async (t) => {
 	const h = await harness(t, { overview: true }); await learning(h);
-	h.click("2  Second"); assert.match(h.text(), /Start learning/); assert.doesNotMatch(h.text(), /Skip ahead/);
+	h.click("2  Second"); assert.match(h.text(), /start learning/); assert.doesNotMatch(h.text(), /Skip ahead/);
 	assert.equal(selected(h), "1"); assert.equal(h.state.contracts.length, 0);
 	assert.ok(Object.values(h.record().contexts).every((c) => c.progress === "idle")); assert.deepEqual(h.errors, []);
 });
@@ -35,7 +35,7 @@ test("Start learning sends exactly one guide request for the selected task", asy
 test("tasks needing Plan acceptance are not complete and cannot start delivery", async (t) => {
 	const h = await harness(t, { overview: true }); await savePlan(h, (p) => writeTask(writeTask(p, "1", { text: "Changed first." }), "2", { text: "Changed second." }));
 	assert.doesNotMatch(h.text(), /\bDone\b/, "no task is complete"); h.click("1  First");
-	assert.match(h.text().replace(/\s+/g, " "), /Accept its outline and brief/); assert.doesNotMatch(h.text(), /All tasks are complete|Begin task/);
+	assert.match(h.text().replace(/\s+/g, " "), /Accept its outline and brief/); assert.doesNotMatch(h.text(), /All tasks are complete|begin task/);
 });
 test("build task browsing is passive and Begin task sends one request", async (t) => {
 	const h = await harness(t, { overview: true }); h.click("2  Second"); await h.turn(); assert.equal(selected(h), "1");
@@ -47,10 +47,10 @@ test("an unstarted Build task offers a top Begin button and the b shortcut witho
 		const h = await harness(t, { overview: true }); h.click("1  First");
 		const screen = h.text().replace(/\s+/g, " ");
 		assert.match(screen, /Begin this task with its brief, or write your own prompt\./);
-		assert.equal((screen.match(/Begin task/g) ?? []).length, 2, "one action near the top and one on the page bar");
-		const top = h.draw().find((line) => stripTerminalSequences(line).includes("Begin task"))!;
+		assert.equal((screen.match(/begin task/g) ?? []).length, 2, "one action near the top and one on the page bar");
+		const top = h.draw().find((line) => stripTerminalSequences(line).includes("begin task"))!;
 		const keyColor = foregroundAnsi(paletteFor(h.theme).key, h.theme.getColorMode());
-		assert.ok(top.replace(/\x1b\[(?:1|22)m/g, "").includes(`${keyColor}B`), "the top Begin highlights its actual shortcut");
+		assert.ok(top.replace(/\x1b\[(?:1|22)m/g, "").includes(`${keyColor}b`), "the top Begin highlights its actual shortcut");
 		assert.equal(h.state.contracts.length, 0, "opening the task is passive");
 		if (method === "button") h.click("Begin task"); else h.key("b");
 		await until(() => h.state.contracts.length === 1, "explicit start dispatched"); await h.turn();
@@ -61,10 +61,10 @@ test("an unstarted Build task offers a top Begin button and the b shortcut witho
 });
 test("the top Begin button keeps the out-of-order confirmation", async (t) => {
 	const h = await harness(t, { overview: true }); h.click("2  Second"); h.click("Begin task");
-	await until(() => h.text().includes("Begin out of order"), "out-of-order confirmation");
+	await until(() => h.text().includes("begin out of order"), "out-of-order confirmation");
 	assert.equal(h.state.contracts.length, 0, "the button asks before dispatching");
 	await h.pick("Cancel"); assert.equal(h.state.contracts.length, 0, "cancelling does not dispatch");
-	h.click("Begin task"); await until(() => h.text().includes("Begin out of order"), "confirmation again");
+	h.click("Begin task"); await until(() => h.text().includes("begin out of order"), "confirmation again");
 	await h.pick("Begin out of order"); await until(() => h.state.contracts.length === 1, "start dispatched");
 	assert.equal(selected(h), "2"); assert.deepEqual(h.errors, []);
 });
@@ -73,15 +73,15 @@ test("browsing keeps a task running; another task's Begin waits until Pi has fin
 	try {
 		assert.match(h.text(), /Running/); h.click("2  Second"); assert.equal(selected(h), "1"); assert.equal(h.state.contracts.length, 1);
 		assert.match(h.text(), /Begin task once Pi has finished the current request\./, "the greyed Begin says why");
-		const top = h.draw().find((line) => stripTerminalSequences(line).includes("Begin task"))!;
+		const top = h.draw().find((line) => stripTerminalSequences(line).includes("begin task"))!;
 		const keyColor = foregroundAnsi(paletteFor(h.theme).key, h.theme.getColorMode());
-		assert.ok(!top.replace(/\x1b\[(?:1|22)m/g, "").includes(`${keyColor}B`), "the disabled top button does not advertise a shortcut");
+		assert.ok(!top.replace(/\x1b\[(?:1|22)m/g, "").includes(`${keyColor}b`), "the disabled top button does not advertise a shortcut");
 		h.click("Begin task"); h.click("Begin task", true); h.key("b");
 		assert.doesNotMatch(h.text(), /Stop and begin|stops the running request/, "browsing offers no way to interrupt");
 		assert.equal(selected(h), "1"); assert.equal(h.session.isStreaming, true); assert.equal(h.state.contracts.length, 1);
 	} finally { gate.release(); await first; await h.turn(); }
 	assert.equal(selected(h), "1"); await h.pick("Begin task", true);
-	await until(() => h.text().includes("Begin out of order"), "out-of-order choice once Pi is idle"); await h.pick("Begin out of order");
+	await until(() => h.text().includes("begin out of order"), "out-of-order choice once Pi is idle"); await h.pick("Begin out of order");
 	assert.equal(selected(h), "2"); assert.equal(h.state.contracts.length, 2); assert.deepEqual(h.errors, []);
 });
 test("a linked Work without goals learns toward its task and Plan goal, not its title", async (t) => {

@@ -13,6 +13,7 @@ export function scrollTo(c: Pick<Ctx, "s">, key: string, top: number) {
 	if (c.s.scroll[key] !== before) scrollbar(c, key).activity();
 }
 export const scrollKey = (c: Ctx, lane = "main") => {
+	if (c.s.place === "home" && c.s.homeWelcome && lane === "main") return "home:welcome";
 	const route = routeOf(c), identity = !listy(c) && !ownsView(c) && route ? route.kind === "work" ? `:${route.workId}:${route.contextId}` : `:${route.planId}:${c.s.task ?? ""}` : "";
 	return `${c.s.place}${listy(c) ? ":list" : identity}:${lane}`;
 };

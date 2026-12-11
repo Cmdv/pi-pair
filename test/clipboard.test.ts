@@ -101,7 +101,7 @@ test("New task's multiline description accepts Ctrl+V without changing Pi's draf
 test("Work setup's Goal supports image paste without touching the native draft", async (t) => {
 	t.mock.method(clipboard, "read", async () => "/tmp/goal-image.png");
 	const h = await harness(t, { seed: false }); h.state.editorText = "Keep my Pi draft";
-	h.click("New work");
+	h.click("new Work");
 	const rows = h.text().split("\n"), y = rows.findIndex((row) => row.includes("Work name"));
 	h.mouse({ type: "click", button: "left", y, x: rows[y].indexOf("[") + 1 }); h.key("Screenshots");
 	h.click("Continue to profile"); h.click("Continue to goal"); h.click("Describe what you want to work on or learn"); h.key(ctrlV); await tick();

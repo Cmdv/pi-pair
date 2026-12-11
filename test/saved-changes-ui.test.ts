@@ -11,10 +11,11 @@ import { learning, call, KEY, until } from "./fixtures/learning.ts";
 import { harness } from "./fixtures/shell.ts";
 import { savedLessons } from "./saved-lesson-fixtures.ts";
 import { scope } from "./workspace-fixtures.ts";
+import { fingerprint } from "../src/core/storage/model.ts";
 
 type Surface = "try" | "work";
 const active = (h: Awaited<ReturnType<typeof harness>>, file = "a.txt") => until(() => h.work().lessonPath ? h.text().includes("Saved change detected.") && h.text().includes(`${file}:`) : h.text().includes(`Saved change found in ${file}.`), `saved ${file}`);
-const dim = async (h: Awaited<ReturnType<typeof harness>>, file = "a.txt") => { try { await until(() => h.text().includes(`Save a change to ${file} first.`), `unchanged ${file}`); } catch (error) { throw new Error(`${error}\n${h.text()}`); } };
+const dim = async (h: Awaited<ReturnType<typeof harness>>, file = "a.txt") => { try { await until(() => h.text().includes(`Save a change to ${file} first.`) || h.text().includes("Save a target change or attach new output to retry."), `unchanged ${file}`); } catch (error) { throw new Error(`${error}\n${h.text()}`); } };
 async function surface(t: TestContext, kind: Surface, editor = true) {
 	const e = kind === "try" ? await learning(t, { editor }) : undefined, h = e?.h ?? await harness(t, { editor });
 	h.write("b.txt", "before\n");
@@ -55,7 +56,7 @@ async function surface(t: TestContext, kind: Surface, editor = true) {
 
 for (const kind of ["try", "work"] as const) test(`${kind}: named bytes wake the visible button; unrelated/identical saves and another target do not`, async (t) => {
 	const { h, record, press } = await surface(t, kind), before = structuredClone(record()), turns = h.state.contracts.length;
-	assert.match(h.text(), /Check my changes/); press(); await h.turn(); assert.equal(h.state.contracts.length, turns);
+	assert.match(h.text(), /check my changes/); press(); await h.turn(); assert.equal(h.state.contracts.length, turns);
 	h.write("a.txt", "before\n"); h.write("unrelated.txt", "changed\n"); await new Promise((r) => setTimeout(r, 600)); await dim(h);
 	h.write("a.txt", " \n"); await active(h);
 	if (kind === "try") h.key(">"); else { h.key(KEY.esc); h.key("<"); h.key(KEY.enter); }
@@ -84,18 +85,92 @@ for (const kind of ["try", "work"] as const) test(`${kind}: a completed failure 
 	await reopened.pick(saved.title); await reopened.pick("1 First");
 	if (kind === "try") { reopened.key("l"); reopened.click("1  Trace and apply"); }
 	else { reopened.key(KEY.right); reopened.key(KEY.right); reopened.key(KEY.enter); }
-	await dim(reopened); assert.match(reopened.text(), /Check my changes/);
+	await dim(reopened); assert.match(reopened.text(), /check my changes/);
 	reopened.write("a.txt", "saved after restart\n"); await active(reopened); assert.equal(reopened.state.contracts.length, 0); assert.deepEqual(reopened.snapshot().works[owner.workId], saved); assert.deepEqual(reopened.errors, []);
 });
 
 for (const kind of ["try", "work"] as const) test(`${kind}: a cancelled decision and a save during assessment consume no comparison baseline`, async (t) => {
 	const { h, note, step, feedback, press } = await surface(t, kind, false), initial = structuredClone(h.work().cards[note.id].baselines);
 	h.write("a.txt", "assess this\n"); await active(h); press(); await until(() => h.text().includes("No editor attached")); h.key(KEY.enter); await h.turn(); await active(h);
-	const block = h.block("release"); t.after(block.release); h.state.script = [[...feedback(false, "provisional"), call("hold", "read", { path: "a.txt" })], block.step]; press();
-	await until(() => h.text().includes("No editor attached")); h.click("Check saved files only", true); await block.entered;
-	h.write("a.txt", "a later unassessed save\n"); block.release(); await h.turn(); await active(h);
+	if (kind === "try") {
+		let checking = false, visible = false;
+		const stop = h.session.subscribe(event => { if (event.type === "tool_execution_end" && event.toolCallId === "provisional") { checking = step().check.attempts.at(-1)?.state === "checking"; visible = h.text().includes("Provisional only"); h.write("a.txt", "a later unassessed save\n"); } }); t.after(stop);
+		h.state.script = [feedback(false, "provisional")]; press(); await until(() => h.text().includes("No editor attached"));
+		await h.settledRequest("native provisional result then source change", () => h.click("Check saved files only", true)); assert.equal(checking, true); assert.equal(visible, false);
+	} else {
+		const block = h.block("release"); t.after(block.release); h.state.script = [[...feedback(false, "provisional"), call("hold", "read", { path: "a.txt" })], block.step]; press();
+		await until(() => h.text().includes("No editor attached")); h.click("Check saved files only", true); await block.entered;
+		h.write("a.txt", "a later unassessed save\n"); block.release(); await h.turn();
+	}
+	await active(h);
 	assert.deepEqual(h.work().cards[note.id].baselines, initial); if (kind === "try") assert.equal(step().check.attempts.at(-1)?.state, "cancelled");
 	assert.deepEqual(h.errors, []);
+});
+
+async function attach(h: Awaited<ReturnType<typeof harness>>, text: string) {
+	h.key("o"); await until(() => h.dialogText().includes("Attach output"), "explicit output selection");
+	h.key(`\x1b[200~${text}\x1b[201~`); h.key(KEY.enter);
+	await until(() => h.text().includes("Output attached"), "bound output draft");
+}
+
+for (const outcome of ["expected-red", "green"] as const) for (const retry of [false, true]) test(`native Try: ${outcome} output ${retry ? "after failure" : "before submit"} stays reported and no-editor consent/check contain only A`, async (t) => {
+	const { h, step, feedback, press, note, record } = await surface(t, "try", false);
+	await h.edit(async store => { const card = record().cards[note.id]; await store.saveLocal(scope(store, card.workId), { cards: [{ expected: fingerprint(card), value: { ...card, files: ["a.txt", "b.txt"], baselines: { ...card.baselines, "b.txt": sha256("before\n") } } }] }); });
+	h.write("b.txt", "UNRELATED_B_CONTENT\n"); await new Promise(resolve => setTimeout(resolve, 550)); await dim(h);
+	const turns = h.state.contracts.length; press(); await h.turn(); assert.equal(h.state.contracts.length, turns);
+	h.write("a.txt", "the requested source\n"); await active(h);
+	if (retry) { h.state.script = [feedback(false, "missing-output"), []]; press(); await until(() => h.text().includes("No editor attached")); await h.settledRequest("missing output first check", () => h.click("Check saved files only", true)); await dim(h); }
+	const output = outcome === "expected-red" ? "exit 1: expected failing assertion" : "exit 0: all selected tests pass";
+	await attach(h, output); assert.equal(step().check.attempts.length, retry ? 1 : 0, "attaching is not assessment");
+	h.state.script = [feedback(true, "reported-pass"), []]; press(); await until(() => h.text().includes("No editor attached"));
+	assert.match(h.text(), /a\.txt/); assert.doesNotMatch(h.text(), /UNRELATED_B_CONTENT/); assert.match(h.text(), /Learner-reported output \(not run by Pair\)/);
+	const dialog = h.text().slice(h.text().indexOf("No editor attached")); assert.doesNotMatch(dialog, /b\.txt/);
+	await h.settledRequest("reported single-target check", () => h.click("Check saved files only", true));
+	assert.equal(step().check.attempts.length, retry ? 2 : 1);
+	const attempt = step().check.attempts.at(-1)!; assert.equal(attempt.state, "passed"); assert.equal(attempt.reported, output); assert.deepEqual(Object.keys(attempt.snapshot), ["a.txt"]);
+	const contract = h.state.contracts.at(-1)!; assert.match(contract, /the requested source/); assert.ok(contract.includes(output)); assert.doesNotMatch(contract, /UNRELATED_B_CONTENT|b\.txt:/);
+	assert.match(contract, /learner-reported output \(not run or verified by Pair/); assert.match(contract, /Distinguish source inspection from self-report/); assert.deepEqual(h.state.tools.at(-1), ["pair_lesson"]);
+	assert.match(h.text(), /Learner-reported output \(not run by Pair\)/); assert.deepEqual(h.errors, []);
+});
+
+test("native Try: new selected output retries the same failed revision without another edit; chat/cancel/same output do not", async (t) => {
+	const { h, step, feedback, press } = await surface(t, "try", false);
+	h.write("a.txt", "finished source\n"); await active(h); h.state.script = [feedback(false, "need-output"), []]; press(); await until(() => h.text().includes("No editor attached"));
+	await h.settledRequest("first failed check", () => h.click("Check saved files only", true)); await dim(h);
+	const source = structuredClone(step().check.attempts[0].snapshot), turns = h.state.contracts.length;
+	h.key("o"); await until(() => h.dialogText().includes("Attach output")); h.key(KEY.esc); press(); await h.turn(); assert.equal(h.state.contracts.length, turns);
+	await h.say("UNSELECTED_CHAT_OUTPUT: tests pass", [{ type: "text", text: "Use Attach output to include selected results." }]);
+	const afterChat = h.state.contracts.length; press(); await h.turn(); assert.equal(h.state.contracts.length, afterChat);
+	await attach(h, "exit 1: selected expected red"); h.state.script = [feedback(false, "red-review"), []]; press(); await until(() => h.text().includes("No editor attached"));
+	await h.settledRequest("new evidence retry", () => h.click("Check saved files only", true)); assert.equal(step().check.attempts.length, 2); assert.deepEqual(step().check.attempts[1].snapshot, source);
+	await attach(h, "exit 1: selected expected red"); const same = h.state.contracts.length; press(); await h.turn(); assert.equal(h.state.contracts.length, same);
+	h.key("o"); await until(() => h.dialogText().includes("Attach output")); h.key("\x01"); h.key("\x0b"); h.key(`\x1b[200~exit 0: selected green\x1b[201~`); assert.match(h.dialogText(), /exit 0: selected green/); assert.doesNotMatch(h.dialogText(), /expected red/); h.key(KEY.enter); await until(() => h.text().includes("Output attached"));
+	h.state.script = [feedback(true, "green-review"), []]; press(); try { await until(() => h.text().includes("No editor attached")); } catch (error) { throw new Error(`${error}\n${h.text()}`); }
+	await h.settledRequest("green evidence retry", () => h.click("Check saved files only", true));
+	assert.equal(step().check.attempts.at(-1)?.state, "passed"); assert.deepEqual(step().check.attempts.at(-1)?.snapshot, source); assert.equal(step().check.attempts.at(-1)?.reported, "exit 0: selected green");
+	assert.doesNotMatch(h.state.contracts.at(-1)!, /UNSELECTED_CHAT_OUTPUT/); assert.deepEqual(h.errors, []);
+});
+
+for (const change of ["source", "step", "work"] as const) test(`native Try: ${change} while selecting output cannot attach or submit it`, async (t) => {
+	const { h, step, record } = await surface(t, "try", false);
+	const other = change === "work" ? (await h.edit(store => store.createWork({ title: "Different Work", profile: record().profile }))).value : undefined;
+	h.write("a.txt", "changed target\n"); await active(h);
+	h.key("o"); await until(() => h.dialogText().includes("Attach output"));
+	if (change === "source") h.write("a.txt", "changed while selecting\n");
+	else if (change === "step") await h.edit(async store => { const current = record(), path = structuredClone(current.contexts[current.selectedContextId].lessonPath!); path.revision++; await store.saveLocal(scope(store, current.id), { lessonPath: path }); });
+	else { await h.command("/pair:stop"); await h.command(`/pair:start --session ${JSON.stringify({ id: other!.id })}`); assert.match(h.text(), /Different Work/); }
+	if (change !== "work") { h.key(`\x1b[200~UNBOUND_OUTPUT\x1b[201~`); h.key(KEY.enter); await until(() => h.text().includes("Pair error")); }
+	else await until(() => !h.dialogText().includes("Attach output"));
+	assert.equal(step().check.attempts.length, 0); assert.equal(h.state.contracts.length, 0); assert.doesNotMatch(h.text(), /Output attached/); assert.deepEqual(h.errors, []);
+});
+
+test("native Try: submitted output cannot be rewritten while its captured assessment is checking", async t => {
+	const { h, record, step, feedback, press } = await surface(t, "try", false);
+	h.write("a.txt", "solution\n"); await active(h); await attach(h, "selected output");
+	const block = h.block("release", feedback(true, "bound-output")); t.after(block.release); h.state.script = [block.step, []]; press(); await until(() => h.text().includes("No editor attached")); h.click("Check saved files only", true); await block.entered;
+	assert.equal(step().check.attempts.at(-1)?.state, "checking");
+	await assert.rejects(h.edit(async store => { const current = record(), path = structuredClone(current.contexts[current.selectedContextId].lessonPath!); const captured = path.lessons[0].steps[0]; assert.ok(captured.kind === "try"); captured.check.attempts.at(-1)!.reported = "forged replacement"; path.revision++; await store.saveLocal(scope(store, current.id), { lessonPath: path }); }), /cannot be rewritten/);
+	block.release(); await h.turn(); assert.equal(step().check.attempts.at(-1)?.state, "passed"); assert.equal(step().check.attempts.at(-1)?.reported, "selected output"); assert.deepEqual(h.errors, []);
 });
 
 test("native Lesson authoring appends an independent Try, keeps selection and cannot assess without a captured press", async (t) => {
@@ -108,11 +183,15 @@ test("native Lesson authoring appends an independent Try, keeps selection and ca
 	assert.equal(h.result("no-press")?.isError, true); assert.ok(path().lessons[0].steps.every((part) => part.kind === "try" && !part.check.attempts.length)); assert.deepEqual(h.errors, []);
 });
 
-for (const change of ["source", "dirty", "disconnect"] as const) test(`native Try: ${change} before publication cannot consume the baseline or another Try`, async (t) => {
+for (const change of ["source", "dirty", "disconnect"] as const) for (const phase of ["before result", "after result"] as const) test(`native Try: ${change} ${phase} cannot consume the baseline or another Try`, async (t) => {
 	const { h, record, step, feedback, press } = await surface(t, "try"), block = h.block("release", feedback(true, "rejected")); t.after(block.release);
-	h.write("a.txt", "captured\n"); await active(h); h.state.script = [block.step]; press(); await block.entered;
-	if (change === "source") h.write("a.txt", "later save\n"); else if (change === "dirty") h.state.dirty = true; else h.disconnect();
-	block.release(); await h.turn(); assert.equal(h.result("rejected")?.isError, true); assert.equal(step().check.attempts.at(-1)?.state, "cancelled");
+	const invalidate = () => { if (change === "source") h.write("a.txt", "later save\n"); else if (change === "dirty") h.state.dirty = true; else h.disconnect(); };
+	h.write("a.txt", "captured\n"); await active(h);
+	if (phase === "after result") {
+		const stop = h.session.subscribe(event => { if (event.type === "tool_execution_end" && event.toolCallId === "rejected") invalidate(); }); t.after(stop);
+		h.state.script = [feedback(true, "rejected")]; await h.settledRequest("native source revalidation after provisional result", press);
+	} else { h.state.script = [block.step]; press(); await block.entered; invalidate(); block.release(); await h.turn(); }
+	assert.equal(h.result("rejected")?.isError, phase === "before result"); assert.equal(step().check.attempts.at(-1)?.state, "cancelled");
 	assert.equal(Object.values(record().evidence).filter((entry) => entry.kind === "code").length, 0); await active(h); assert.deepEqual(h.errors, []);
 });
 
@@ -124,7 +203,7 @@ for (const appearance of ["dark", "light"] as const) test(`Try saved/unchanged/f
 		for (const [width, height] of [[100, 30], [120, 40]]) {
 			h.resize(height - h.nativeDock(width).split("\n").length); const lines = h.draw(width), text = lines.map(stripTerminalSequences).join("\n"), complete = h.text(width).split("\n");
 			assert.ok(complete.length <= height && complete.every((line) => visibleWidth(line) <= width));
-			assert.match(text, /Check my changes/); assert.match(text, state === "saved" ? /Saved change detected\./ : /Save a change to a\.txt first\./);
+			assert.match(text, /check my changes/); assert.match(text, state === "saved" ? /Saved change detected\./ : state === "failed" ? /Save a target change or attach new output to retry\./ : /Save a change to a\.txt first\./);
 			if (state === "failed") assert.match(text, /Not yet\. Change the other binding\./);
 			assert.doesNotMatch(text, /PRIVATE_TRY_KEY|before\n|Provisional only/);
 		}

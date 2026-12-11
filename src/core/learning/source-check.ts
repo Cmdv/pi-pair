@@ -20,6 +20,8 @@ export const sourceCheckSchema = Type.Object({
 	start: Type.Optional(Type.Record(Type.String(), Type.Union([digest, Type.Null()]))), startTree: startTreeSchema,
 	attempts: Type.Array(Type.Object({
 		id, guidance: digest, snapshot: sourceSnapshotSchema,
+		/** Explicitly attached by the learner; not command execution or tool-verified output. */
+		reported: Type.Optional(Type.String({ minLength: 1, maxLength: 16000 })),
 		state: Type.Union([Type.Literal("checking"), Type.Literal("failed"), Type.Literal("passed"), Type.Literal("cancelled")]),
 		result: Type.Optional(Type.Object({ passed: Type.Boolean(), feedback: Type.String({ minLength: 1, maxLength: 16000 }), nextSteps: Type.Optional(nextStepsSchema) }, strict)),
 		/** Only settled outcomes have canonical evidence. */
@@ -39,7 +41,7 @@ export function checkSourceCheck(check: SourceCheck): void {
 	const ids = new Set<string>();
 	for (const [index, attempt] of check.attempts.entries()) {
 		const settled = attempt.state === "passed" || attempt.state === "failed";
-		if (ids.has(attempt.id) || !validSourceSnapshot(attempt.snapshot)
+		if (ids.has(attempt.id) || !validSourceSnapshot(attempt.snapshot) || attempt.reported !== undefined && !attempt.reported.trim()
 			|| attempt.state === "checking" && index !== check.attempts.length - 1
 			|| settled && (!attempt.result || attempt.result.passed !== (attempt.state === "passed"))
 			|| settled !== (attempt.evidence.length > 0)

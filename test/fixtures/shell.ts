@@ -32,7 +32,7 @@ export const modalWords = (screen: string) => screen.split("\n").map((line) => l
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 export async function until(check: () => boolean, message = "condition") { for (let i = 0; i < 200; i++) { if (check()) return; await tick(); } throw new Error(`Timed out waiting for ${message}`); }
 
-export async function harness(t: TestContext, { editor = false, editorName = "fixture", bufferState = true, separateHome = false, mode = "tui" as "tui" | "rpc", pairOn = true, place = "work", overview = false, selection = "1", approved = ["1", "2"], style = true, seed = true, startPair = false, extensions = [] as ExtensionFactory[], permissionConfig = { askEdits: "never", askTools: "never", showDiffs: false } as UnifiedPermissionConfig,
+export async function harness(t: TestContext, { editor = false, editorName = "fixture", bufferState = true, separateHome = false, trusted = true, mode = "tui" as "tui" | "rpc", pairOn = true, place = "work", overview = false, selection = "1", approved = ["1", "2"], style = true, seed = true, startPair = false, fixtureModel = true, extensions = [] as ExtensionFactory[], permissionConfig = { askEdits: "never", askTools: "never", showDiffs: false } as UnifiedPermissionConfig,
 	/** A cold restart: a new Pi process on a closed harness's project, with a fresh runtime, session file and store. It seeds nothing and opens on Home. */
 	reopen = undefined as { cwd: string; planId?: string; workId?: string } | undefined } = {}) {
 	const cwd = reopen?.cwd ?? mkdtempSync(join(tmpdir(), "pair-shell-"));
@@ -67,7 +67,7 @@ export async function harness(t: TestContext, { editor = false, editorName = "fi
 	const manager = SessionManager.create(cwd, join(home, "sessions"));
 	manager.appendCustomEntry("pi-pair", { ...(seed && !reopen ? { subject: workId || planId, selection } : {}) });
 	type Step = any[] | ((signal?: AbortSignal) => Promise<any[]>);
-	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, bridgeGate: async (_method: string, _args: any) => {}, bufferReply: undefined as Record<string, unknown> | undefined, dirty: false, contracts: [] as string[], seen: [] as number[], tools: [] as string[][], views: [] as [string, any][], focus: [] as boolean[], connections: 0, disconnects: 0, editorText: "", renders: 0, nativeOverlay: false, workingMessage: undefined as string | undefined };
+	const state = { script: [] as Step[], gate: async (_name: string, _input: any) => {}, bridgeGate: async (_method: string, _args: any) => {}, bufferReply: undefined as Record<string, unknown> | undefined, dirty: false, contracts: [] as string[], seen: [] as number[], tools: [] as string[][], views: [] as [string, any][], focus: [] as boolean[], connections: 0, disconnects: 0, editorText: "", renders: 0, nativeOverlay: false, workingMessage: undefined as string | undefined, customOptions: [] as Parameters<ExtensionUIContext["custom"]>[1][] };
 	const notices: string[] = [], errors: unknown[] = [], widgets = new Map<string, unknown>(), statuses = new Map<string, string>();
 	const ok = { ok: true };
 	let ready = () => {};
@@ -115,7 +115,7 @@ export async function harness(t: TestContext, { editor = false, editorName = "fi
 		doRender() { screenLines = compose(screen.terminal.columns); },
 		getPrimaryScrollView: () => transcript, getMountedRoots: () => [nativeRoot], isOverlayFocused: () => state.nativeOverlay, compositeOverlays: (lines: string[], width: number) => { const overlay = comp?.render(width) ?? []; chatHeight = overlay.length || viewport; return overlay.length ? [...overlay, ...lines.slice(overlay.length)] : lines; }, get currentLayout() { return { lines: layout }; }, dispatchMouseToLayout() {}, applySelection: (lines: string[]) => lines,
 		showOverlay(component: Component) { comp = component; let removed = false; hidden = false; return { hide() { removed = true; hidden = true; }, setHidden(value: boolean) { hidden = removed || value; }, isHidden: () => hidden, isFocused: () => false, getBounds: () => undefined, focus() {}, unfocus() {} }; } };
-	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
+	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } }, { projectTrusted: trusted });
 	const agentDir = join(home, "agent");
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	mkdirSync(join(agentDir, "extensions/pi-pair"), { recursive: true });
@@ -125,7 +125,7 @@ export async function harness(t: TestContext, { editor = false, editorName = "fi
 			noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, agentsFilesOverride: () => ({ agentsFiles: [] }),
 			extensionFactories: [...extensions, (pi) => {
 				pair(pi);
-				contractModel(pi, async (messages, signal, tools) => {
+				if (fixtureModel) contractModel(pi, async (messages, signal, tools) => {
 					state.tools.push(tools); state.seen.push(messages.length); // The request in force: its brief follows the user's message, so it is the latest user-role text; the standing rules and the request itself come with it.
 					const users = messages.filter((message: any) => message.role === "user"), contract = users.length ? textOf(users.at(-1)) : undefined, asked = users.length > 1 ? textOf(users.at(-2)) : "";
 					if (contract?.startsWith("Pair request ")) state.contracts.push(/chose Check my changes/.test(contract) ? contract : `${contract}\n\n${asked}\n\n${RULES}`);
@@ -136,7 +136,7 @@ export async function harness(t: TestContext, { editor = false, editorName = "fi
 		} });
 		const result = await createAgentSessionFromServices({ services, sessionManager, sessionStartEvent, thinkingLevel: "off" });
 		result.extensionsResult.runtime.flagValues.set("pair", startPair);
-		await result.session.setModel(result.session.modelRuntime.getModels("pair-fixture").find((model) => model.id === "fixture")!);
+		if (fixtureModel) await result.session.setModel(result.session.modelRuntime.getModels("pair-fixture").find((model) => model.id === "fixture")!);
 		return { ...result, services, diagnostics: services.diagnostics };
 	};
 	const runtime = await createAgentSessionRuntime(createRuntime, { cwd, agentDir, sessionManager: manager });
@@ -157,7 +157,8 @@ export async function harness(t: TestContext, { editor = false, editorName = "fi
 					if (nativeEditor) { (nativeEditor as CustomEditor).setWorkingStatusIndicator(working); editorHost.addChild(nativeEditor); }
 				},
 				select: async () => undefined, input: async () => undefined,
-				custom: (factory: any) => new Promise((resolve) => {
+				custom: (factory: any, options: Parameters<ExtensionUIContext["custom"]>[1]) => new Promise((resolve) => {
+					state.customOptions.push(options);
 					let ended = false;
 					const done = (value: unknown) => { ended = true; dialog = undefined; finishDialog = undefined; resolve(value); };
 					finishDialog = () => done(undefined);
@@ -212,8 +213,16 @@ export async function harness(t: TestContext, { editor = false, editorName = "fi
 		async say(message: string, ...script: Step[]) { state.script = script; await session.prompt(message); await h.turn(); },
 		click(label: string, last = false) {
 			const lines = draw().map(stripTerminalSequences), top = headerRows(lines), find = (text: string) => lines.flatMap((line, y) => y >= top && line.includes(text) ? [{ y, x: line.indexOf(text) + Math.max(0, Math.min(2, text.length - 1)) }] : []);
-			// Task rows read "1 First"; older tests still name them with the previous two-space gap.
-			let hits = find(label); if (!hits.length) hits = find(label.replace(/\b(\d+) {2}(?=\S)/g, "$1 "));
+			// Prefer a painted choice to the same words in prose or the dimmed page.
+			const lower = label.toLowerCase();
+			const choices = (caption: string) => [...find(`○ ${caption}  `), ...find(`● ${caption}  `)].sort((a, b) => a.y - b.y);
+			let hits = choices(label);
+			if (!hits.length) hits = choices(lower);
+			if (!hits.length) hits = find(label + "  ");
+			if (!hits.length) hits = find(lower + "  ");
+			if (!hits.length) hits = find(label);
+			if (!hits.length) hits = find(label.toLowerCase());
+			if (!hits.length) hits = find(label.replace(/\b(\d+) {2}(?=\S)/g, "$1 "));
 			const at = last ? hits.at(-1) : hits[0];
 			if (!at) throw new Error(`No visible ${label}:\n${lines.join("\n")}`);
 			comp?.handleMouse?.({ type: "click", button: "left", ...at } as TuiMouseEvent);

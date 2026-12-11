@@ -60,6 +60,18 @@ export function modalBox(p: Paint, body: Sheet, width: number, opts: { title?: s
 	foot.add([bottom]);
 	return sheet;
 }
+// Center the first frame, then let only its bottom edge move. A resize starts fresh.
+const placements = new WeakMap<object, { width: number; top: number; rows: number; row?: number }>();
+export function modalPlacement(owner: object, width: number, top: number, rows: number) {
+	rows = Math.max(0, Math.floor(rows));
+	const previous = placements.get(owner);
+	const frame = previous?.width === width && previous.top === top && previous.rows === rows ? previous : { width, top, rows, row: undefined };
+	placements.set(owner, frame);
+	return {
+		maxHeight: top + rows - (frame.row ?? top),
+		row(height: number) { return frame.row ??= top + Math.max(0, Math.floor((rows - height) / 2)); },
+	};
+}
 // A controller keeps its frame when its content shrinks; a resize starts a fresh measurement.
 const frameSizes = new WeakMap<object, { width: number; available: number; height: number }>();
 export function modalViewport(p: Paint, card: Sheet, width: number, maxHeight: number, state: ViewportState,

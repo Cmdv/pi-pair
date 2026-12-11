@@ -3,7 +3,7 @@ import { truncateToWidth } from "@earendil-works/pi-tui";
 import { fitTo, safeText, W, wrap, type Paint } from "../theme/paint.ts";
 
 /** WIDTH widens a chip so a list of choices lines up; ALT gives it the list's alternate fill. */
-export type Chip = { label: string; focused?: boolean; selected?: boolean; disabled?: boolean; danger?: boolean; ready?: boolean; keyAt?: number; prefixKey?: string; width?: number; alt?: boolean };
+export type Chip = { label: string; verbatim?: boolean; focused?: boolean; selected?: boolean; disabled?: boolean; danger?: boolean; ready?: boolean; keyAt?: number; prefixKey?: string; width?: number; alt?: boolean };
 /** The rulebook's filled chip: a focus cell (an amber ▏ while focused), the label and one more cell of fill.
  * Unfocused labels use the quieter button text; focus adds the lighter fill and bold control text. Chosen is the blue
  * fill with blue bold text, unavailable keeps the fill with dim text and no key, and destructive text is red.
@@ -14,7 +14,9 @@ export function filledChip(p: Paint, item: Chip, maxWidth: number, maxLines = 1)
 	const ready = p.active && item.ready && !item.disabled && !item.danger && item.selected === undefined;
 	const tone = item.disabled ? "dim" : item.danger ? "danger" : selected ? "selection" : ready ? "readyText" : focused ? "controlText" : "buttonText";
 	const ink = (text: string) => text ? p.fg(tone, focused || chosen ? p.bold(text) : text) : "";
-	const label = safeText(item.label).replace(/\s+/g, " "), at = item.disabled ? undefined : item.keyAt;
+	// Casing is paint only: shortcuts, action identity and case-sensitive content stay intact.
+	const text = safeText(item.label).replace(/\s+/g, " ");
+	const label = item.verbatim || item.prefixKey?.startsWith("⇧") ? text : text.toLowerCase(), at = item.disabled ? undefined : item.keyAt;
 	const key = (text: string) => ready ? p.fg("readyKey", text) : p.bold(p.fg("key", text));
 	const word = at !== undefined && at >= 0 && at < label.length && p.active ? ink(label.slice(0, at)) + key(label[at]) + ink(label.slice(at + 1)) : ink(label);
 	const prefix = (item.selected !== undefined ? ink(selected ? "● " : "○ ") : "") + (item.prefixKey && !item.disabled ? `${key(item.prefixKey)} ` : "");

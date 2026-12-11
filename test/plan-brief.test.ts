@@ -16,16 +16,16 @@ test("b opens a live Markdown brief reader from an offscreen control, with bound
 		research: "## Evidence\n\n**Saved finding**\n\n" + Array.from({ length: 50 }, (_, i) => `- Research item ${i}`).join("\n"),
 	}));
 	h.click("1  First"); const before = structuredClone(h.snapshot()), session = h.session.sessionManager.getSessionFile();
-	assert.doesNotMatch(h.text(), /Bold outcome|Show brief/, "the control scrolls with the task, but its shortcut stays available");
+	assert.doesNotMatch(h.text(), /Bold outcome|show brief/, "the control scrolls with the task, but its shortcut stays available");
 	h.key("b"); assert.match(h.text(), /Bold outcome/); assert.doesNotMatch(h.text(), /\*\*Bold outcome\*\*|## Delivery|`inline code`/);
-	assert.match(h.text(), /↓ more · \d+%/); assert.match(h.text(), /Close/);
+	assert.match(h.text(), /↓ more · \d+%/); assert.match(h.text(), /close/);
 	h.key("\x1b[6~"); assert.match(h.text(), /↑ more/);
 	h.key("\x1b[F"); assert.match(h.text(), /Brief item 89/); assert.match(h.text(), /↑ more · 100%/); assert.doesNotMatch(h.text(), /↓ more/);
 	h.key(KEY.right); assert.match(h.text(), /Saved finding/); assert.doesNotMatch(h.text(), /\*\*Saved finding\*\*|Brief item/);
 	for (const [width, height] of [[120, 40], [80, 30], [38, 12]]) {
 		h.resize(height); const lines = h.draw(width);
 		assert.ok(lines.length <= height && lines.every((line) => visibleWidth(line) <= width), `${width}×${height}`);
-		assert.match(text(lines), /Close/);
+		assert.match(text(lines), /close/);
 	}
 	h.resize(30); h.draw(80); h.key(KEY.left); assert.match(h.text(), /Bold outcome/);
 	h.key(KEY.enter); assert.doesNotMatch(h.text(), /Bold outcome/); assert.deepEqual(h.snapshot(), before);
@@ -35,12 +35,12 @@ test("b opens a live Markdown brief reader from an offscreen control, with bound
 
 test("the brief block has no raw brief, keeps b and a separate from saved answers, and shows Accepted", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
-	assert.match(h.text(), /Brief · 1 section\s+Research · 1 note\b/); assert.match(h.text(), /Show brief\s+Accept/);
+	assert.match(h.text(), /Brief · 1 section\s+Research · 1 note\b/); assert.match(h.text(), /show brief\s+accept/);
 	assert.doesNotMatch(h.text(), /Implementation brief|Done when: the task is complete/);
 	h.key("?"); assert.match(h.text(), /All submitted/); h.key(KEY.esc);
 	h.key("a"); await until(() => approved(h.plan().tasks[0]), "explicit acceptance"); assert.match(h.text(), /✓ Accepted/);
 	h.key("b"); assert.match(h.text(), /Done when/);
-	const bounds = () => { const rows = h.draw().map(stripTerminalSequences); return [rows.findIndex(row => /╭.*Task 1/.test(row)), rows.findIndex(row => /\bClose\b/.test(row))]; };
+	const bounds = () => { const rows = h.draw().map(stripTerminalSequences); return [rows.findIndex(row => /╭.*Task 1/.test(row)), rows.findIndex(row => /\bclose\b/.test(row))]; };
 	const frame = bounds(); assert.ok(frame[0] >= 0 && frame[1] > frame[0]);
 	h.key(KEY.right); assert.deepEqual(bounds(), frame, "Research keeps the original frame and Close");
 	h.key(KEY.left); assert.deepEqual(bounds(), frame, "Brief returns without resizing"); h.key(KEY.esc);
@@ -53,7 +53,7 @@ test("unavailable Accept remains visible, explains a, and never changes the save
 		if (state === "pending") await h.edit((store) => store.answerPlanQuestions(planToken(store.inspect()!.plans[h.planId!]), "1", { Q1: "changed" }));
 		else await savePlan(h, (plan) => writeTask(plan, "1", state === "brief" ? { brief: "" } : state === "task" ? { text: "" } : { questions: [{ q: "Required decision?", options: ["Yes", "No"] }] }));
 		const reason = state === "brief" ? /once the brief is written/ : state === "questions" ? /once 1 question is answered and submitted/ : state === "pending" ? /once you submit 1 answer/ : /once the task is drafted/;
-		assert.match(h.text().replace(/\s+/g, " "), reason); assert.match(h.text(), /Accept/);
+		assert.match(h.text().replace(/\s+/g, " "), reason); assert.match(h.text(), /accept/);
 		const before = structuredClone(h.snapshot()); h.key("a");
 		assert.match(h.text().replace(/\s+/g, " "), /Accept is available/); assert.deepEqual(h.snapshot(), before);
 		assert.equal(h.state.contracts.length, 0); assert.equal(h.plan().tasks[0].approved, undefined);

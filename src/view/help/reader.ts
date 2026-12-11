@@ -9,7 +9,7 @@ import type { Ctx, Rect } from "../shell/state.ts";
 import { helpSections, type HelpContext, type HelpSection } from "./content.ts";
 import { renderHelpExample } from "./examples.ts";
 
-export const HELP_ENTRY = "+ Help";
+export const HELP_ENTRY = "+ help";
 export const isHelpKey = (data: string, printable = true) => printable && (["+", "shift++", "shift+="] as const).some(key => matchesKey(data, key)) || matchesKey(data, "alt+h") || matchesKey(data, "f1");
 export type HelpReader = {
 	context: HelpContext; sections: readonly HelpSection[]; section: number; focus: "sections" | "reader" | "close";
@@ -58,7 +58,7 @@ export function helpMouse(reader: HelpReader, event: TuiMouseEvent): boolean {
 /** Right-aligned footer target, also used by Pi's real native viewport footer. */
 export function helpEntry(c: Pick<Ctx, "t" | "w">, y: number): { text: string; rect: Rect } {
 	const label = c.w >= W(HELP_ENTRY) + 2 ? HELP_ENTRY : "+", w = Math.min(c.w, W(label) + 2), x = Math.max(0, c.w - w);
-	const p = painter(c.t, true, "settings"), text = `${p.bold(p.fg("key", "+"))}${label === HELP_ENTRY ? ` ${c.t.fg("accent", "Help")}` : ""}`;
+	const p = painter(c.t, true, "settings"), text = `${p.bold(p.fg("key", "+"))}${label === HELP_ENTRY ? ` ${c.t.fg("accent", "help")}` : ""}`;
 	return { text: fitTo(` ${text} `, w), rect: { id: "utility:help", x, y, w, h: 1, region: "place", key: "+", mouseOnly: true } };
 }
 export function helpFrame(c: Pick<Ctx, "s" | "t" | "w">, rows: number): string[] {

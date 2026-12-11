@@ -13,7 +13,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: hidden shuffle
 	await h.say("Prepare the application question", [call("question", "pair_lesson", { action: "question", question: draft })], []);
 	const check = structuredClone(e.step().check!); assert.equal(check.options.length, 3); assert.equal(new Set(check.options.map((option) => option.id)).size, 3);
 	assert.doesNotMatch(JSON.stringify(h.result("question").content), /KEY_|"correct"|recommended/); assert.doesNotMatch(h.state.contracts.at(-1)!, /KEY_|"correct"/);
-	e.answer(); assert.match(h.text(), /Choose answer/); assert.doesNotMatch(h.text(), /KEY_|recommended|Other…|Submit answer/);
+	e.answer(); assert.match(h.text(), /choose answer/); assert.doesNotMatch(h.text(), /KEY_|recommended|other…|submit answer/);
 	for (const width of [80, 130, 200]) { assert.ok(h.draw(width).every((line) => visibleWidth(line) === width)); assert.equal(e.step().check!.attempt, undefined); }
 	h.click("Choose answer", true); h.key(KEY.down); assert.equal(e.step().check!.attempt, undefined); h.key(KEY.esc);
 	assert.deepEqual(e.step().check, check); assert.match(h.text(), /Lessons[\s\S]*0\/2 done/); e.answer();
@@ -33,7 +33,7 @@ for (const driver of ["user", "model"] as const) test(`${driver}: hidden shuffle
 	assert.equal(e.record().history.filter((row) => row.id === `${check.id}:answer`).length, 1); assert.equal(e.record().history.filter((row) => row.id === `${check.id}:continue`).length, 1);
 	assert.equal(Object.values(e.record().evidence).filter((entry) => entry.kind === "question").length, 1); assert.deepEqual(e.work().cards, {}); assert.deepEqual(h.snapshot().works[b.id], b);
 	h.key(KEY.esc); h.click("2  Explain the repair"); await submit(e); assert.equal(e.path()!.position, 1);
-	h.click("Next lesson", true); await h.turn(); assert.equal(e.path()!.position, 2); assert.equal(e.record().status, "open"); assert.equal(e.record().completedTasks, undefined);
+	h.click("Return to task review", true); await h.turn(); assert.equal(e.path()!.position, 2); assert.equal(e.record().status, "open"); assert.equal(e.record().completedTasks, undefined);
 	assert.doesNotMatch(h.text(), /Finish the Plan\?/); assert.deepEqual(e.path()!.steps[0].check, { ...saved, continued: true }); assert.deepEqual(h.errors, []);
 });
 test("an incorrect answer retains feedback and order without inserting a review or advancing", async (t) => {
@@ -41,12 +41,12 @@ test("an incorrect answer retains feedback and order without inserting a review 
 	const order = e.path()!.steps.map((step) => step.id), requests = h.state.contracts.length, check = structuredClone(await submit(e, false));
 	assert.equal(e.path()!.position, 0); assert.deepEqual(e.path()!.steps.map((step) => step.id), order); assert.ok(e.path()!.steps.every((step) => !step.review)); assert.equal(h.state.contracts.length, requests);
 	assert.equal(memoryEvidence(e.work(), e.task).find((entry) => entry.kind === "question")!.outcome, "difficulty"); assert.match(h.text(), /KEY_WRONG|KEY_OTHER/);
-	assert.match(chatText(h), /Next lesson/, "feedback remains visible and advancing is a separate action");
+	assert.match(chatText(h), /next lesson/, "feedback remains visible and advancing is a separate action");
 	await h.say("Let me answer again", [call("again", "pair_lesson", { action: "question", question: draft })], []); assert.ok(h.result("again")?.isError); assert.deepEqual(e.step().check, check);
 	h.state.script = [[]]; h.click("Next lesson", true); await h.turn(); assert.equal(e.path()!.position, 1); assert.deepEqual(e.path()!.steps.map((step) => step.id), order);
 	await e.save((work) => teachStep(work, e.task, e.path()!.revision, e.step().id, [{ title: "Repair", body: "Rebinding never changes the old value." }]) as WorkView);
 	await e.save((work) => questionStep(work, e.task, e.path()!.revision, e.step().id, draft) as WorkView);
-	await submit(e, false); assert.equal(e.path()!.position, 1); h.click("Next lesson", true); await h.turn(); assert.equal(e.path()!.position, 2); assert.deepEqual(h.errors, []);
+	await submit(e, false); assert.equal(e.path()!.position, 1); h.click("Return to task review", true); await h.turn(); assert.equal(e.path()!.position, 2); assert.deepEqual(h.errors, []);
 });
 test("explicit Next retains an already-saved review without inserting another", async (t) => {
 	const e = await learning(t), { h } = e; await prepare(e);
@@ -77,9 +77,9 @@ test("checked-origin completion cannot turn into reading after a profile switch;
 test("a Lesson opens its first saved Step, not its unread Question; arrows select in place", async (t) => {
 	const e = await learning(t), { h } = e; await prepare(e); e.go("Open step");
 	assert.match(h.text(), /Assignment changes the left-hand binding/); assert.doesNotMatch(h.text(), /→ Cards|Choose answer/);
-	h.key(">"); assert.match(h.text(), /Choose answer/); h.key(">"); assert.match(h.text(), /Choose answer/);
-	h.key("<"); assert.match(h.text(), /Assignment changes the left-hand binding/); h.key(KEY.down); assert.match(h.text(), /Choose answer/);
-	h.key(KEY.esc); assert.match(h.text(), /Lessons[\s\S]*0\/2 done/); h.key(KEY.enter); assert.match(h.text(), /Choose answer/, "reopen restores the chosen Step"); assert.equal(e.step().check!.attempt, undefined);
+	h.key(">"); assert.match(h.text(), /choose answer/); h.key(">"); assert.match(h.text(), /choose answer/);
+	h.key("<"); assert.match(h.text(), /Assignment changes the left-hand binding/); h.key(KEY.down); assert.match(h.text(), /choose answer/);
+	h.key(KEY.esc); assert.match(h.text(), /Lessons[\s\S]*0\/2 done/); h.key(KEY.enter); assert.match(h.text(), /choose answer/, "reopen restores the chosen Step"); assert.equal(e.step().check!.attempt, undefined);
 });
 test("Esc returns directly to Task without advancing a submitted Question", async (t) => {
 	const e = await learning(t), { h } = e; await prepare(e); await submit(e); h.key(KEY.esc);

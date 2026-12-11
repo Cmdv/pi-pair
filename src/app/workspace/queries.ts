@@ -10,6 +10,7 @@ import type { Entry } from "../../core/storage/catalog.ts";
 import { openGlobalWorkspaceReader } from "../../core/storage/global/connection.ts";
 import { lastSession as readLastSession, type SessionOwner, type SessionReference } from "../../core/storage/global/sessions.ts";
 import { listGlobalProjects, type GlobalProject } from "../../core/storage/global/catalog.ts";
+import { assertGlobalProject } from "../../core/storage/global/project.ts";
 import { planTalkPage, readCardsPage, readReview, reviewPage, type Page } from "../../core/storage/sqlite/read.ts";
 import { catalogPage } from "../../core/storage/sqlite/catalog.ts";
 import { readSqliteWorkspace } from "../../core/storage/sqlite/snapshot.ts";
@@ -29,7 +30,10 @@ export function lastSession(cwd: string, owner: SessionOwner): SessionReference 
 export function globalProjects(cwd: string): GlobalProject[] {
 	const location = activeProject(cwd); if (!location) return [];
 	const reader = openGlobalWorkspaceReader(location.agentDirectory); if (!reader) return [];
-	try { return reader.snapshot(listGlobalProjects); } finally { reader.close(); }
+	try { return reader.snapshot((db) => {
+		assertGlobalProject(db, location.projectId, location.project, true);
+		return listGlobalProjects(db);
+	}); } finally { reader.close(); }
 }
 /** Cross-project presentation only. No location is registered and no write authority is returned. */
 export function projectEntries(cwd: string, selection: "all" | string): Entry[] {
@@ -81,6 +85,8 @@ export const snapshot = (cwd: string): Workspace | undefined => {
 	if (!frame.snapshots.has(cwd)) frame.snapshots.set(cwd, repository(cwd).inspect({ presentation: true }));
 	return frame.snapshots.get(cwd);
 };
+/** A cheap freshness key for the library under Pi's prompt or dialog; never execution authority. */
+export const catalogStamp = (cwd: string) => repository(cwd).catalogStamp();
 export function entries(cwd: string): Entry[] {
 	if (!frame) return readEntries(cwd);
 	if (!frame.catalogs.has(cwd)) frame.catalogs.set(cwd, readEntries(cwd));
@@ -89,10 +95,11 @@ export function entries(cwd: string): Entry[] {
 function readEntries(cwd: string): Entry[] {
 	const reader = readerFor(cwd); if (!reader) return [];
 	try { return reader.snapshot((db) => {
-		const result: Entry[] = [];
+		const location = activeProject(cwd), result: Entry[] = [];
+		if (location) assertGlobalProject(db, location.projectId, location.project, true);
 		for (const kind of ["plan", "work"] as const) {
 			let after: string | undefined;
-			do { const page = catalogPage(db, kind, { after, limit: 200, projectId: activeProject(cwd)?.projectId }); result.push(...page.items); after = page.next; } while (after !== undefined);
+			do { const page = catalogPage(db, kind, { after, limit: 200, projectId: location?.projectId }); result.push(...page.items); after = page.next; } while (after !== undefined);
 		}
 		return result;
 	}); } finally { reader.close(); }

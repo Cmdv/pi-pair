@@ -10,12 +10,13 @@ import { fitTo, safeText, spread, wrap } from "../../theme/paint.ts";
 import { contentViewport, modalBox } from "../modal-frame.ts";
 import { Sheet, hot } from "../sheet.ts";
 import { dialogHint, dialogRow } from "../dialog.ts";
-import { reviewText } from "./text.ts";
+import { countLabel, reviewText } from "./text.ts";
 import type { Ctx } from "../../shell/state.ts";
 
 type FileRow = { path: string; records: DiffFile[] };
 type Options = {
 	files: DiffFile[]; request: number; task: string | null; partial: boolean;
+	title?: string; compactTitle?: string; comparison?: string; editorExpected?: boolean;
 	/** In Interval, the tick means this exact overview was displayed, not that its edits were approved. */
 	viewed?: Set<string>; marks?: Set<string>; approved?: Set<string>; missing?: ReadonlySet<string>; scope?: string; notice?: string; handbacks?(): void;
 	/** Sidebar diffs are explicitly shown, never opened just by selecting a file. */ manual?: boolean;
@@ -74,7 +75,7 @@ export function reviewNavigator(options: Options) {
 					if (!live() || next.revision !== revision) continue;
 					const file = next.file;
 					if (!file || file.unavailable || file.before === file.after || options.missing?.has(file.path) || !connection || connection.signal.aborted || !connection.capabilities.has("diff") || !connection.capabilities.has("diff_close")) {
-						model.mode = "local"; model.status = file?.unavailable ?? (file && file.before === file.after ? "No net change since the first recorded version." : file && options.missing?.has(file.path) ? "Current file missing · viewing the recorded diff in Pair." : `${editorProblem(editor, "The diff preview is unavailable.")} Enter views this diff in Pair.`);
+						model.mode = "local"; model.status = file?.unavailable ?? (file && file.before === file.after ? "Recorded before/after text is identical." : file && options.missing?.has(file.path) ? "Current file missing · viewing the recorded diff in Pair." : !connection && !options.editorExpected ? "Review inline in Pair · PgUp/PgDn scroll the diff." : `${editorProblem(editor, "The diff preview is unavailable.")} Review inline in Pair · PgUp/PgDn scroll the diff.`);
 						if ((next.focus || options.manual) && file && !file.unavailable) { model.reader = true; displayed(file); }
 						continue;
 					}
@@ -104,8 +105,9 @@ export function reviewNavigator(options: Options) {
 		}
 	}
 	const model = {
-		kind: "review" as const, overview: !!options.viewed, title: options.scope ? `Review changes · ${options.scope}` : "Review changes", files, reviewed, comparisons,
-		scope: `${options.scope ?? "Current conversation"} / ${options.task ?? "this Work"}${options.partial ? " · partial request" : ""}`, valid: options.current,
+		kind: "review" as const, overview: !!options.viewed, title: options.title ?? (options.scope ? `Review changes · ${options.scope}` : "Review changes"), files, reviewed, comparisons,
+		comparison: options.comparison ?? "Recorded before → model result · this interval", compactTitle: options.compactTitle,
+		scope: options.comparison ?? `${options.scope ?? "Current conversation"} / ${options.task ?? "this Work"}${options.partial ? " · partial request" : ""}`, valid: options.current,
 		notice: notice(), missing: options.missing ?? new Set<string>(), handbacks: options.handbacks, handback: options.handback,
 		selected: files.length ? 0 : -1, top: 0, rows: 1, detailTop: 0, detailEnd: 0, detailRows: 1,
 		query: "", typing: false, unreviewed: false, pane: "files" as "files" | "details",
@@ -131,8 +133,8 @@ export function reviewNavigator(options: Options) {
 			model.selected = files.findIndex((row) => row.path === selectedPath);
 			const visible = model.visible();
 			if (!visible.includes(model.selected)) model.selected = visible[0] ?? -1;
-			model.title = options.scope ? `Review changes · ${options.scope}` : "Review changes";
-			model.scope = `${options.scope ?? "Current conversation"} / ${options.task ?? "this Work"}${options.partial ? " · partial request" : ""}`;
+			model.title = options.title ?? (options.scope ? `Review changes · ${options.scope}` : "Review changes");
+			model.scope = options.comparison ?? `${options.scope ?? "Current conversation"} / ${options.task ?? "this Work"}${options.partial ? " · partial request" : ""}`;
 			model.notice = notice(); model.missing = options.missing ?? new Set<string>();
 		},
 		visible() {
@@ -205,7 +207,10 @@ export function reviewNavigator(options: Options) {
 		text() { return text.text(options.manual ? model.active : model.file()); },
 		lines(c: Ctx, width: number) {
 			const file = options.manual ? model.active : model.file();
-			return [...(file && model.missing.has(file.path) ? wrap(c.p.fg("warning", "Current file missing. This is the recorded diff, not a reconstructed file."), width) : []), ...text.lines(file, c, width)];
+			const count = model.files[model.selected]?.records.length ?? 0;
+			return [...wrap(c.p.fg("dim", `${model.comparison} · ${file ? countLabel(file) : ""}${count > 1 ? ` · comparison ${(model.comparisons.get(model.selected) ?? 0) + 1}/${count}` : ""} · PgUp/PgDn scroll`), width),
+				...(options.comparison && file?.why ? wrap(c.p.fg("muted", safeText(file.why)), width) : []),
+				...(file && model.missing.has(file.path) ? wrap(c.p.fg("warning", "Current file missing. This is the recorded diff, not a reconstructed file."), width) : []), ...text.lines(file, c, width)];
 		},
 		close() { if (closed) return; closed = true; pending = undefined; if (!running) void release().catch((error) => warn(`Could not close the review preview: ${String(error)}`)); },
 	};
@@ -225,6 +230,12 @@ export function reviewKey(m: Review, data: string, close: () => void) {
 	if (data === "e") { m.handbacks?.(); return; }
 	if (matchesKey(data, Key.left) || matchesKey(data, Key.right)) {
 		(matchesKey(data, Key.left) ? m.handback?.older : m.handback?.newer)?.(); return;
+	}
+	if ((data === "[" || data === "]") && (m.files[m.selected]?.records.length ?? 0) > 1) {
+		const count = m.files[m.selected].records.length, reading = m.reader;
+		m.select(m.selected, ((m.comparisons.get(m.selected) ?? 0) + (data === "[" ? count - 1 : 1)) % count);
+		if (reading && m.overview) m.open();
+		return;
 	}
 	if (m.reader) {
 		if (matchesKey(data, Key.escape)) { if (m.overview) m.hide(); else m.reader = false; return; }
@@ -259,28 +270,32 @@ export function reviewCard(c: Ctx, m: Review, width: number, maxH: number, close
 	const file = m.file(), selected = m.files[m.selected], visible = m.visible();
 	// Leave room for headings/details, but do not stretch a two-file review into a screen of blank rows.
 	const h = Math.max(1, Math.min(maxH, m.reader ? maxH : Math.max(4, visible.length) + 14));
-	const title = `${width < 60 ? m.title.replace("Review changes · ", "") : m.title}${m.handback ? ` · ${m.handback.index + 1}/${m.handback.total}` : ""}`;
-	const frame = () => modalBox(p, sheet, width, { title: ` ${p.bold(p.fg("pageHeading", truncateToWidth(title, width - 6)))} `, right: dialogHint(c) });
+	// If optional header rows cannot fit, keep an explicit local baseline in the frame itself.
+	const heading = h < 9 ? m.compactTitle ?? m.title : m.title;
+	const title = `${width < 60 ? heading.replace("Review changes · ", "") : heading}${m.handback ? ` · ${m.handback.index + 1}/${m.handback.total}` : ""}`;
 	const back = m.reader || m.overview && m.showing;
-	sheet.fixed = dialogRow(c, [back ? "Back" : "Close"], -1, width - 2);
-	sheet.fixed.rects[0].act = () => { if (!back) close(); else if (m.overview) m.hide(); else m.reader = false; };
-	const filterLabel = m.unreviewed ? m.overview ? "Not viewed yet" : "Unreviewed" : "All recorded";
-	const header = [line(p.fg("muted", m.overview ? `${m.files.length} files · ${m.reviewed.size} viewed` : `${m.files.length} files · ${m.files.reduce((n, row) => n + row.records.length, 0)} diffs · ${m.reviewed.size} reviewed`)),
-		...(m.files.length && m.notice ? wrap(p.fg("muted", safeText(m.notice)), w).map(line) : []),
-		line(p.fg("dim", m.query || m.typing ? `Filter: ${safeText(m.query)}${m.typing ? "█" : ""} · ${filterLabel}`
-			: `${safeText(m.scope)} · ${filterLabel}`))];
+	const frame = () => modalBox(p, sheet, width, { title: ` ${p.bold(p.fg("pageHeading", truncateToWidth(title, width - 6)))} `, right: dialogHint(c, back ? "back" : "cancels") });
+	if (!back) {
+		sheet.fixed = dialogRow(c, ["Close"], -1, width - 2);
+		sheet.fixed.rects[0].act = close;
+	}
+	const filterLabel = m.unreviewed ? m.overview ? "Not viewed yet" : "Unreviewed" : "All files";
+	const header = [line(p.fg("dim", m.query || m.typing ? `Filter: ${safeText(m.query)}${m.typing ? "█" : ""} · ${filterLabel}`
+			: `${safeText(m.scope)} · ${filterLabel}`)),
+		line(p.fg("muted", m.overview ? `${m.files.length} files · ${m.reviewed.size} viewed` : `${m.files.length} files · ${m.files.reduce((n, row) => n + row.records.length, 0)} diffs · ${m.reviewed.size} reviewed`)),
+		...(m.files.length && m.notice ? wrap(p.fg("muted", safeText(m.notice)), w).map(line) : [])];
 	// Borders and actions stay pinned; shrink optional chrome before content.
 	const toolbar = new Sheet();
 	if (m.handbacks && h >= 6) {
 		let x = 1, text = "";
-		for (const [id, label, act] of [["older", "← Older", m.handback?.older], ["handbacks", "Earlier handbacks", m.handbacks], ["newer", "Newer →", m.handback?.newer]] as const) {
+		for (const [id, label, act] of [["older", "← older", m.handback?.older], ["handbacks", "earlier handbacks", m.handbacks], ["newer", "newer →", m.handback?.newer]] as const) {
 			text += (id === "handbacks" ? hot(c, label, 0) : p.fg(act ? "accent" : "dim", label)) + " ";
 			if (act) toolbar.place(`review:${id}`, 0, x, label.length, 1, act);
 			x += label.length + 1;
 		}
 		toolbar.lines = [line(text)];
 	}
-	const innerH = h - 4 - toolbar.lines.length; // two borders, divider, Close/Back
+	const innerH = h - 2 - (sheet.fixed ? 2 : 0) - toolbar.lines.length; // Borders, plus the divider and Close row when present.
 	const head = header.slice(0, Math.max(0, innerH - 3)), room = Math.max(1, innerH - head.length);
 	sheet.sticky = [...toolbar.lines, ...head]; sheet.stickyRects = toolbar.rects;
 	if (m.reader) {
@@ -298,7 +313,7 @@ export function reviewCard(c: Ctx, m: Review, width: number, maxH: number, close
 		const status = item.records.some((record) => record.unavailable) ? m.missing.has(item.path) ? "deleted" : "unavailable" : m.missing.has(item.path) ? "missing" : item.records.some((record) => record.changedSince) ? "changed since" : `${item.records.length} diff${item.records.length === 1 ? "" : "s"}`;
 		const symbol = marked === item.records.length ? "✓" : marked ? "◐" : "○", tone = on ? "controlFocus" : "text";
 		const label = `${on ? p.fg(m.pane === "files" ? "controlFocus" : "selection", "▌") : " "} ${p.fg(m.overview && marked ? "taskGreen" : tone, symbol)} ${p.fg(tone, safeText(item.path))}`;
-		return spread(label, p.fg("dim", status), w);
+		return spread(label, p.fg("dim", item.records[0].unavailable ? status : countLabel(item.records[m.comparisons.get(index) ?? 0])), w);
 	});
 	if (!files.length) files.push(...wrap(p.fg("dim", !m.files.length ? safeText(m.notice) : "No files match. Clear the filter or show all files."), w));
 	sheet.lines = contentViewport(p, files, w, m.rows, view, { focus: { y: visible.indexOf(m.selected), h: 1 }, reveal: true }).map(line); m.top = view.top;
@@ -309,7 +324,7 @@ export function reviewCard(c: Ctx, m: Review, width: number, maxH: number, close
 		...(m.overview ? [] : [p.fg("text", `Diff ${(m.comparisons.get(m.selected) ?? 0) + 1} of ${selected.records.length} · requests ${file.requests?.join(", ") ?? "unknown"}${m.reviewed.has(file) ? " · reviewed" : ""}`)]),
 		...(m.missing.has(file.path) ? [p.fg("warning", file.unavailable ? "File no longer exists on disk; no recorded diff is available." : "Current file missing; the recorded diff is still available.")] : file.changedSince ? [p.fg("warning", "Source changed since this snapshot; this is not the current file.")] : []),
 		p.fg(file.unavailable ? "warning" : "dim", safeText(file.unavailable ?? m.status)),
-		p.fg("dim", m.overview ? "First recorded version → selected interval" : "Recorded before → model result"),
+		p.fg("dim", m.comparison),
 	] : [p.fg("dim", !m.files.length ? safeText(m.notice) : "No comparison selected.")];
 	const details = detail.flatMap((text) => wrap(text, w));
 	const detailView = { top: m.detailTop, end: m.detailEnd, rows: m.detailRows };

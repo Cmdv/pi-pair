@@ -153,8 +153,8 @@ function viewLessonStep(step: LessonStep) {
 	}
 	if (step.kind === "try") { const { example, ...exercise } = step; return { ...exercise, ...(step.show && example ? { example } : {}), check: {
 		id: step.check.id, card: step.check.card,
-		attempts: step.check.attempts.map(({ id, state, result, evidence }) => ({
-			id, state, evidence: [...evidence],
+		attempts: step.check.attempts.map(({ id, state, result, evidence, reported }) => ({
+			id, state, evidence: [...evidence], ...(reported ? { reported } : {}),
 			...(state !== "checking" && state !== "cancelled" && result ? { result: structuredClone(result) } : {}),
 		})),
 	} }; }

@@ -79,7 +79,7 @@ test("Work deletion retains memory, and Settings sections keep bounded stable fr
 	await open(h);
 	for (const rows of [48, 16]) for (const width of [50, 80, 130]) {
 		h.resize(rows);
-		const bounds = () => { const lines = h.draw(width).map(stripTerminalSequences); return [lines.findIndex(l => l.includes("Settings")), lines.findIndex(l => /\bClose\b/.test(l))]; };
+		const bounds = () => { const lines = h.draw(width).map(stripTerminalSequences); return [lines.findIndex(l => l.includes("Settings")), lines.findIndex(l => /\bclose\b/.test(l))]; };
 		const initial = bounds(); assert.ok(initial[0] >= 0 && initial[1] > initial[0]);
 		for (const section of [1, 3, 4, 1, 4]) {
 			h.key(String(section)); assert.deepEqual(bounds(), initial, `section ${section} at ${width}×${rows}`);

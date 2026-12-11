@@ -1,8 +1,8 @@
-name: Checks and release artifacts
+name: CI
 
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
   workflow_dispatch:
   # Tag releases call these same checks before gaining any publishing permission.
@@ -17,8 +17,11 @@ permissions:
   contents: read
 
 jobs:
-  checks:
+  typecheck:
+    name: Type checks
     runs-on: ubuntu-latest
+    outputs:
+      suites: ${{ steps.suites.outputs.suites }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -44,12 +47,55 @@ jobs:
           test -f test/scripts/gallery/catalog.ts
           test -f test/scripts/gallery/install.ts
       - run: npm ci
-      - run: npm run check
-      - run: npm test
+      - name: List test sections
+        id: suites
+        run: |
+          node --input-type=module -e 'import { suites } from "./test/scripts/suites.ts"; console.log("suites=" + JSON.stringify(Object.keys(suites)))' >> "$GITHUB_OUTPUT"
+      - name: Check backend types
+        run: npm run check
       - run: npm --prefix editors/vscode ci
-      - run: npm --prefix editors/vscode run check
+      - name: Check VS Code types
+        run: npm --prefix editors/vscode run check
+
+  tests:
+    name: Tests (${{ matrix.suite }})
+    needs: typecheck
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        suite: ${{ fromJSON(needs.typecheck.outputs.suites) }}
+    env:
+      PI_TRUE_COLOR: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+          cache: npm
+      - run: npm ci
+      - name: Run ${{ matrix.suite }} tests
+        run: npm run test:${{ matrix.suite }} -- --test-reporter=tap
+
+  # Keep the existing required-check name stable for branch protection.
+  checks:
+    if: always()
+    needs: [typecheck, tests]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require type checks and every test section to pass
+        env:
+          TYPECHECK_RESULT: ${{ needs.typecheck.result }}
+          TEST_RESULT: ${{ needs.tests.result }}
+        run: |
+          test "$TYPECHECK_RESULT" = success
+          test "$TEST_RESULT" = success
 
   artifacts:
+    name: Release packages
     if: inputs.build_artifacts == true && startsWith(github.ref, 'refs/tags/v')
     needs: checks
     runs-on: ubuntu-latest

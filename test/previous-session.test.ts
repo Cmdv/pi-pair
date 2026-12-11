@@ -8,7 +8,7 @@ import { harness, KEY, textOf, until } from "./fixtures/shell.ts";
 type Harness = Awaited<ReturnType<typeof harness>>;
 const owner = (h: Harness) => (h.session.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === "pi-pair") as { data?: { subject?: string } } | undefined)?.data?.subject;
 const messages = (h: Harness, text: string) => h.session.messages.filter((message) => message.role === "user").filter((message) => textOf(message).trimEnd() === text);
-const previousOption = async (h: Harness) => { await until(() => h.text().includes("Resume previous session"), "usable previous session option"); };
+const previousOption = async (h: Harness) => { await until(() => h.text().includes("resume previous session"), "usable previous session option"); };
 async function conflict(h: Harness, target = h.workId) {
 	const other = (target === h.workId ? h.planId : h.workId) || (await h.edit((storage) => storage.createWork({ title: "Current owner" }))).value.id;
 	await h.command(`/pair:start --session ${JSON.stringify({ id: other })}`);
@@ -59,9 +59,19 @@ test("a deleted previous session is unavailable without losing the held prompt",
 	await conflict(h); rmSync(saved.file);
 	await h.command(`/pair:start ${h.workId}`); await h.say("Keep this draft");
 	await h.turn(); assert.match(h.text(), /Which Pi session/);
-	assert.doesNotMatch(h.text(), /Resume previous session|No other resumable/);
+	assert.doesNotMatch(h.text(), /resume previous session|No other resumable/);
 	assert.equal(h.state.contracts.length, 1); assert.equal(owner(h), h.planId);
 	await h.pick("Cancel"); assert.equal(h.state.editorText, "Keep this draft"); assert.deepEqual(h.errors, []);
+});
+
+test("a deleted previous session is not an alternative to an empty current conversation", async t => {
+	const h = await harness(t); await h.say("Old native conversation");
+	const saved = lastSession(h.cwd, { kind: "work", id: h.workId })!;
+	await h.runtime.newSession(); rmSync(saved.file); const session = h.session;
+	await h.command(`/pair:start ${h.workId}`); await h.say("Use the empty session");
+	await until(() => messages(h, "Use the empty session").length === 1 && !h.session.isStreaming);
+	assert.equal(h.session, session); assert.equal(owner(h), h.workId); assert.doesNotMatch(h.text(), /Which Pi session|Resume previous/);
+	assert.equal(h.state.contracts.length, 2); assert.deepEqual(h.errors, []);
 });
 
 test("a previous file changed after confirmation cannot be resumed or create a replacement", async (t) => {

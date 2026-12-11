@@ -129,10 +129,10 @@ test("unused Plan Add task saves questions, waits for brief and Accept, then per
 	const h = await harness(t, { place: "plan" }), before = h.plan(); await h.say("Add approved tasks directly", [call("not-used", "pair_add_tasks", { tasks: [added] })], []); assert.equal(h.result("not-used")?.isError, true); assert.deepEqual(h.plan(), before);
 	h.click("New task", true); h.state.script = [[call("draft", "pair_add_tasks", { tasks: [{ name: "Third", questions: [{ q: "Which outcome?", options: ["One", "Two"] }] }] })], []]; requestDraft(h, "Third", "Add a third draft"); await h.turn();
 	assert.equal(h.result("draft")?.isError, false); assert.equal(approved(h.plan().tasks[2]), false); assert.equal(h.plan().tasks[2].questions.length, 1); assert.deepEqual(h.plan().tasks.slice(0, 2), before.tasks);
-	assert.equal(h.snapshot().works && Object.keys(h.snapshot().works).length, 0); assert.doesNotMatch(h.text(), /New work/);
+	assert.equal(h.snapshot().works && Object.keys(h.snapshot().works).length, 0); assert.doesNotMatch(h.text(), /new Work/);
 	h.click("3  Third", true); h.state.script = [[]]; h.key("?"); h.click("One"); await until(() => h.plan().tasks[2].questions[0].answer === "One", "recorded draft answer"); h.click("Submit answers", true); await h.turn();
 	await h.say("Prepare this draft", [call("prepared", "pair_plan_write", { kind: "task", id: "3", text: "Third outcome is visible.", brief: "Done when: third outcome works. Start from: a.txt. Checks: test the outcome." })], []);
 	assert.equal(h.result("prepared")?.isError, false); assert.equal(approved(h.plan().tasks[2]), false); const count = h.state.contracts.length;
 	h.key("a"); await until(() => approved(h.plan().tasks[2]), "draft accepted"); assert.equal(h.state.contracts.length, count); assert.deepEqual(h.snapshot().works, {});
-	h.key(KEY.esc); assert.match(h.text(), /New work/); assert.deepEqual(h.errors, []);
+	h.key(KEY.esc); assert.match(h.text(), /new Work/); assert.deepEqual(h.errors, []);
 });

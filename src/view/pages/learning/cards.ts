@@ -22,10 +22,10 @@ const firstLine = (text: string) => safeText(text.split("\n").find((line) => lin
 export const spot = (at: Range) => `${safeText(at.path)}:${at.start_line}${at.end_line > at.start_line ? `–${at.end_line}` : ""}`;
 const where = spot;
 /** What a card is, in the words Pair uses everywhere: Read (an explanation), Code (pinned on lines), Question (Explain it back when
- * the model drives), You write (the code you write), Change (what the model changed, in Work). */
-export type CardName = "Read" | "Code" | "Question" | "Explain it back" | "You write" | "Change";
+ * the model drives), User writes (code for the user to write), Change (what the model changed, in Work). */
+export type CardName = "Read" | "Code" | "Question" | "Explain it back" | "User writes" | "Change";
 export const cardName = (card: Pick<StepCard, "kind" | "at">, model: boolean): CardName =>
-	card.kind === "question" ? model ? "Explain it back" : "Question" : card.kind === "write" ? "You write" : card.at ? "Code" : "Read";
+	card.kind === "question" ? model ? "Explain it back" : "Question" : card.kind === "write" ? "User writes" : card.at ? "Code" : "Read";
 /** Code blocks keep their own indentation, so copying them gives back the code as written. */
 export const markdownTheme = () => ({ ...getMarkdownTheme(), codeBlockIndent: "" });
 export const markdown = (text: string, width: number) => new Markdown(safeText(text), 0, 0, markdownTheme()).render(Math.max(1, width));

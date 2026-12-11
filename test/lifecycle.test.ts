@@ -29,7 +29,7 @@ test("the slash menu advertises /pair:start, /pair:settings and /pair:stop, whet
 	assert.deepEqual(commands(), expected);
 	await h.command("/pair:settings"); assert.equal(h.shown(), false); assert.match(h.notices.join(" "), /Start Pair/);
 	await h.command("/pair:start"); assert.equal(h.shown(), true); assert.deepEqual(commands(), expected);
-	assert.match(h.text().split("\n")[1], /Settings/);
+	assert.match(h.text().split("\n")[1], /settings/);
 	await h.command("/pair:settings"); assert.match(h.text(), /Work profile|No current Work/); h.key(KEY.esc);
 	h.state.editorText = "unsent"; h.key(KEY.toggle); assert.equal(h.shown(), false);
 	await h.command("/pair:settings"); assert.equal(h.shown(), true); assert.match(h.text(), /Work profile|No current Work/);
@@ -55,7 +55,7 @@ test("Pair is fully opt-in: no policy, editor connection, prompt replacement or 
 	assert.equal(h.read("a.txt"), "edited\n");
 	assert.equal(h.shown(), false); assert.equal(h.dialogText(), "");
 	assert.deepEqual(h.state.contracts, []); assert.deepEqual(h.state.focus, []); assert.deepEqual(h.state.views, []);
-	assert.deepEqual(h.notices, []); assert.deepEqual(h.errors, []);
+	assert.equal(h.notices.length, 1); assert.match(h.notices[0], /Pair available: \/pair:start/); assert.deepEqual(h.errors, []);
 	assert.ok(!h.session.sessionManager.getBranch().some((entry) => entry.type === "custom" && entry.customType === "pair-permission"));
 });
 

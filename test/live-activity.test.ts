@@ -230,12 +230,12 @@ test("conversation activity is sanitized and scoped to the visible work task in 
 	assert.match(held.map(stripTerminalSequences).join("\n"), /read timed\.txt · failed/);
 	for (const width of [12, 130]) {
 		const clipped = warningLine(p, width, `read ${"nested/".repeat(24)}modal.ts:180-279 failed`, "v");
-		assert.equal(visibleWidth(clipped), width); assert.match(stripTerminalSequences(clipped), /View\s*$/, "clipping preserves the reader action");
+		assert.equal(visibleWidth(clipped), width); assert.match(stripTerminalSequences(clipped), /view\s*$/, "clipping preserves the reader action");
 	}
 	for (const now of [6000, 120000]) {
 		const retained = fade(now);
 		assert.equal(retained.length, held.length);
-		assert.match(stripTerminalSequences(retained[fading.warningRow]), /read timed\.txt failed\s+View/, "the warning keeps its reader target");
+		assert.match(stripTerminalSequences(retained[fading.warningRow]), /read timed\.txt failed\s+view/, "the warning keeps its reader target");
 	}
 	const later = [...failed, ...Array.from({ length: 8 }, (_, i) => ({ id: `later-${i}`, text: `read later-${i}.txt`, state: "success" as const }))];
 	for (let i = 0; i < later.length; i++) fading.render({ theme, p, width: 64, maxRows: 8, active: true, items: later, now: 9200 + i * 140 });
@@ -250,7 +250,7 @@ test("conversation activity is sanitized and scoped to the visible work task in 
 		for (const now of [140, 120000]) {
 			const rows = arriving.render({ theme, p, width: 64, maxRows, active: true, items: failed, warning, now });
 			assert.equal(rows.length, before.length, `retaining the warning keeps Activity height at ${maxRows} rows, ${now} ms`);
-			if (arriving.warningRow >= 0) assert.match(stripTerminalSequences(rows[arriving.warningRow]), /^!!  read timed\.txt failed\s+View $/, "warning hit geometry stays on its displayed row");
+			if (arriving.warningRow >= 0) assert.match(stripTerminalSequences(rows[arriving.warningRow]), /^!!  read timed\.txt failed\s+view $/, "warning hit geometry stays on its displayed row");
 		}
 	}
 	const pinned = new ActivityRegion(), status = { title: "Next", text: "Send a prompt." };
@@ -335,15 +335,15 @@ test("real Pi retains whole-Plan failures alongside the native prompt loader bef
 		h.key("h"); assert.doesNotMatch(h.text(), /read a.txt/, "Home never borrows the activity");
 		h.key("p"); if (h.text().includes("Opening starts nothing")) h.click("Flow");
 		await until(() => h.text().includes("read a.txt"), "activity after navigation");
-		assert.match(h.text(), /!!\s+Outline hit a problem[^\n]*View/, "ordinary navigation preserves the readable warning without claiming the running outline ended");
+		assert.match(h.text(), /!!\s+Outline hit a problem[^\n]*view/, "ordinary navigation preserves the readable warning without claiming the running outline ended");
 		const requests = h.state.contracts.length;
 		h.key("π"); h.key("p"); if (h.text().includes("Opening starts nothing")) h.click("Flow");
 		h.key(KEY.toggle); assert.equal(h.shown(), false); h.key(KEY.toggle);
-		assert.match(h.text(), /!!\s+Outline hit a problem[^\n]*View/, "neither Pi nor Pair Off acknowledges warnings");
+		assert.match(h.text(), /!!\s+Outline hit a problem[^\n]*view/, "neither Pi nor Pair Off acknowledges warnings");
 		await until(() => h.text().includes("read a.txt"), "activity after acknowledging the warning");
 		assert.equal(h.state.contracts.length, requests, "acknowledging a warning does not stop or restart the request");
 		gate.release(); await finish.entered;
-		assert.match(h.text(), /!!\s+Outline hit a problem[^\n]*View/, "a later failure keeps a readable warning");
+		assert.match(h.text(), /!!\s+Outline hit a problem[^\n]*view/, "a later failure keeps a readable warning");
 		h.state.editorText = "Keep this unsent draft";
 		h.key("!"); assert.match(h.text(), /Tool error[\s\S]*ERROR line 0/);
 		assert.match(h.text(), /\*\*literal error\*\*/, "Pi-style tool output keeps Markdown markers literal");
@@ -352,22 +352,22 @@ test("real Pi retains whole-Plan failures alongside the native prompt loader bef
 		const firstPage = h.text(); h.key(KEY.down); assert.notEqual(h.text(), firstPage, "arrow keys scroll the error body"); h.key(KEY.up);
 		assert.doesNotMatch(h.text(), /ERROR line 179/);
 		h.key("\x1b[6~"); assert.doesNotMatch(h.text(), /ERROR line 0\s/);
-		h.key("\x1b[F"); assert.match(h.text(), /ERROR line 179/); assert.match(h.text(), /Close/);
+		h.key("\x1b[F"); assert.match(h.text(), /ERROR line 179/); assert.match(h.text(), /close/);
 		h.mouse({ type: "wheel", x: 60, y: 12, wheelDelta: -15 }); assert.doesNotMatch(h.text(), /ERROR line 179/);
 		h.key("\x1b[H"); assert.match(h.text(), /ERROR line 0/);
-		h.key(KEY.esc); assert.match(h.text(), /!!\s+Outline hit a problem[^\n]*View/);
+		h.key(KEY.esc); assert.match(h.text(), /!!\s+Outline hit a problem[^\n]*view/);
 		await until(() => h.draw().map(stripTerminalSequences).some((line) => line.includes("bash node")), "the paced failed row is visible beside the readable pinned warning");
 		h.click("bash node"); assert.doesNotMatch(h.text(), /Tool error/, "failed feed rows do not open the warning's modal");
-		const lines = h.draw().map(stripTerminalSequences), y = lines.findIndex((line) => /!!\s+Outline hit a problem[^\n]*View/.test(line));
+		const lines = h.draw().map(stripTerminalSequences), y = lines.findIndex((line) => /!!\s+Outline hit a problem[^\n]*view/.test(line));
 		h.mouse({ type: "click", button: "left", x: lines[y].indexOf("!!"), y });
 		assert.match(h.text(), /Tool error[\s\S]*ERROR line 0/, "clicking the icon itself opens the same reader as !");
 		h.click("Close"); assert.doesNotMatch(h.text(), /Tool error/);
 		assert.equal(h.state.editorText, "Keep this unsent draft"); assert.equal(h.state.contracts.length, requests + 3, "reading details creates no model request");
 	} finally { gate.release(); finish.release(); await running; }
 	assert.equal(h.state.workingMessage, undefined); await until(() => !h.text().includes("read a.txt"), "activity closing");
-	assert.match(h.text(), /Details\s+Try again/); assert.doesNotMatch(h.text(), /╌╌ Activity/);
+	assert.match(h.text(), /details\s+turn idea into task/); assert.doesNotMatch(h.text(), /╌╌ Activity/);
 	h.key("d"); assert.match(h.text(), /ERROR line 0/, "the unfinished outline keeps its recovery details, not a stale tool banner"); h.click("Dismiss", true);
-	assert.doesNotMatch(h.text(), /Details\s+Try again/, "dismissing the latest error cannot reveal earlier errors");
+	assert.doesNotMatch(h.text(), /details\s+turn idea into task/, "dismissing the latest error cannot reveal earlier errors");
 	await until(() => !h.draw().map(stripTerminalSequences).join("\n").includes("╌"), "idle Activity borders fully disappear");
 	assert.equal(Object.keys(h.snapshot().works).length, 0, "Plan-only activity creates no Work or semantic history");
 	if (!h.text().includes("Context checked")) h.key("]"); // Pair Off resets the conversation fold.
@@ -389,11 +389,11 @@ test("Plan task Activity has six content rows while drafting and releases them o
 		for (const y of [top, top + 2, top + 7]) { h.mouse({ type: "click", button: "left", x, y }); assert.match(h.text(), /Request details · Task 1/); h.key(KEY.esc); }
 	} finally { gate.release(); await running; }
 	assert.ok(h.result("wrong-task").isError); assert.deepEqual(h.plan().tasks, before.tasks);
-	assert.equal(panel().top, -1); assert.match(h.text(), /Details\s+Try again/);
+	assert.equal(panel().top, -1); assert.match(h.text(), /details\s+try again/);
 	const requests = h.state.contracts.length;
 	h.click("Details"); assert.match(h.text(), /read a\.txt[\s\S]*What the model was told/);
-	assert.match(h.text(), /Try again\s+Dismiss\s+Close/); h.key(KEY.esc);
-	h.key("d"); h.key(KEY.esc); assert.match(h.text(), /Details\s+Try again/, "Esc closes Details without acknowledging the failure");
+	assert.match(h.text(), /try again\s+dismiss\s+close/); h.key(KEY.esc);
+	h.key("d"); h.key(KEY.esc); assert.match(h.text(), /details\s+try again/, "Esc closes Details without acknowledging the failure");
 	assert.equal(h.state.contracts.length, requests);
 	await h.settledRequest("retry task draft", () => h.click("Try again", true)); assert.equal(h.state.contracts.length, requests + 1); assert.match(h.state.contracts.at(-1)!, /Continue drafting task 1 from its current saved text/);
 	assert.equal(panel().top, -1); assert.doesNotMatch(h.text(), /Details\s+Try again/, "the retry's success clears the failure"); assert.deepEqual(h.errors, []);
@@ -431,7 +431,7 @@ test("Work restores the active feed on detours and clears its failure warning af
 		const before = h.snapshot(), requests = h.state.contracts.length, footer = stripTerminalSequences(h.draw().at(-1)!);
 		assert.doesNotMatch(footer, /Continue|More/);
 		h.key("n"); h.click("Manage Work");
-		assert.ok(h.draw().map(stripTerminalSequences).some((line) => line.includes("Leave") && line.includes("Finish…") && line.includes("Delete…")), "Manage Work uses one button row");
+		assert.ok(h.draw().map(stripTerminalSequences).some((line) => line.includes("leave") && line.includes("finish…") && line.includes("delete…")), "Manage Work uses one button row");
 		h.click("Leave", true); h.click("Finish…", true); h.click("Delete…", true);
 		const confirmingDelete = h.text().includes("Delete this Work"); h.key(KEY.enter);
 		if (confirmingDelete) {
@@ -445,25 +445,25 @@ test("Work restores the active feed on detours and clears its failure warning af
 		h.key(KEY.toggle); assert.match(h.text(), /Working…/); assert.match(h.nativeDock(), /working/);
 		h.key("h"); assert.doesNotMatch(h.text(), /Working…/);
 		h.key("w"); assert.match(h.text(), /Working…/);
-		paused.release(); await block.entered; assert.match(h.text(), /!!  read missing\.txt failed\s+View/);
+		paused.release(); await block.entered; assert.match(h.text(), /!!  read missing\.txt failed\s+view/);
 		h.click("~ a.txt");
 		for (const folded of [false, true]) {
 			if (folded) h.key("]");
-			assert.match(h.text(), /read missing\.txt failed\s+View/);
+			assert.match(h.text(), /read missing\.txt failed\s+view/);
 			h.key("v"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/, "v opens the warning, including from Interval"); h.key(KEY.esc);
 		}
 		h.key("]");
 		h.resize(16); const compact = h.draw().map(stripTerminalSequences), body = activityBodyRows(compact);
-		assert.ok(body > 0 && body < 6, compact.join("\n")); assert.match(compact.join("\n"), /!!  read missing\.txt failed\s+View/);
+		assert.ok(body > 0 && body < 6, compact.join("\n")); assert.match(compact.join("\n"), /!!  read missing\.txt failed\s+view/);
 		h.resize(48); assert.equal(activityBodyRows(h.draw().map(stripTerminalSequences)), 6);
 		h.key("i"); assert.equal(h.key("v"), false, "the native prompt keeps v"); assert.equal(h.key("!"), false, "the native prompt keeps punctuation");
-		const rows = h.draw().map(stripTerminalSequences), y = rows.findIndex(line => /!!  read missing\.txt failed\s+View/.test(line));
-		h.mouse({ type: "click", button: "left", x: rows[y].indexOf("View", rows[y].indexOf("read missing.txt failed")), y });
+		const rows = h.draw().map(stripTerminalSequences), y = rows.findIndex(line => /!!  read missing\.txt failed\s+view/.test(line));
+		h.mouse({ type: "click", button: "left", x: rows[y].indexOf("view", rows[y].indexOf("read missing.txt failed")), y });
 		assert.equal(inspected.mock.calls.length, 3, "keyboard and trailing View click reach the visible error"); assert.ok(inspected.mock.calls[0].result, "the captured failure is readable"); assert.match(h.text(), /Tool error[\s\S]*missing.txt/);
 	} finally { edited.release(); paused.release(); await h.session.abort(); await running; await h.turn(); }
 	assert.match(h.text(), /Tool error[\s\S]*missing.txt/, "settlement does not remove the open error snapshot");
 	h.key(KEY.esc); assert.doesNotMatch(h.text(), /╌╌ Activity|Changes in progress\./);
-	assert.doesNotMatch(h.text(), /!!  read missing\.txt failed\s+View/, "the warning ends with Activity");
+	assert.doesNotMatch(h.text(), /!!  read missing\.txt failed\s+view/, "the warning ends with Activity");
 	h.key(KEY.esc); // Leave the restored native composer before navigating again.
 	h.key("!"); assert.doesNotMatch(h.text(), /Tool error/, "the finished request has no stale warning action");
 	assert.equal(h.result("abort-warning").isError, true, "clearing the banner preserves the failed call in Pi's history");
@@ -496,7 +496,7 @@ test("Work restores the active feed on detours and clears its failure warning af
 		await until(() => h.text().includes("read a.txt"), "user Work activity opening");
 		const footer = stripTerminalSequences(h.draw().at(-1)!);
 		assert.doesNotMatch(footer, /Continue|More/);
-		assert.ok(footer.indexOf("Mark task completed") >= 0 && footer.indexOf("Mark task completed") < footer.indexOf("Manage Work") && !/\bBack\b|See changes/.test(footer), footer);
+		assert.ok(footer.indexOf("mark task completed") >= 0 && footer.indexOf("mark task completed") < footer.indexOf("manage work") && !/\bBack\b|See changes/.test(footer), footer);
 		const requests = h.state.contracts.length; h.click("Mark task completed", true); h.key("n");
 		assert.equal(h.state.contracts.length, requests, "a grey footer shortcut cannot queue a second request");
 		await new Promise((resolve) => setTimeout(resolve, 140));
@@ -533,8 +533,8 @@ test("Work restores the active feed on detours and clears its failure warning af
 	assert.equal(h.result("handback-missing").isError, true);
 	assert.match(h.text(), /missing\.txt, but that file is absent/);
 	assert.doesNotMatch(h.text(), /Handed back|Findings delivered|Commit message|Changed files → Interval|No checks were reported/);
-	assert.doesNotMatch(h.text(), /!!  read missing\.txt failed\s+View/, "completed read-only findings clear their tool warning too");
-	assert.doesNotMatch(h.text(), /╌╌ Next/); assert.match(h.text(), /Mark task completed/);
+	assert.doesNotMatch(h.text(), /!!  read missing\.txt failed\s+view/, "completed read-only findings clear their tool warning too");
+	assert.doesNotMatch(h.text(), /╌╌ Next/); assert.match(h.text(), /mark task completed/);
 	const next = viewport(); assert.equal(next.top, next.total - next.height, "the findings stay in the conversation viewport without a separate handback");
 	const release = h.block("release", [{ type: "text", text: "Viewport tail marker." }]);
 	const followup = h.say("Continue the conversation", release.step);
@@ -549,9 +549,9 @@ test("Work restores the active feed on detours and clears its failure warning af
 	assert.match(h.text(), /Viewport tail marker/);
 	assert.equal(h.state.editorText, "Keep this unsent draft");
 	await h.say("Try the interrupted provider", async () => { throw new Error("FIXTURE_PROVIDER_STOP"); });
-	assert.match(h.text(), /!!\s+Request failed\s+View/, "a provider error that stops Activity keeps a reader");
+	assert.match(h.text(), /!!\s+Request failed\s+view/, "a provider error that stops Activity keeps a reader");
 	h.key("!"); assert.match(h.text(), /Activity details[\s\S]*FIXTURE_PROVIDER_STOP/);
-	h.click("Close", true); assert.match(h.text(), /!!\s+Request failed\s+View/);
+	h.click("Close", true); assert.match(h.text(), /!!\s+Request failed\s+view/);
 	assert.doesNotMatch(JSON.stringify(h.record().history), /FIXTURE_PROVIDER_STOP/);
 	assert.ok(h.session.messages.some((message: any) => message.role === "assistant" && message.errorMessage?.includes("FIXTURE_PROVIDER_STOP")), "Pi keeps the original error");
 	await h.say("Continue after the failure", [{ type: "text", text: "Explicit retry completed." }]);

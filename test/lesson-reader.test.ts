@@ -76,7 +76,7 @@ test("Code selection and Enter explain missing editor support without fabricatin
 
 test("past Questions and Tries remain read-only and future Lessons cannot be entered", async (t) => {
 	const e = await reader(t, false, true), { h } = e, before = structuredClone(e.record());
-	h.key(">"); h.key(">"); assert.match(h.text(), /Exercise/); assert.doesNotMatch(h.text(), /Check my changes/);
+	h.key(">"); h.key(">"); assert.match(h.text(), /Exercise/); assert.doesNotMatch(h.text(), /check my changes/i);
 	h.key(">"); assert.match(h.text(), /Question/); assert.match(h.text(), /Not correct\./); assert.doesNotMatch(h.text(), /Choose answer/);
 	h.key(KEY.enter); assert.deepEqual(e.record(), before); assert.equal(h.state.contracts.length, 0);
 	h.key(KEY.left); h.click("3 Future topic"); assert.match(h.text(), /Later lesson/); h.key(KEY.esc);
@@ -106,7 +106,7 @@ for (const appearance of ["dark", "light"] as const) test(`Idle Lesson panes, fo
 		const lines = h.draw(width), text = lines.map(stripTerminalSequences).join("\n"), complete = h.text(width).split("\n");
 		assert.ok(complete.length <= height, "the native prompt and Pair share the terminal height"); assert.ok(complete.every((line) => visibleWidth(line) <= width));
 		assert.match(text, /Lessons/); assert.match(text, /20 steps/); assert.match(text, /Step 1 chat/); assert.match(text, /Read/);
-		assert.doesNotMatch(text, /╌╌ Activity/, "an idle reader has no live activity panel"); assert.match(text, /Next lesson/); assert.doesNotMatch(text, /Cards \(|References/);
+		assert.doesNotMatch(text, /╌╌ Activity/, "an idle reader has no live activity panel"); assert.match(text, /next lesson/); assert.doesNotMatch(text, /Cards \(|References/);
 		assert.match(h.nativeDock(width), /Write.*Step 1|Write.*Send/i, "the real prompt stays below the reader");
 		assert.match(text, /20 steps[^\n]*━/, "the focused Step list has a heavy heading rule");
 		assert.match(text, /Exercise · (?:done ✓|to do)/, "compact rows show kind and check state");
@@ -123,7 +123,7 @@ for (const appearance of ["dark", "light"] as const) test(`Idle Lesson panes, fo
 		h.resize(height - h.nativeDock(width).split("\n").length);
 		const composing = h.text(width).split("\n");
 		assert.ok(composing.length <= height && composing.every((line) => visibleWidth(line) <= width), "expanded native prompt cannot overlap the reader or footer");
-		assert.match(composing.join("\n"), /Next lesson[\s\S]*Back.*Step 1/, "the footer and real prompt retain their own rows");
+		assert.match(composing.join("\n"), /next lesson[\s\S]*Back.*Step 1/, "the footer and real prompt retain their own rows");
 		h.key(KEY.esc); await new Promise((resolve) => setTimeout(resolve, 130));
 	}
 	assert.deepEqual(h.errors, []);

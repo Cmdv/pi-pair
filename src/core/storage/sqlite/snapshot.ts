@@ -23,6 +23,19 @@ function rows(db: DatabaseSync, table: string, order = "rowid", projectId?: stri
 	return projectId === undefined ? db.prepare(`SELECT * FROM ${table} ORDER BY ${order}`).all() : db.prepare(`SELECT * FROM ${table} WHERE project_id = ? ORDER BY ${order}`).all(projectId);
 }
 
+/** Read the project root without fetching history. Missing must mean empty, not orphaned rows. */
+export function readWorkspaceRoot(db: DatabaseSync, projectId?: string) {
+	if (!db.isTransaction) throw new Error("Reading the workspace root requires a SQLite transaction.");
+	requireRow(!db.prepare("PRAGMA foreign_key_check").get(), "SQLite foreign key violation.");
+	const root = projectId === undefined ? db.prepare("SELECT * FROM workspace WHERE singleton = 1").get() : db.prepare("SELECT * FROM workspace WHERE project_id = ?").get(projectId);
+	if (!root) {
+		const occupied = ["plans", "works", "contexts", "history", "cards", "evidence", "reviews", "plan_talk", "read_cards", "collection_sections", "collection_owners"]
+			.some((table) => projectId === undefined ? !!db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get() : !!db.prepare(`SELECT 1 FROM ${table} WHERE project_id = ? LIMIT 1`).get(projectId));
+		requireRow(!occupied, "SQLite rows exist without a workspace.");
+	}
+	return root;
+}
+
 /**
  * Reconstruct and validate a complete workspace from one transaction snapshot.
  * This deliberately reads all review payloads and should not serve UI hot paths
@@ -39,15 +52,9 @@ export function inspectSqliteWorkspace(reader: WorkspaceSqliteReader): Workspace
 export function readSqliteWorkspace(db: DatabaseSync, options: { omitReviews?: boolean; projectId?: string; trusted?: boolean } = {}): Workspace | undefined {
 		if (!db.isTransaction) throw new Error("A full workspace read requires a SQLite transaction.");
 		const valid = options.trusted ? (() => true) as unknown as typeof check : check, json = options.trusted ? plainJson : checkedJson;
-		requireRow(!db.prepare("PRAGMA foreign_key_check").get(), "SQLite foreign key violation.");
 		const { projectId } = options;
-		const root = projectId === undefined ? db.prepare("SELECT * FROM workspace WHERE singleton = 1").get() : db.prepare("SELECT * FROM workspace WHERE project_id = ?").get(projectId);
-		if (!root) {
-			const occupied = ["plans", "works", "contexts", "history", "cards", "evidence", "reviews", "plan_talk", "read_cards", "collection_sections", "collection_owners"]
-				.some((table) => projectId === undefined ? !!db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get() : !!db.prepare(`SELECT 1 FROM ${table} WHERE project_id = ? LIMIT 1`).get(projectId));
-			requireRow(!occupied, "SQLite rows exist without a workspace.");
-			return undefined;
-		}
+		const root = readWorkspaceRoot(db, projectId);
+		if (!root) return undefined;
 		const profile = json(root.defaults_json);
 		requireRow(valid(profileSchema, profile), "invalid SQLite defaults.");
 		const state: Workspace = { version: 1, id: id(root.id), revision: Number(root.revision), defaults: { revision: Number(root.defaults_revision), profile }, plans: {}, works: {} };

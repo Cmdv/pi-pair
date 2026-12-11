@@ -13,9 +13,52 @@ import type { WorkView } from "../src/app/workspace.ts";
 import { learning, prepare, sibling, assess, held, call, until, deferred, draft, KEY } from "./fixtures/learning.ts";
 import { harness, modalWords } from "./fixtures/shell.ts";
 import { initTheme } from "@earendil-works/pi-coding-agent";
+import { savedLessons } from "./saved-lesson-fixtures.ts";
+import { scope } from "./workspace-fixtures.ts";
+import { beginLessonTry } from "../src/core/learning/lesson-try.ts";
+import { sha256 } from "../src/core/files/hash.ts";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 const savedChange = (h: Awaited<ReturnType<typeof harness>>, surface: "lesson" | "work" = "lesson") => until(() => h.text().includes(surface === "work" ? "Saved change found in" : "Saved change detected."), "named saved-byte change");
 const check = async (h: Awaited<ReturnType<typeof harness>>) => { await savedChange(h); h.key("k"); };
+
+async function nativeExercise(t: import("node:test").TestContext) {
+	const e = await learning(t, { editor: false }), { h } = e;
+	await h.edit(async store => { const delta = savedLessons(e.record());
+		delta.lessonPath!.lessons[0].steps = delta.lessonPath!.lessons[0].steps.filter(step => step.kind === "try");
+		for (const [index, step] of delta.lessonPath!.lessons[0].steps.entries()) if (step.kind === "try") {
+			step.check.attempts = []; const card = delta.cards!.find(entry => entry.value.id === step.check.card)!.value, file = index ? "b.txt" : "a.txt";
+			card.path = file; card.code = { path: file, start_line: 1, end_line: 1, text: "before" }; card.baselines = { [file]: sha256("before\n") };
+		}
+		delta.history = delta.history!.filter(row => row.kind === "card" || !row.pathId); delta.evidence = delta.evidence!.filter(item => item.kind === "reasoning");
+		await store.saveLocal(scope(store, e.id), delta);
+	});
+	const path = () => e.record().contexts[e.record().selectedContextId].lessonPath!;
+	const step = () => { const part = path().lessons[0].steps.find(part => part.kind === "try")!; if (part.kind !== "try") throw new Error("Missing Try"); return part; };
+	h.key("l"); h.click("1  Trace and apply"); e.code();
+	return { ...e, nativePath: path, nativeStep: step };
+}
+
+test("native Exercise source-only pass needs no reported output, preserves its sibling and waits for Next", async t => {
+	const e = await nativeExercise(t), { h } = e, other = await sibling(e), before = structuredClone(e.nativePath().lessons[0].steps.filter(step => step.kind === "try").at(-1));
+	h.write("a.txt", "source-only solution\n"); h.write("unrelated.txt", "UNRELATED\n"); await savedChange(h);
+	h.state.script = [[call("source-only-pass", "pair_lesson", { action: "assess", passed: true, feedback: "The saved target contains the requested source change; no run is claimed." })], []];
+	h.key("k"); await until(() => h.text().includes("No editor attached")); await h.settledRequest("native source-only assessment", () => h.click("Check saved files only", true));
+	assert.equal(e.nativeStep().check.attempts.at(-1)?.state, "passed"); assert.equal(e.nativeStep().check.attempts.at(-1)?.reported, undefined); assert.deepEqual(Object.keys(e.nativeStep().check.attempts.at(-1)!.snapshot), ["a.txt"]);
+	assert.deepEqual(e.nativePath().lessons[0].steps.filter(step => step.kind === "try").at(-1), before); assert.equal(e.nativePath().position, 0);
+	assert.deepEqual(h.snapshot().works[other.id], other); assert.deepEqual(h.state.tools.at(-1), ["pair_lesson"]); assert.deepEqual(h.errors, []);
+});
+
+test("native Exercise authoring/admission requires one target, a real edit and its exact owning Step", async t => {
+	const e = await nativeExercise(t), path = e.nativePath(), step = e.nativeStep(), card = e.work().cards[step.check.card], record = e.record();
+	const target = { workId: path.workId, contextId: path.contextId, pathId: path.id, revision: path.revision, lesson: path.lessons[0].id, step: step.id, check: step.check.id }, links = { workId: record.id, contextId: record.selectedContextId, evidence: record.evidence, cards: record.cards };
+	const source = { "a.txt": { digest: sha256("changed\n"), text: "changed\n" } };
+	assert.throws(() => beginLessonTry(path, target, card, { ...source, "b.txt": { digest: sha256("other"), text: "other" } }, links), /pinned target/);
+	assert.throws(() => beginLessonTry(path, target, card, { "a.txt": { digest: sha256("before\n"), text: "before\n" } }, links, "tests passed"), /real change/);
+	assert.throws(() => beginLessonTry(path, { ...target, revision: target.revision + 1 }, card, source, links), /changed|revision/i);
+	assert.throws(() => beginLessonTry(path, { ...target, workId: "another-work" }, card, source, links), /Work|belong|changed|invalid/i);
+	const next = beginLessonTry(path, target, card, source, links, "exit 1: expected red"), nextStep = next.lessons[0].steps.find(part => part.id === step.id);
+	assert.ok(nextStep?.kind === "try"); assert.equal(nextStep.check.attempts.at(-1)?.reported, "exit 1: expected red");
+});
 for (const driver of ["user", "model"] as const) test(`${driver}: a source pass settles only into its Work, stays unknown-authored, and waits for explicit Next after settlement`, async (t) => {
 	const e = await learning(t, { driver, editor: true }), { h } = e, b = await sibling(e); await prepare(e, "code"); const note = structuredClone(Object.values(e.work().cards)[0]);
 	e.code(); h.write("a.txt", "after\n"); const block = h.block("release"); t.after(block.release);
@@ -60,13 +103,13 @@ for (const change of ["source", "guidance", "path", "profile", "cancel", "stop",
 });
 for (const change of ["dirty", "unchanged", "missing-capability"] as const) test(`Check refuses ${change} source without an attempt`, async (t) => {
 	const e = await learning(t, { linked: false, editor: true, bufferState: change !== "missing-capability" }), { h } = e; await prepare(e, "code"); if (change !== "unchanged") h.write("a.txt", "saved\n"); if (change === "dirty") h.state.dirty = true;
-	e.code(); assert.match(h.text(), /Check my changes/); if (change !== "unchanged") await savedChange(h); h.key("k"); await h.turn(); assert.equal(e.step().code!.attempts.length, 0); assert.equal(e.path()!.position, 0); assert.deepEqual(h.errors, []);
+	e.code(); assert.match(h.text(), /check my changes/); if (change !== "unchanged") await savedChange(h); h.key("k"); await h.turn(); assert.equal(e.step().code!.attempts.length, 0); assert.equal(e.path()!.position, 0); assert.deepEqual(h.errors, []);
 });
 for (const connection of ["missing capability", "disconnected"] as const) test(`Check explains ${connection} and cannot assess saved files instead`, async (t) => {
 	const e = await learning(t, { editor: true, bufferState: connection !== "missing capability" }), { h } = e;
 	await prepare(e, "code"); h.write("a.txt", "saved application\n"); e.code();
 	if (connection === "disconnected") h.disconnect();
-	await savedChange(h); assert.match(h.text(), /Check my changes/);
+	await savedChange(h); assert.match(h.text(), /check my changes/);
 	const turns = h.state.contracts.length; h.key("k"); await h.turn();
 	assert.match(h.text(), connection === "missing capability" ? /Update the Pair integration/ : /Disconnected|reconnect/);
 	assert.equal(h.state.contracts.length, turns); assert.equal(e.step().code!.attempts.length, 0);
@@ -171,7 +214,7 @@ test("a passed check keeps its card and the next step can be browsed while Pair 
 		const text = h.text(); assert.match(text, /Lessons[\s\S]*1\/2 done/); assert.match(text, /1\s+Predict assignment.*Done/); assert.match(text, /2\s+Explain the repair.*Later/); assert.match(text, /0 steps · Not taught yet/);
 		h.click("2  Explain the repair"); assert.match(h.text(), /Pair is preparing this lesson/); assert.doesNotMatch(h.text(), /Start lesson/); assert.equal(e.path()!.position, 1);
 	} finally { block.release(); await until(() => !h.session.isStreaming, "step request ended"); await h.turn(); }
-	assert.doesNotMatch(h.text(), /Pair is preparing this lesson/); assert.match(h.text(), /Start lesson/); assert.deepEqual(h.errors, []);
+	assert.doesNotMatch(h.text(), /Pair is preparing this lesson/); assert.match(h.text(), /start lesson/); assert.deepEqual(h.errors, []);
 });
 test("a card reply cannot assess code that was not captured, and cannot move the code card", async (t) => {
 	const e = await learning(t, { editor: true }), { h } = e; await prepare(e, "code"); const note = e.step().code!.card;
@@ -255,7 +298,7 @@ for (const appearance of ["dark", "light"] as const) test(`No-editor confirmatio
 		const lines = h.draw(width), text = lines.map(stripTerminalSequences).join("\n"), complete = h.text(width).split("\n");
 		assert.ok(complete.length <= height && complete.every((line) => visibleWidth(line) <= width));
 		assert.match(text, /No editor attached/); assert.match(text, /VS Code or Emacs/); assert.match(text, /unsaved buffers cannot be detected/); assert.match(text, /a\.txt/);
-		assert.match(text, /Check saved files only[^\n]*Cancel/); assert.ok(lines.some((line) => stripTerminalSequences(line).includes("Cancel") && /\x1b\[48;/.test(line)), "Cancel has the filled focus treatment");
+		assert.match(text, /check saved files only[^\n]*cancel/); assert.ok(lines.some((line) => stripTerminalSequences(line).includes("cancel") && /\x1b\[48;/.test(line)), "Cancel has the filled focus treatment");
 		h.key(KEY.enter); await h.turn(); assert.doesNotMatch(h.text(width), /No editor attached/); assert.equal(e!.step().code!.attempts.length, 0); assert.equal(h.state.contracts.length, turns);
 	}
 	assert.deepEqual(h.errors, []);

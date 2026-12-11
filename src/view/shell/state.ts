@@ -3,7 +3,7 @@ import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import type { Editor } from "@earendil-works/pi-tui";
 import type { Answers, Question } from "../../integrations/pi/ask.ts";
 import type { Shell } from "../../app/session.ts";
-import { entryOf, loadPlan, projectEntries, projectPresentation, snapshot, type Entry } from "../../app/workspace/queries.ts";
+import { entries, entryOf, loadPlan, projectEntries, projectPresentation, snapshot, type Entry } from "../../app/workspace/queries.ts";
 import type { Home, Place, Route } from "../../app/requests/routing.ts";
 import type { Paint } from "../theme/paint.ts";
 import { actualShell } from "./presentation.ts";
@@ -52,7 +52,7 @@ export type Modal = (Ask
 	| { kind: "plan-brief"; planId: string; taskId: string; tab: 0 | 1 }
 	| import("../pages/work/setup.ts").WorkSetup
 	| import("../components/review/navigator.ts").Review
-	| { kind: "choice"; title: string; text: string; diff?: string; reading?: boolean; displayedReplies?: Home[]; toolError?: string; disabled?: string[]; choices?: { label: string; selected: boolean; set(selected: boolean): void }[]; options: [string, () => unknown][]; close?: () => void; closeOnChoose?: boolean; anchor?: string; selected?: number; dialog?: import("../components/scoped-dialog.ts").ScopedDialog; returnChoice?: { modal: Modal; selected: number; top: number } }
+	| { kind: "choice"; title: string; text: string; diff?: string; reading?: boolean; displayedReplies?: Home[]; toolError?: string; disabled?: string[]; confirmSelection?: string; choices?: { label: string; verbatim?: boolean; selected: boolean; set(selected: boolean): void }[]; options: [string, () => unknown, "verbatim"?][]; close?: () => void; closeOnChoose?: boolean; anchor?: string; selected?: number; dialog?: import("../components/scoped-dialog.ts").ScopedDialog; returnChoice?: { modal: Modal; selected: number; top: number } }
 	| { kind: "grade"; title: string; question: string; options: { id: string; text: string }[]; selected?: string; submit: (choice: string) => unknown }
 	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
 	| { kind: "rules"; title: string; items: import("../../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../../permissions/config/store.ts").PermissionRule) => unknown }
@@ -64,6 +64,10 @@ export type State = {
 	/** Presentation scope only; absent means the current project. */
 	projectScope?: string;
 	homeView?: HomeView;
+	/** Present only on an explicit visit from the library. The library keeps its own scroll keys. */
+	homeWelcome?: { selected?: string; count: number; pull?: import("../pages/home/pull.ts").LibraryPull };
+	/** Ephemeral decorative welcome; never workspace data, request activity or execution authority. */
+	homeMotion?: { time: number; opening: number; visible: boolean };
 	/** Home's rows in display order, including rows a section has scrolled out of view; arrows move through this. */
 	homeTree?: { id: string; parent?: string }[];
 	/** Disposable inline question controller, not saved answers or request authority. */
@@ -121,7 +125,7 @@ export type State = {
 	permissionScope?: import("../../permissions/config/store.ts").ConfigScope;
 	ask?: Ask;
 };
-export type Ctx = { visibleFrame?: boolean; openDropdown?: string; dropdownPreview?: number; controlFocus?: string; displayedDetail?(card: string): void; redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
+export type Ctx = { viewportWidth?: number; visibleFrame?: boolean; openDropdown?: string; dropdownPreview?: number; controlFocus?: string; displayedDetail?(card: string): void; redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
 export type TalkPanel = "planChat" | "learnChat" | "readerChat";
 export type Nav = {
 	go(place: Place, resume?: boolean, preserveScroll?: boolean): void; visit(place: Place): void; back(): void; returnReply(target?: Home): void; retryOutline?(): void; retryPlanTask(id: string, revision: number): void; newInput(): Editor; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;
@@ -130,9 +134,12 @@ export type Nav = {
 	manage(item: Entry, tools?: import("../components/action-panel.ts").PanelItem[]): void; startWork(plan?: Entry): void; newPlan(): void; newWork(): void; editWork(): void; chooseProject(): void;
 	/** Open a task's questions: the first open one, or with "review" the answer summary, where saved answers can be changed and sent. */ answer(ids?: string[], at?: "review"): void; planQuestions?(): Ask | undefined; approve(): void; work(action: string): void; workTask(id: string): void; workCard(action: string, id?: string): void; learningAction?(action: string): void; handoff?(target: import("../../core/learning/handoff.ts").Handoff): void; implementTask?(target: import("../../core/learning/handoff.ts").TaskHandoff): void;
 	/** Focus the embedded question, or submit its answer; activate its Work first if needed. */ lessonChoice?(choice?: string): void;
-	/** Opens a Lesson and a saved Step; fresh Next starts at its first Step, reopening restores UI memory. */ lesson(step?: string, card?: string, options?: { native?: true; fresh?: boolean; lesson?: string; collection?: "lesson" | "references"; subject?: "step" | "lesson" }): void;
+	/** Explicit output selection for this captured Exercise, never an automatic chat import. */
+	attachOutput?(target: import("../../app/session.ts").NativeTryTarget): void;
+	/** Opens a Lesson and a saved Step; fresh Next starts at its first Step, reopening restores UI memory. */ lesson(step?: string, card?: string, options?: { resume?: { workId: string; contextId: string; task?: string; pathId: string }; native?: true; fresh?: boolean; lesson?: string; collection?: "lesson" | "references"; subject?: "step" | "lesson" }): void;
 	/** Opens a collection of Work cards (an interval's, or the one holding CARD) on CARD or its first; Back returns here. */ cards(group?: string, card?: string): void;
 	/** Selects a handback, or toggles the selected handback's description without hiding its files. */ changes(id: string): void;
+	/** Local on-demand current-project comparison; never an interval or assessment input. */ reviewWorkingTree?(): void;
 	/** Folds the Lessons/task rail ([) or its conversation (]); `show` opens chat without toggling. */ fold(side: "cards" | "talk", show?: boolean): void;
 	resizeTalk(panel: TalkPanel): void;
 	profile(profile: import("../../core/work/profile.ts").Profile, target: import("../pages/settings/profile.ts").ProfileTarget): void;
@@ -160,10 +167,14 @@ export const fits = (place: Place, item: Entry) => place === "plan" ? item.kind 
 export const showsItem = (c: Pick<Ctx, "s" | "ctx" | "shell">, place = c.s.place) => { const item = subjectOf(c); return !!item && fits(PARENT[place] ?? place, item); };
 /** A tab is available only when it has a chosen item or the specified linked-item fallback. */
 export function tabAvailable(c: Pick<Ctx, "s" | "ctx" | "shell">, place: Place): boolean {
-	const state = snapshot(c.ctx.cwd), routes = c.s.routes;
-	if (place === "plan") return !!(routes?.plan && (state?.plans[routes.plan.planId] || c.s.bookmarks?.[routes.plan.planId]?.previewProject) || routes?.work && state?.works[routes.work.workId]?.planId);
-	if (place === "work") return !!(routes?.work && (state?.works[routes.work.workId] || c.s.bookmarks?.[routes.work.workId]?.previewProject || c.s.previewProject?.kind === "work") || routes?.plan && Object.values(state?.works ?? {}).some((work) => work.planId === routes.plan!.planId));
-	return true;
+	if (place !== "plan" && place !== "work") return true;
+	const { plan, work } = c.s.routes ?? {};
+	if (!plan && !work) return false;
+	const catalog = entries(c.ctx.cwd);
+	if (place === "plan") return !!(plan && (c.s.bookmarks?.[plan.planId]?.previewProject || catalog.some(item => item.kind === "plan" && item.id === plan.planId))
+		|| work && catalog.some(item => item.kind === "work" && item.id === work.workId && item.planId));
+	return !!(work && (c.s.bookmarks?.[work.workId]?.previewProject || c.s.previewProject?.kind === "work" || catalog.some(item => item.kind === "work" && item.id === work.workId))
+		|| plan && catalog.some(item => item.kind === "work" && item.planId === plan.planId));
 }
 export const hasTaskWorkflow = (c: Pick<Ctx, "s" | "ctx" | "shell">) => {
 	const item = subjectOf(c); if (item?.kind !== "work") return false;

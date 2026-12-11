@@ -4,7 +4,8 @@ import { changedSince } from "../../core/files/changed.ts";
 import { sha256 } from "../../core/files/hash.ts";
 import { projectFiles } from "../../core/files/project-files.ts";
 import { codeGuidance } from "../../core/learning/code.ts";
-import { assessedBaseline } from "../../core/learning/saved-changes.ts";
+import { assessedBaseline, retryWithOutput } from "../../core/learning/saved-changes.ts";
+import type { SourceCheck as TryCheck } from "../../core/learning/source-check.ts";
 import { journeyFor, type Journey } from "../../core/learning/lesson.ts";
 import { checkFeedback, warning, type Snapshot } from "../../core/learning/precheck.ts";
 import { relevantFiles, type Card } from "../../core/work/cards.ts";
@@ -22,7 +23,8 @@ export const codeSources = (card: Card, snapshot: Snapshot): Code[] => Object.en
 
 /** Runtime-only receipt for one press. Only the source service that issued it can verify it. */
 export type SourceCheck = Readonly<{ snapshot: Snapshot; connection: Editor["connection"] }>;
-export type ConfirmSavedFiles = (paths: readonly string[], signal: AbortSignal) => Promise<boolean>;
+export type ConfirmSavedFiles = (paths: readonly string[], signal: AbortSignal, reported?: string) => Promise<boolean>;
+export type ReportedOutput = Readonly<{ text: string; snapshot: Snapshot }>;
 
 type SourceHost = {
 	readonly editor: Editor;
@@ -33,7 +35,7 @@ type SourceHost = {
 export function createLearningSources(host: SourceHost) {
 	const checks = new WeakMap<SourceCheck, { root: string; snapshot: Snapshot; savedOnly: boolean; expected: boolean }>();
 	/** The absent-editor path is available only here, after explicit consent for these captured bytes. */
-	async function pressCheck(cwd: string, files: string[], baselines: Record<string, string | null>, confirm: ConfirmSavedFiles | undefined, signal: AbortSignal): Promise<SourceCheck | undefined> {
+	async function pressCheck(cwd: string, files: string[], baselines: Record<string, string | null>, confirm: ConfirmSavedFiles | undefined, signal: AbortSignal, validate?: (snapshot: Snapshot) => void): Promise<SourceCheck | undefined> {
 		const root = realpathSync(cwd), connection = host.editor.connection, expected = host.editor.expected, connected = await connection;
 		signal.throwIfAborted();
 		const savedOnly = !expected && !connected;
@@ -41,6 +43,7 @@ export function createLearningSources(host: SourceHost) {
 		const verdict = await checkFeedback(files, baselines, { read: projectFiles(cwd).read,
 			modified: savedOnly ? async (paths) => Object.fromEntries(paths.map((path) => [path, false])) : (paths) => host.editor.modified(paths) });
 		if (!verdict.ok) throw new Error(warning(verdict));
+		validate?.(verdict.snapshot);
 		if (savedOnly && (!confirm || !await confirm(Object.keys(verdict.snapshot), signal))) return;
 		signal.throwIfAborted();
 		if (connection !== host.editor.connection || expected !== host.editor.expected || connected?.signal.aborted) throw new Error("The editor connection changed during this check; try again.");
@@ -48,6 +51,26 @@ export function createLearningSources(host: SourceHost) {
 		checks.set(source, { root, snapshot: structuredClone(verdict.snapshot), savedOnly, expected });
 		await verifyLessonSource(cwd, source.snapshot, connection, source);
 		return source;
+	}
+	/** Capture output's saved-file revision, not consent to assess it or permission to run a command. */
+	async function outputSource(cwd: string, card: Card): Promise<Snapshot> {
+		const connection = host.editor.connection, expected = host.editor.expected, connected = await connection;
+		if (expected || connected) await host.editor.require("buffer_state");
+		const verdict = await checkFeedback([card.path], {}, { read: projectFiles(cwd).read,
+			modified: expected || connected ? paths => host.editor.modified(paths) : async paths => Object.fromEntries(paths.map(path => [path, false])) });
+		if (!verdict.ok) throw new Error(warning(verdict));
+		if (connection !== host.editor.connection || expected !== host.editor.expected || connected?.signal.aborted) throw new Error("The editor connection changed; attach the output again.");
+		return verdict.snapshot;
+	}
+	/** Native Tries never union reference files or working-tree changes into their assessment. */
+	async function pressTryCheck(cwd: string, check: TryCheck, card: Card, output: ReportedOutput | undefined, confirm: ConfirmSavedFiles | undefined, signal: AbortSignal) {
+		const baseline = assessedBaseline(card, check.attempts);
+		return pressCheck(cwd, [card.path], {}, confirm && ((paths, signal) => confirm(paths, signal, output?.text)), signal, snapshot => {
+			const source = snapshot[card.path];
+			if (output && (Object.keys(output.snapshot).length !== 1 || output.snapshot[card.path]?.digest !== source.digest)) throw new Error("The target changed after you attached output. Attach output for its current saved revision again.");
+			if (!Object.hasOwn(card.baselines ?? {}, card.path) || source.digest === card.baselines![card.path]) throw new Error(`Save a real change to ${card.path} first. Output alone cannot pass an Exercise.`);
+			if (source.digest === baseline[card.path] && !retryWithOutput(card, check.attempts, output?.text, snapshot)) throw new Error("Save a target change or attach new output to retry this failed check.");
+		});
 	}
 	/** Supply the current step's references and earlier code, newest first. Each supplied file counts as a read in this request. */
 	async function supplyFiles(cwd: string, run: Run) {
@@ -114,5 +137,5 @@ export function createLearningSources(host: SourceHost) {
 			}
 		};
 	}
-	return { supplyFiles, codeVerdict, capture, pressCheck, pressCodeCheck, verifyLessonSource };
+	return { supplyFiles, codeVerdict, capture, pressCheck, pressCodeCheck, pressTryCheck, outputSource, verifyLessonSource };
 }

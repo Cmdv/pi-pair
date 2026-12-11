@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Value } from "typebox/value";
+import { Type } from "typebox";
 import { mergeUnifiedConfigs } from "../src/permissions/config/config-loader.ts";
 import { PermissionConfig } from "../src/permissions/config/store.ts";
 import { PermissionManager } from "../src/permissions/policy/permission-manager.ts";
@@ -19,6 +20,7 @@ import { diffSchema } from "../src/integrations/editor/protocol.ts";
 import type { UnifiedPermissionConfig } from "../src/permissions/config/config-schema.ts";
 import { harness, call, KEY, until } from "./fixtures/shell.ts";
 import { ARM_MS } from "../src/permissions/prompt.ts";
+import { temporaryRules } from "../src/permissions/grants.ts";
 
 function setup(t: TestContext, global?: UnifiedPermissionConfig, project?: UnifiedPermissionConfig, trusted = true) {
 	const root = realpathSync.native(mkdtempSync(join(tmpdir(), "pair-policy-"))), cwd = join(root, "project"), agent = join(root, "agent");
@@ -110,6 +112,69 @@ for (const mode of modes) for (const rule of ["allow", "ask"] as const) test(`pe
 	assert.equal(h.read("a.txt"), "mode-approved\n"); assert.equal(h.dialogText(), ""); assert.deepEqual(h.errors, []);
 });
 
+for (const mode of ["project", "everywhere", "escape", "cancel", "untrusted"] as const) test(`isolated A13 replay: ${mode} rule choice writes only its explicitly chosen scope`, async (t) => {
+	const h = await harness(t, { trusted: mode !== "untrusted", permissionConfig: { permission: { "*": "allow", read: "ask" }, askEdits: "rules", showDiffs: false } });
+	mkdirSync(join(h.cwd, "tests")); h.write("tests/spec.txt", "fixture\n");
+	const globalPath = join(h.agentDir, "extensions/pi-pair/config.json"), projectPath = join(h.cwd, ".pi/extensions/pi-pair/config.json"), before = readFileSync(globalPath, "utf8");
+	h.state.script = [[call("a13-read", "read", { path: "tests/spec.txt" })]];
+	const pending = h.session.prompt("Inspect the regression fixture"); await until(() => h.dialogText().includes("Allow?"));
+	await new Promise((resolve) => setTimeout(resolve, ARM_MS + 30)); h.key(KEY.down); h.key(KEY.down); h.key(KEY.enter);
+	await until(() => h.dialogText().includes("Save in:")); await new Promise((resolve) => setTimeout(resolve, ARM_MS + 30));
+	const pattern = join(h.cwd, "tests", "*"); assert.ok(h.dialogText().includes(pattern));
+	if (mode === "everywhere") { h.key("\x1b[Z"); h.key(KEY.right); h.dialogText(); h.key(KEY.tab); }
+	if (mode === "escape") h.key(KEY.esc);
+	else if (mode === "untrusted") {
+		h.key(KEY.tab); h.key(KEY.tab); h.dialogText(); h.key(KEY.enter);
+		assert.match(h.dialogText(), /Choose Everywhere explicitly/); assert.equal(readFileSync(globalPath, "utf8"), before); assert.equal(existsSync(projectPath), false);
+		h.key(KEY.esc);
+	} else {
+		h.key(KEY.tab); if (mode === "cancel") h.key(KEY.tab);
+		const review = h.dialogText(); assert.ok(review.includes(pattern)); assert.match(review, new RegExp(`save rule · ${mode === "everywhere" ? "everywhere" : "this project"}`)); h.key(KEY.enter);
+	}
+	await pending; await h.turn();
+	if (mode === "project") {
+		assert.equal(readFileSync(globalPath, "utf8"), before, "Tab then Save must not touch the global profile");
+		assert.equal(JSON.parse(readFileSync(projectPath, "utf8")).permission.read[pattern], "allow"); assert.equal(h.result("a13-read").isError, false);
+	} else if (mode === "everywhere") {
+		assert.equal(JSON.parse(readFileSync(globalPath, "utf8")).permission.read[pattern], "allow"); assert.equal(existsSync(projectPath), false); assert.equal(h.result("a13-read").isError, false);
+	} else { assert.equal(readFileSync(globalPath, "utf8"), before); assert.equal(existsSync(projectPath), false); assert.equal(h.result("a13-read").isError, true); }
+	assert.equal(h.state.workingMessage, undefined); assert.deepEqual(h.errors, []);
+});
+
+for (const place of ["plan", "work"] as const) test(`${place} and native Pi show permission waiting throughout a queue, then restore model activity`, async (t) => {
+	// Model-issued tools serialize; a context tool can make independent asks wait together.
+	const h = await harness(t, { place, permissionConfig: { permission: { "*": "allow", read: "ask" }, askEdits: "rules", showDiffs: false }, extensions: [(pi) => {
+		pi.registerTool({ name: "compress", label: "Parallel context", description: "Read independent fixture context", parameters: Type.Object({}),
+			execute: async (_id, _params, signal, _update, ctx) => {
+				const results = await Promise.all(["a.txt", "b.txt", "c.txt"].map((path) => ctx.executeTool("read", { path }, { signal })));
+				return { content: [{ type: "text", text: "Context inspected." }], details: results.map((result) => result.isError) };
+			} });
+	}] });
+	h.write("b.txt", "second\n"); h.write("c.txt", "third\n");
+	const model = h.block("release"); t.after(model.release);
+	h.state.script = [[{ type: "text", text: "No files changed or checks run." }, call("owned-read", "read", { path: "a.txt" })], [call("queued-context", "compress")], model.step];
+	const pending = h.session.prompt("Read fixture context");
+	await until(() => h.dialogText().includes("Allow?"));
+	assert.ok(h.state.workingMessage!.includes(place === "plan" ? "Plan" : "Work"), h.state.workingMessage);
+	assert.match(h.state.workingMessage!, /Waiting for your permission/); assert.match(h.nativeDock(), /Waiting for your permission/);
+	assert.doesNotMatch(h.dialogText(), /No files changed or checks run/);
+	await new Promise((resolve) => setTimeout(resolve, ARM_MS + 30)); h.key(KEY.enter);
+	await until(() => h.dialogText().includes("1 of 3"), "three queued approvals");
+	for (const [i, path] of ["a.txt", "b.txt", "c.txt"].entries()) {
+		await until(() => h.dialogText().includes(path), path);
+		assert.match(h.state.workingMessage!, /Waiting for your permission/);
+		// Nested calls have no Pair Run; keep their actual Pi attribution rather than adopting a Work.
+		assert.match(h.state.workingMessage!, /· Pi/);
+		if (i < 2) assert.ok(h.state.workingMessage!.includes(`${3 - i} queued`));
+		assert.match(h.nativeDock(), /Waiting for your permission/); assert.match(h.text(), /Waiting for your permission/);
+		assert.doesNotMatch(h.dialogText(), /No files changed or checks run/);
+		assert.equal(h.state.customOptions.at(-1)?.blocked?.kind, "permission");
+		await new Promise((resolve) => setTimeout(resolve, ARM_MS + 30)); h.key(KEY.enter);
+	}
+	await model.entered; assert.equal(h.state.workingMessage, undefined); assert.doesNotMatch(h.nativeDock(), /Waiting for your permission/);
+	model.release(); await pending; await h.turn(); assert.deepEqual(h.errors, []);
+});
+
 test("command effects merge by command without dropping unrelated declarations", () => {
 	assert.deepEqual(mergeUnifiedConfigs({ commandEffects: { reader: { effects: "read" }, writer: { effects: "write" } } }, { commandEffects: { reader: { effects: [] } } }).commandEffects,
 		{ reader: { effects: [] }, writer: { effects: "write" } });
@@ -128,7 +193,9 @@ test("all shell and path gates are evaluated: allowed prefix, nested deny, alias
 test("ephemeral shell grants are exact: literal wildcard payload cannot authorize a different opaque program", async (t) => {
 	const h = setup(t, { permission: { "*": "allow", bash: "ask" } });
 	const command = "bash -c 'printf *'", normalizer = new PathNormalizer(pathFlavorForPlatform(process.platform), h.cwd);
-	const resolver = new PermissionResolver(new PermissionManager({ ...h.config.scopes() }), [{ surface: "bash", pattern: command, exact: true, action: "allow", origin: "session", layer: "session" }]);
+	const rules = temporaryRules((await analyze(h.config, "bash", { command })).checks);
+	assert.deepEqual(rules, [{ surface: "bash", pattern: command, exact: true, action: "allow", origin: "session", layer: "session" }]);
+	const resolver = new PermissionResolver(new PermissionManager({ ...h.config.scopes() }), rules);
 	const check = async (text: string) => resolveBashCommandCheck(text, (await BashProgram.parse(text, normalizer)).commands(), undefined, resolver);
 	assert.equal((await check(command)).state, "allow"); assert.equal((await check("bash -c 'printf secret'")).state, "ask");
 });

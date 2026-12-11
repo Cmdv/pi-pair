@@ -64,10 +64,10 @@ test("Choose/Manage tabs share a project list; the standalone switch action is g
 	other.acquire(); try { await other.createWork({ title: "Other" }); } finally { await other.release(); }
 	await h.edit((storage) => storage.createWork({ title: "Here" }));
 	h.key("h"); assert.doesNotMatch(h.text(), /Switch project…/);
-	h.key(KEY.up); h.key(KEY.up); h.key(KEY.enter); assert.match(h.text(), /All projects/);
+	h.key(KEY.tab); h.key(KEY.enter); assert.match(h.text(), /All projects/);
 	h.click("Manage"); assert.doesNotMatch(h.text(), /All projects/);
 	h.click("○ Choose"); assert.match(h.text(), /All projects/);
-	h.key(KEY.right); assert.match(h.text(), /Manage/); assert.doesNotMatch(h.text(), /All projects/);
+	h.key(KEY.right); assert.match(h.text(), /manage/); assert.doesNotMatch(h.text(), /All projects/);
 	h.key(KEY.enter); assert.match(h.text(), /current project/);
 	h.key(KEY.esc); h.click("Choose project"); h.key(KEY.right); h.key(KEY.left);
 	assert.match(h.text(), /All projects/); h.key(KEY.esc);
@@ -97,7 +97,7 @@ test("Manage tab confirms deletion without changing the current session or sourc
 	other.acquire(); try { await other.createWork({ title: "Keep until deletion" }); } finally { await other.release(); }
 	h.key("h"); h.click("Choose project"); h.key(KEY.right);
 	assert.match(h.text(), /foreign-project/); assert.doesNotMatch(h.text(), /All projects/);
-	h.click(basename(foreign)); assert.match(h.text(), /Edit location/);
+	h.click(basename(foreign)); assert.match(h.text(), /edit location/);
 	const moved = join(h.cwd, "moved-project"); mkdirSync(moved);
 	h.click("Edit location"); await h.turn(); assert.match(h.dialogText(), /New project directory/);
 	h.key("\x15"); h.key(moved); h.key(KEY.enter); await h.turn();

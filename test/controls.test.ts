@@ -21,15 +21,15 @@ function look() { initTheme("dark"); return painter(theme, true); }
 // Component contracts are independent of the palette; journeys cover the live controls.
 test("buttons retain their labels, selection and disabled state within the available width", () => {
 	const p = look(), [normal] = filledChip(p, { label: "Save" }, 40), [focused] = filledChip(p, { label: "Save", focused: true }, 40);
-	assert.match(plain(normal), /Save/); assert.match(plain(focused), /Save/);
+	assert.equal(plain(normal).trim(), "save"); assert.equal(plain(focused).trim(), "▏save");
 	assert.equal(visibleWidth(focused), visibleWidth(normal), "focusing does not move the hit target");
 	const chosen = filledChip(p, { label: "Model drives", selected: true }, 40).map(plain);
 	const other = filledChip(p, { label: "Model drives", selected: false }, 40).map(plain);
 	assert.notDeepEqual(chosen, other, "selection is visible without relying on colour");
 	const [unavailable] = filledChip(p, { label: "Delete…", disabled: true, focused: true, danger: true, keyAt: 0, prefixKey: "D" }, 40);
-	assert.equal(plain(unavailable).trim(), "Delete…", "disabled buttons do not advertise a shortcut or focus");
+	assert.equal(plain(unavailable).trim(), "delete…", "disabled buttons do not advertise a shortcut or focus");
 	const wrapped = filledChip(p, { label: "Keep the existing public scope for everyone", selected: false }, 24, 2);
-	assert.equal(wrapped.length, 2); assert.ok(wrapped.every(line => visibleWidth(line) <= 24)); assert.match(plain(wrapped[0]), /Keep/);
+	assert.equal(wrapped.length, 2); assert.ok(wrapped.every(line => visibleWidth(line) <= 24)); assert.match(plain(wrapped[0]), /keep/);
 });
 
 test("dialogs show their question and ordered actions with Cancel last", () => {
@@ -40,7 +40,7 @@ test("dialogs show their question and ordered actions with Cancel last", () => {
 	const card = modalBox(p, body, 44, { title: "Manage Plan", right: dialogHint(c) });
 	const rows = [...card.sticky, ...card.lines, ...card.fixed!.lines], text = rows.map(plain).join("\n");
 	assert.match(text, /Manage Plan/); assert.match(text, /Finish this Plan\?/); assert.match(text, /esc cancels/);
-	assert.match(card.fixed!.lines.map(plain).join("\n"), /Finish\s+Delete…\s+Cancel/);
+	assert.match(card.fixed!.lines.map(plain).join("\n"), /finish\s+delete…\s+cancel/);
 	assert.ok(rows.every(line => visibleWidth(line) <= 44));
 });
 
@@ -95,7 +95,7 @@ test("modal action rows stay below one inset rule, with matching hit cells after
 		const { lines, rects } = modalViewport(p, card, width, h, view), rows = lines.map(plain);
 		assert.equal(rows.length, h); assert.ok(rows.some(s => s.includes("Content 20")));
 		const cancel = rects.find(r => r.id === "opt:1")!;
-		assert.equal(cancel.y, h - 2); assert.match(rows[cancel.y].slice(cancel.x, cancel.x + cancel.w), /Cancel/);
+		assert.equal(cancel.y, h - 2); assert.match(rows[cancel.y].slice(cancel.x, cancel.x + cancel.w), /cancel/);
 		if (h >= 7) {
 			assert.equal(rows[h - 4], `│ ${"─".repeat(width - 4)} │`); assert.ok(rows[h - 5].includes("Pinned context"));
 			assert.ok(!rects.some(r => r.y === h - 4), "the divider is never a button");

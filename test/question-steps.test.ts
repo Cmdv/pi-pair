@@ -106,7 +106,7 @@ test("Question cursor, wrong and correct panes fit 100×30 and 120×40 in both t
 		initTheme(theme, false); h.resize(height - h.nativeDock(width).split("\n").length); h.click("First prediction"); h.key(KEY.right);
 		const lines = h.draw(width), text = h.text(width), plain = lines.map(stripTerminalSequences).join("\n");
 		assert.equal(h.theme.appearance, theme); assert.ok(text.split("\n").length <= height); assert.ok(text.split("\n").every((line) => visibleWidth(line) <= width));
-		assert.match(plain, /Question/); assert.match(plain, /Next lesson/); assert.doesNotMatch(plain, /KEY_|Other…|★|Submit answer/);
+		assert.match(plain, /Question/); assert.match(plain, /next lesson/); assert.doesNotMatch(plain, /KEY_|other…|★|submit answer/);
 		assert.ok(lines.some((line) => /\x1b\[[^m]*3m/.test(line)), "context is italic");
 		assert.ok(lines.some((line) => stripTerminalSequences(line).includes("○") && /\x1b\[48;/.test(line)), "alternating chips remain filled");
 	}
@@ -114,7 +114,7 @@ test("Question cursor, wrong and correct panes fit 100×30 and 120×40 in both t
 	for (const theme of ["dark", "light"] as const) for (const [width, height] of [[100, 30], [120, 40]]) for (const [index, status] of [[0, "Not correct."], [1, "Correct."]] as const) {
 		initTheme(theme, false); h.resize(height - h.nativeDock(width).split("\n").length); h.click(questions(e.path())[index].title); h.key("\x1b[6~");
 		const text = h.text(width); assert.match(text, new RegExp(status)); assert.ok(text.split("\n").length <= height && text.split("\n").every((line) => visibleWidth(line) <= width));
-		assert.match(text, /Next lesson/); assert.doesNotMatch(text, /╌╌ Activity/, "an idle question has no live activity panel");
+		assert.match(text, /next lesson/); assert.doesNotMatch(text, /╌╌ Activity/, "an idle question has no live activity panel");
 	}
 	assert.deepEqual(h.errors, []);
 });

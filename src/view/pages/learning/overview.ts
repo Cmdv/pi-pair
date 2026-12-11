@@ -1,5 +1,6 @@
 /** Saved-content summaries for the Task page. Reading and highlighting never write progress. */
 import { journeyFor, taught, unfinishedLessonChecks } from "../../../core/learning/lesson.ts";
+import { tryNeedsCompletion } from "../../../core/learning/lesson-gate.ts";
 import { guidanceVersion } from "../../../core/learning/code.ts";
 import { lessonReadKey } from "../../../core/storage/model.ts";
 import type { WorkView } from "../../../core/work/presentation.ts";
@@ -25,7 +26,12 @@ export function lessonOverview(work: WorkView, task: string | undefined, read: R
 		const remaining = Number(!!lesson.check && !lesson.check.attempt) + Number(!!lesson.code && !(last?.state === "passed" && guide && !guide.done && last.guidance === guidanceVersion(guide)));
 		return { id: lesson.id, title: lesson.title, taught: taught(lesson), state: i < position ? "Done" : i === position ? "Current" : "Later", steps: cards.length, remaining, fresh: cards.filter((card) => !card.id.startsWith("prose:") && !read.has(card.id)).length, kinds };
 	});
-	return { native: !!native, saved: !!(native || legacy), position, rows, totalSteps: rows.reduce((n, row) => n + row.steps, 0) };
+	const current = rows[position], lesson = native?.lessons[position], step = legacy?.steps[position];
+	const pending = lesson?.steps.find(part => part.kind === "try" ? tryNeedsCompletion(part, work.origin!.record.cards[part.check.card]) : part.kind === "question" && !part.question.attempt);
+	const exercise = native ? pending?.kind === "try" : !!step?.code && !!current?.remaining;
+	const resume = current && { lesson: current.id, step: native ? pending?.id : exercise ? step?.code?.card : step?.check && !step.check.attempt ? step.check.id : undefined,
+		label: exercise ? "Open current exercise" : "Continue current lesson" };
+	return { native: !!native, saved: !!(native || legacy), position, rows, resume, ended: rows.length > 0 && position === rows.length, totalSteps: rows.reduce((n, row) => n + row.steps, 0) };
 }
 const stepCount = (count: number) => `${count} ${count === 1 ? "step" : "steps"}`;
 export type Overview = ReturnType<typeof lessonOverview>;

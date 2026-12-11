@@ -11,9 +11,11 @@ export const LIST_W = MAX_TASK_TITLE + 6, LIST_RAIL_W = 4, SIDE_RAIL_W = 1, MIN_
 /** The right panel takes about 28% of the screen, never narrower than 26 or wider than 38 columns. */
 export const sideWidth = (w: number) => Math.min(38, Math.max(26, Math.round(w * .28)));
 export type Columns = { list: "open" | "rail" | "none"; listW: number; side: boolean; sideW: number; centre: number; split: number; compact: boolean };
+/** On a Plan, fold chat before hiding task names; explicit folding still wins. */
+export const tasksFoldedByDefault = (c: Pick<Ctx, "w" | "s">) => c.w < (["plan", "task"].includes(c.s.place) ? LIST_W + 3 + MIN_CENTRE + SIDE_RAIL_W + 2 : WIDE_W);
 /** A page without a list (a goal-led Build Work) gets no list lane, rail, control or focus stop. */
 export function workspaceColumns(c: Pick<Ctx, "w" | "s">, wantSide = true, sideOpen = true, fold = c.s.foldTasks, listed = true): Columns {
-	const compact = c.w < COMPACT_W, list = !listed ? "none" : !(fold ?? c.w < WIDE_W) && !compact ? "open" : "rail";
+	const compact = c.w < COMPACT_W, list = !listed ? "none" : !(fold ?? tasksFoldedByDefault(c)) && !compact ? "open" : "rail";
 	const listW = compact || list === "none" ? 0 : list === "open" ? LIST_W : LIST_RAIL_W;
 	const sideW = sideWidth(c.w);
 	// The right panel folds before the centre drops below its minimum reading width.

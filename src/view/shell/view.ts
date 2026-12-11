@@ -3,10 +3,11 @@ import { type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext,
 import { isKeyRelease, Key, matchesKey, parseKey, truncateToWidth, type OverlayHandle, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { pairFocus } from "../../integrations/editor/adapter.ts";
 import { busyMessage, userMessage } from "../../core/messages.ts";
-import { previousSession, sessionAvailable } from "../../integrations/pi/sessions.ts";
+import { emptyConversation, modelSetupNeeded, previousSession, sessionAvailable } from "../../integrations/pi/sessions.ts";
 import type { SessionReference } from "../../core/storage/global/sessions.ts";
 import type { GlobalProject } from "../../core/storage/global/catalog.ts";
 import { editProjectLocation, deleteSavedProject } from "../../app/projects/manage.ts";
+import type { PlanRecord } from "../../core/storage/model.ts";
 import { approved, findTask, initialOutlineReady, workable } from "../../core/plans/plan.ts";
 import * as store from "../../app/workspace/queries.ts";
 import { createPlan, createWork } from "../../app/workspace/commands.ts";
@@ -16,6 +17,8 @@ import { contextTask } from "../../core/work/presentation.ts";
 import type { ProfileTarget } from "../pages/settings/profile.ts";
 import { planImpact } from "../../app/workspace-runtime.ts";
 import { reviewKey } from "../components/review/navigator.ts";
+import { leaveWelcome } from "../pages/home/pull.ts";
+import { advanceHomeMotion, homeFrameMs, releaseHomeArt } from "../pages/home/animation.ts";
 import { createPlanActions } from "../pages/plans/actions.ts";
 import { briefKey } from "../pages/plans/brief.ts";
 import { focusQuestions, planQuestionKey, questionsFocused } from "../pages/plans/questions.ts";
@@ -25,6 +28,7 @@ import type { PageActionHost } from "./action-host.ts";
 import { ENTRY, type PromptRequest, type Shell } from "../../app/session.ts";
 import { painter, safeText } from "../theme/paint.ts";
 import { isLabel, stateMark } from "../components/status.ts";
+import { NEW_WORK_KEY } from "../components/sheet.ts";
 import { pageColour } from "../theme/pages.ts";
 import { frame, atPage } from "./frame.ts";
 import { homeOf, unreadKey, TALK, type Home, type Place } from "../../app/requests/routing.ts";
@@ -49,11 +53,11 @@ import { readingOf, readingQuestion, readingTextKey, stepListKey, stepTextKey } 
 import { threadTitle } from "../pages/learning/reader.ts";
 import { referenceIds } from "../../core/learning/subjects.ts";
 import { findLesson, journeyFor, lessonOfCard, lessonsOf, stepOfCard } from "../../core/learning/lesson.ts";
-import { shortTaskName, workspaceColumns } from "../components/workspace-layout.ts";
+import { shortTaskName, workspaceColumns, tasksFoldedByDefault } from "../components/workspace-layout.ts";
 import { workPanel, workTaskRows } from "../components/task-layout.ts";
 import { cardsView, collectionFor, collectionOf, EARLIER, intervalPages, openReader, selectedPage } from "../pages/work/cards.ts";
 import { showTask, savedPlanConversation } from "../pages/plans/page.ts";
-import { chooseSetup, goalDraft, setupKey, type WorkSetup } from "../pages/work/setup.ts";
+import { chooseSetup, goalDraft, setupBack, setupKey, type WorkSetup } from "../pages/work/setup.ts";
 import { textDialog, textEditor } from "../components/text-input.ts";
 import { viewportKey } from "../components/modal-frame.ts";
 import type { Run } from "../../app/requests/run.ts";
@@ -67,6 +71,14 @@ type LearningSelection = LessonPlace & { step: string; pathRevision: number; pat
 type WorkCardSelection = { group: string; card: string; revision: number };
 type Handoff = import("../../core/learning/handoff.ts").Handoff;
 type Interaction = { id: string; resume?: string; created?: true; place: Place; task?: string; contextId?: string; lesson?: LearningSelection; workCard?: WorkCardSelection; outline?: boolean; retryRevision?: number; answer?: true | string[]; send?: PromptRequest; action?: { kind: "work" | "learning" | "work-card" | "lesson-choice"; label: string; handoff?: Handoff; taskHandoff?: import("../../core/learning/handoff.ts").TaskHandoff }; input?: Pick<InputEvent, "text" | "images"> };
+type Destination = { title: string; kind: "work" | "plan"; id?: string };
+const destinationName = (item: Destination) => `${item.kind === "work" ? "Work" : "Plan"} · ${item.title}`;
+// Other interactions (e.g. grading a saved choice) can be entirely local. Their actual model calls gate themselves.
+function sendsImmediately(request: Interaction): boolean {
+	const { created, input, send, outline, retryRevision, action } = request;
+	return !!(created || input || send || outline || retryRevision !== undefined || action &&
+		(["Start learning", "Start task", "Start lesson", "Check my changes"].includes(action.label) || action.handoff?.implement || action.taskHandoff));
+}
 class SavedWorkActivationError extends Error {
 	readonly item: store.Entry;
 	readonly cwd: string;
@@ -86,7 +98,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	const taskBookmark = (workId: string, taskId: string, place: Place) => `${workId}/task/${taskId}/${place}`;
 	let restoreChat: (() => void) | undefined, theme: ReturnType<typeof pairTheme> | undefined;
 	let selection: ReturnType<typeof boundSelection> | undefined;
-	let rendered: { key: unknown[]; lines: string[] } | undefined, questionStatus = false, presentedAsk: Ask | undefined;
+	let rendered: { key: unknown[]; lines: string[] } | undefined, workingMessage: string | undefined, presentedAsk: Ask | undefined;
 	let lastLines: string[] = [];
 	// Saved Plan asks are rebuilt as answers settle; retain alternate custom text only in this Pi process.
 	const planOtherDrafts = new Map<string, Record<string, string>>();
@@ -135,7 +147,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const view = c(), item = subjectOf(view);
 		if (!foreignWork(view) || s.previewProject?.projectId !== projectId || item?.kind !== "work" || item.id !== workId) throw new Error("The selected Work changed. Choose it again.");
 		openForeignWork(item);
-	}, repaint, p: painter(ctx!.ui.theme, !s.modal && !s.error, pageColour(s.place)), t: ctx!.ui.theme, s, w: width, h: s.place === "plan" ? last.h : undefined, shell, ctx: ctx!, permissions });
+	}, repaint, visibleFrame: false, p: painter(ctx!.ui.theme, !s.modal && !s.error, pageColour(s.place)), t: ctx!.ui.theme, s, w: width, h: s.place === "plan" ? last.h : undefined, shell, ctx: ctx!, permissions });
 	function redraw() {
 		try { return store.painting(redrawFrame); }
 		catch (error) { failed(error, false); try { tui?.requestRender(); } catch { /* Retired terminal. */ } }
@@ -162,9 +174,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		if (!s.help && (!shell.on || foreign || s.modal || s.error || native())) selection?.reset();
 		theme?.refresh(shell.on);
-		// Keep the actionable question cue visible without hiding Pi's loader.
-		const waiting = shell.on && !foreign && !!s.ask;
-		if (waiting !== questionStatus) { questionStatus = waiting; ctx?.ui.setWorkingMessage(waiting ? "? questions · Waiting for your answers" : undefined); }
+		// Native permission UI makes Pair foreign (or hidden), but its queue still owns the wait.
+		const message = permissions.count ? `⚠ Waiting for your permission · ${permissions.home}${permissions.count > 1 ? ` · ${permissions.count} queued` : ""}`
+			: shell.on && !foreign && s.ask ? "? questions · Waiting for your answers" : undefined;
+		if (message !== workingMessage) { workingMessage = message; ctx?.ui.setWorkingMessage(message); }
 		const inlineAnswer = (s.place === "plan" || s.place === "task") && questionsFocused({ s }) && !!s.planQuestions?.ask.input;
 		const connection = shell.editor.connection, navigation = shell.on && !s.help && !s.prompt && !foreign && !s.modal && !s.error && !filterOf(s).typing && !inlineAnswer;
 		if (connection !== focusConnection || navigation !== reportedNavigation) {
@@ -228,6 +241,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			s.sel.settings = "section:1";
 			askModal({ kind: "settings", section: 1, controls: [], prompt: s.prompt, top: 0 }); toPrompt(false); return;
 		}
+		if (s.place === "home" && place !== "home") leaveWelcome(s);
 		if (place !== s.place) shell.unwatch();
 		if (place === "task" && !s.task) return;
 		if (s.previewProject?.kind !== (PARENT[place] ?? place)) s.previewProject = undefined;
@@ -271,9 +285,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function visit(place: Place) {
 		rememberView(); s.routes ??= {}; s.note = undefined;
-		const state = store.snapshot(ctx!.cwd);
 		if (place === "plan" && !s.routes.plan) {
-			const planId = s.routes.work && state?.works[s.routes.work.workId]?.planId;
+			const linked = s.routes.work && store.entryOf(ctx!.cwd, s.routes.work.workId);
+			const planId = linked?.kind === "work" && linked.planId;
 			if (planId) s.routes.plan = { kind: "plan", planId };
 		}
 		if (place === "work" && !s.routes.work && s.routes.plan) {
@@ -283,7 +297,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				askModal({ kind: "choice", title: "Works in this Plan", text: "", anchor: "tab:work", options: works.map((work) => [ `${work.title} · ${work.learning ? "Learning" : "Build"} · ${work.status} · ${work.changed.slice(0, 16).replace("T", " ")}`, () => pick(store.entryOf(ctx!.cwd, work.id)!) ]) }); return;
 			}
 		}
-		if (!tabAvailable(c(), place)) { s.note = place === "work" ? "Choose New work in the selected Plan to create one." : "Choose a Plan on Home first."; redraw(); return; }
+		if (!tabAvailable(c(), place)) { s.note = place === "work" ? "Choose new Work in the selected Plan to create one." : "Choose a Plan on Home first."; redraw(); return; }
 		const id = place === "plan" ? s.routes.plan?.planId : place === "work" ? s.routes.work?.workId : undefined;
 		const saved = id ? s.bookmarks?.[id] : undefined;
 		if (saved?.task) s.task = saved.task;
@@ -326,7 +340,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			: s.place === "tasks" ? "Task list" : task ? task.name : target.place === "learn" ? "Learning" : target.place === "talk" ? "Pi" : PLACES.find(([place]) => place === target.place)?.[1] ?? "Pi";
 		const command = text.trimStart().startsWith("/"), label = command ? "Run command" : `${busy || shell.queue.length ? "Queue" : "Send"} to`;
 		const state = permissions.count || s.ask || busy ? undefined : workStatus(c()), mark = state && isLabel(state) ? stateMark(state) : undefined;
-		const status = permissions.count ? `⚠ asking${permissions.count > 1 ? ` (${permissions.count})` : ""}` : s.ask ? "? questions" : busy ? "working" : mark ? `${mark.glyph} ${mark.word}` : state;
+		const status = permissions.count ? `⚠ Waiting for your permission${permissions.count > 1 ? ` (${permissions.count})` : ""}` : s.ask ? "? questions" : busy ? "working" : mark ? `${mark.glyph} ${mark.word}` : state;
 		const compact = learning && !!at.lessonLabel && !command && !busy && !shell.queue.length;
 		return { label: compact ? destination : label, destination: command || compact ? undefined : `${destination}${shell.queue.length ? ` (${shell.queue.length} queued)` : ""}`, status, tone: mark?.tone, hint: s.prompt || !s.modal && !filterOf(s).typing };
 	}
@@ -342,10 +356,19 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!shell.dispatch(ctx!, text, target, purpose, scope, label, systemNote)) return;
 		sent(target);
 	}
+	shell.holdModelAction = (label, retry) => {
+		const item = ctx && shell.entry(ctx.cwd);
+		return !!item && holdForModel(`${destinationName(item)} · ${label}`, retry);
+	};
 	// Custom button messages skip Pi's input event. Gate them here too, before creating any Run or changing ownership.
 	shell.requestSession = (current, request) => {
 		const subject = request.scope?.subject ?? request.home.subject ?? shell.subject;
-		if (!shell.on || request.home.key === "talk" || !subject || shell.ownsDestination(current.cwd, subject, request.scope?.step)) return false;
+		if (!shell.on) return false;
+		if (request.home.key === "talk" || !subject || shell.ownsDestination(current.cwd, subject, request.scope?.step)) {
+			const item = subject && store.entryOf(current.cwd, subject);
+			return holdForModel(item ? `${destinationName(item)} · ${request.label}` : request.home.label,
+				() => dispatch(request.text, request.home, request.purpose, request.scope, request.label, request.systemNote));
+		}
 		if (ctx !== current) throw new Error("The current session changed. Send the request again.");
 		const item = store.entryOf(current.cwd, subject);
 		if (!item) throw new Error("This item is no longer here.");
@@ -381,17 +404,20 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function setupWork(entry?: store.Entry, linkedPlan?: store.Entry) {
 		const owner = shell.subject, generation = shell.generation, before = { place: s.place, prompt: s.prompt }, cwd = ctx!.cwd;
-		const saved = entry ? store.workRecord(cwd, entry.id) : undefined, initialPlan = linkedPlan ?? (saved?.planId ? store.entryOf(cwd, saved.planId) : undefined);
+		const state = store.snapshot(cwd), saved = entry ? store.workRecord(cwd, entry.id) : undefined;
+		const allPlans = Object.values(state?.plans ?? {}), eligible = (plan: PlanRecord) => !plan.closed && workable(plan);
+		const option = ({ id, title, revision, tasks }: PlanRecord) => ({ id, title, revision, firstTask: tasks[0]?.name });
+		const plans = allPlans.filter(eligible).map(option);
+		// Editing preserves the saved link even if the Plan can no longer start a new Work.
+		const initialPlan = saved?.planId ? option(state!.plans[saved.planId]) : plans.find(plan => plan.id === linkedPlan?.id);
 		const name = newInput(), intent = newInput();
 		const hasLinkedWorks = (planId: string) => Object.values(store.snapshot(cwd)?.works ?? {}).some((work) => work.planId === planId);
-		const suggestedName = (plan: store.Entry) => hasLinkedWorks(plan.id) ? "" : plan.title.slice(0, store.MAX_WORK_TITLE).replace(/[\uD800-\uDBFF]$/, "");
-		let prefilled = linkedPlan ? suggestedName(linkedPlan) : "";
+		const suggestedName = (plan: { id: string; title: string }) => hasLinkedWorks(plan.id) ? "" : plan.title.slice(0, store.MAX_WORK_TITLE).replace(/[\uD800-\uDBFF]$/, "");
+		let prefilled = !saved && initialPlan ? suggestedName(initialPlan) : "";
 		name.setText(saved?.title ?? prefilled); intent.setText(saved?.intent ?? "");
-		const plans = store.entries(cwd).filter((item) => item.kind === "plan" && item.open && workable(store.loadPlan(cwd, item.id)));
-		const revisions = new Map([...plans, ...(initialPlan ? [initialPlan] : [])].map((plan) => [plan.id, store.planRecord(cwd, plan.id).revision]));
 		const currentSession = () => { if (ctx!.cwd !== cwd || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The current item changed. Reopen setup."); };
-		const modal: WorkSetup = { kind: "work-setup", step: saved ? "profile" : "details", editing: !!saved, fromPlan: !!linkedPlan, name, intent,
-			mode: initialPlan ? "plan" : "none", plan: initialPlan, plans,
+		const modal: WorkSetup = { kind: "work-setup", step: saved ? "profile" : "details", editing: !!saved, name, intent,
+			mode: initialPlan ? "plan" : "none", plan: initialPlan, plans, hasPlans: !!allPlans.length,
 			profile: structuredClone(saved?.profile ?? defaultProfile()), goals: (saved?.learningGoals ?? []).map((goal) => goalDraft(goal, newInput())), newInput,
 			error: "", committed: false, controls: [], rects: [],
 			validate(title, plan) {
@@ -400,12 +426,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (saved && store.workRecord(cwd, saved.id).revision !== saved.revision) throw new Error("This Work changed; reopen its settings before saving.");
 				if (!saved && plan) {
 					const current = store.planRecord(cwd, plan.id);
-					if (current.revision !== revisions.get(plan.id)) throw new Error("The chosen Plan changed. Reopen setup and review its current context.");
-					if (current.closed || !workable(store.loadPlan(cwd, plan.id))) throw new Error("Accept every task in an open Plan before starting a linked Work.");
+					if (current.revision !== plan.revision) throw new Error("The chosen Plan changed. Reopen setup and review its current context.");
+					if (!eligible(current)) throw new Error("Accept every task in an open Plan before starting a linked Work.");
 				}
 			},
 			selectPlan(plan) {
-				revisions.set(plan.id, store.planRecord(cwd, plan.id).revision);
 				if (!name.getExpandedText().trim() || name.getExpandedText() === prefilled) { prefilled = suggestedName(plan); name.setText(prefilled); }
 			},
 			async done(draft, plan) {
@@ -415,7 +440,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 					close(); go(before.place); toPrompt(before.prompt); sync(ctx!); return;
 				}
 				const idle = () => { currentSession(); if (!ctx!.isIdle() || shell.runs.serving?.open || shell.runs.pending.length || shell.queue.length || shell.checking) throw new Error(busyMessage()); };
-				const created = await createWork(cwd, draft.title, { intent: draft.intent, profile: draft.profile, learningGoals: draft.learningGoals, ...(plan ? { plan: { planId: plan.id, revision: revisions.get(plan.id)! } } : {}) }, idle);
+				const created = await createWork(cwd, draft.title, { intent: draft.intent, profile: draft.profile, learningGoals: draft.learningGoals, ...(plan ? { plan: { planId: plan.id, revision: plan.revision } } : {}) }, idle);
 				if (shell.generation !== generation) {
 					ctx?.ui.notify(savedWorkError(created, new Error("The current item changed after saving the Work.")).message, "warning"); return;
 				}
@@ -460,6 +485,16 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			}
 		} else if (goal) await send(goal, { key: "work", place: "work", label: `Work · ${record.title}` }, undefined, { subject: item.id });
 	}
+	/** Finish the captured items before releasing their owner. Browsing a finished item stays passive. */
+	async function finishItems(ids: readonly string[], save: () => Promise<unknown>) {
+		const current = ctx!, generation = shell.generation, owner = shell.subject;
+		const release = !!owner && ids.includes(owner);
+		if (release) shell.requireIdle(current);
+		await save();
+		if (ctx !== current || generation !== shell.generation || shell.subject !== owner) return false;
+		if (release) { await shell.retarget(current); sync(current); redraw(); }
+		return true;
+	}
 	function offerClosePlan(chosen?: string) {
 		const cwd = ctx!.cwd, generation = shell.generation, state = store.snapshot(cwd), subject = shell.subject;
 		const planId = chosen ?? (subject && (state?.plans[subject] ? subject : state?.works[subject]?.planId)), plan = planId && state?.plans[planId];
@@ -467,7 +502,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const impact = planImpact(state!, plan.id), linked = Object.values(state!.works).filter((work) => work.planId === plan.id);
 		askModal({ kind: "choice", title: "Finish the Plan?", text: `Finish “${plan.title}” without finishing its Works. The Plan's tasks stay saved. Each Work keeps its completed tasks and learning progress and can carry on.\nLinked Works stay unchanged:\n${linked.map((work) => `- ${work.title}`).join("\n") || "None."}`, options: [["Cancel", () => {}], ["Finish", async () => {
 			if (ctx!.cwd !== cwd || generation !== shell.generation || subjectOf(c())?.id !== plan.id) throw new Error("The current item or displayed Plan changed during confirmation; ask again.");
-			await shell.runtime(cwd).closePlan({ planId: plan.id, revision: plan.revision }, true, impact);
+			await finishItems([plan.id], () => shell.runtime(cwd).closePlan({ planId: plan.id, revision: plan.revision }, true, impact));
 		}]] });
 	}
 	function offerFinishClosures(workId: string) {
@@ -483,7 +518,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			const apply = async () => {
 				if (ctx!.cwd !== cwd || shell.generation !== generation || subjectOf(c())?.id !== workId || foreignWork(c())) throw new Error("The current item or displayed Work changed; review a fresh choice.");
 				shell.requireIdle(ctx!);
-				await shell.runtime(cwd).closeLinked({ planId: plan.id, revision: plan.revision }, chosen.map((work) => ({ workId: work.id, revision: work.revision })), closePlan, impact);
+				await finishItems([...selected, ...(closePlan ? [plan.id] : [])], () => shell.runtime(cwd).closeLinked({ planId: plan.id, revision: plan.revision }, chosen.map((work) => ({ workId: work.id, revision: work.revision })), closePlan, impact));
 			};
 			if (!open.length) return apply();
 			const planChoice = `Plan “${plan.title}”: ${closePlan ? "finish" : "leave unchanged"}.`;
@@ -494,11 +529,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			return undefined;
 		};
 		const modal: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "Finish anything else?",
-			text: `“${current.title}” is finished. Optionally finish the Plan or other Works below. Choose any, then Finish. Other Works may still have tasks to do; you'll see their names before finishing. Finishing a Work stops model work running or waiting there. Cancel leaves everything else unchanged and keeps this Work finished.`,
-			choices: [], disabled: ["Finish"], options: [["Finish", finishSelected], ["Cancel", () => {}]] };
+			text: `“${current.title}” is finished. Nothing is deleted. Select any Plan or Works to finish, then confirm with Finish. Other Works may still have tasks to do; you'll see their names before finishing. Finishing a Work stops model work running or waiting there. Cancel leaves everything else unchanged and keeps this Work finished.`,
+			choices: [], confirmSelection: "Finish", disabled: ["Finish"], options: [["Finish", finishSelected], ["Cancel", () => {}]] };
 		const update = () => { modal.disabled = selected.size || closePlan ? [] : ["Finish"]; };
-		if (!plan.closed) modal.choices!.push({ label: `Finish Plan “${plan.title}”`, selected: false, set(value) { closePlan = value; update(); } });
-		for (const work of linked.filter((work) => work.status !== "finished")) modal.choices!.push({ label: `Finish Work “${work.title}”`, selected: false,
+		if (!plan.closed) modal.choices!.push({ label: `finish plan “${plan.title}”`, verbatim: true, selected: false, set(value) { closePlan = value; update(); } });
+		for (const work of linked.filter((work) => work.status !== "finished")) modal.choices!.push({ label: `finish work “${work.title}”`, verbatim: true, selected: false,
 			set(value) { if (value) selected.add(work.id); else selected.delete(work.id); update(); } });
 		if (modal.choices!.length) askModal(modal);
 	}
@@ -554,8 +589,12 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.sel[place] = undefined; go(place, true, true);
 		if (!restoreView(latest.id)) {
 			if (latest.kind === "plan") s.task = store.planRecord(ctx!.cwd, latest.id).tasks[0]?.id;
-			else { const record = store.workRecord(ctx!.cwd, latest.id), task = store.presentationTasks(store.snapshot(ctx!.cwd)!, latest.id).tasks.find((task) => !record.completedTasks?.includes(task.id)) ?? store.presentationTasks(store.snapshot(ctx!.cwd)!, latest.id).tasks[0];
-				if (task) void openWorkTask(task.id); else go(taskPlace(record)); }
+			else {
+				const record = store.workRecord(ctx!.cwd, latest.id), local = record.contexts[record.selectedContextId], tasks = store.presentationTasks(store.snapshot(ctx!.cwd)!, latest.id).tasks;
+				const saved = record.profile.learning.enabled && local.focus !== "build" && (local.lessonPath || local.path) ? tasks.find(task => task.id === contextTask(local) && !record.completedTasks?.includes(task.id)) : undefined;
+				const task = saved ?? tasks.find(task => !record.completedTasks?.includes(task.id)) ?? tasks[0];
+				if (task) void openWorkTask(task.id); else go(taskPlace(record));
+			}
 		}
 		toPrompt(false);
 	}
@@ -633,6 +672,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (item.kind === "work" && request.contextId && store.workRecord(ctx!.cwd, item.id).selectedContextId !== request.contextId) throw new Error("This Work's selected task changed. Choose it again before sending.");
 		if (request.workCard && (item.kind !== "work" || request.place !== "work" || store.workRecord(ctx!.cwd, item.id).revision !== request.workCard.revision)) throw new Error("The Work card changed. Choose it again.");
 		if ("setup" in request) throw new Error("Learning setup has been removed. Open the task or goal instead.");
+		if (sendsImmediately(request) && holdForModel(`${destinationName(item)} in this Pi session`, () => activateItem(request), () => {
+			if (request.input && !ctx!.ui.getEditorText()) { ctx!.ui.setEditorText(request.input.text); toPrompt(true); }
+		})) return;
 		if (request.created) {
 			try { return await startCreatedWork(item); } catch (error) { throw savedWorkError(item, error); }
 		}
@@ -717,30 +759,73 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			});
 		}
 	}
+	/** Keep the original intent in this view while Pi handles /login or /model. No picker event sends it. */
+	function holdForModel(destination: string, retry: () => unknown, cancel: () => void = () => {}, id?: string, cancelText?: string) {
+		const current = ctx!, reason = modelSetupNeeded(current);
+		if (!reason) return false;
+		const state = s, generation = shell.generation, owner = shell.subject, place = s.place, target = unreadKey(home());
+		const item = id ? store.entryOf(current.cwd, id) : subjectOf(c());
+		const version = () => {
+			if (!item) return;
+			const saved = store.snapshot(current.cwd);
+			if (item.kind === "plan") return saved?.plans[item.id]?.revision;
+			const work = saved?.works[item.id];
+			return work && `${work.revision}:${work.planId ? saved?.plans[work.planId]?.revision : ""}`;
+		};
+		const revision = version();
+		let consumed = false;
+		const message = (why: string) => `${why}\nNot sent: ${destination}.\nIn Pi, use /login to configure a provider or /model to select a configured model. Return with /pair:start, then choose Retry send.${cancelText ? `\n${cancelText}` : ""}`;
+		const modal: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "Set up a model", text: message(reason), closeOnChoose: false,
+			options: [["Configure in Pi", hide], ["Retry send", () => {
+				if (consumed || s.modal !== modal) return;
+				if (ctx !== current || s !== state || shell.generation !== generation || shell.subject !== owner || s.place !== place || unreadKey(home()) !== target || revision !== version()) {
+					close(false); throw new Error("The destination changed. Review it before sending again.");
+				}
+				const why = modelSetupNeeded(current); if (why) { modal.text = message(why); return; }
+				shell.requireIdle(current); consumed = true; close(false); return retry();
+			}], ["Cancel", () => close(false)]], close: () => { if (!consumed) queueMicrotask(() => { if (ctx === current && s === state && shell.generation === generation) run(cancel); }); } };
+		askModal(modal); toPrompt(false); return true;
+	}
 	/** The only destination chooser: the first prompt, not browsing, commits a native session. */
-	function choosePiSession(item: { title: string; id?: string; kind?: "work" | "plan" }, confirm: (choice: "current" | "new" | "previous", previous?: SessionReference) => void, cancel: () => void) {
+	function choosePiSession(item: Destination, confirm: (choice: "current" | "new" | "previous", previous?: SessionReference) => void, cancel: () => void, cancelText: string, modelSend = true) {
 		const current = ctx!, state = s, generation = shell.generation, owner = shell.subject;
-		if (owner && owner === item.id) { confirm("current"); return; }
+		const name = destinationName(item), idleEmpty = () => !owner && emptyConversation(current);
 		const discovery = new AbortController();
 		let chosen = false, previous: SessionReference | undefined;
-		const select = (choice: "current" | "new" | "previous") => {
+		const select = (choice: "current" | "new" | "previous", implicit = false) => {
 			if (ctx !== current || s !== state || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The current item changed. Start again.");
-			chosen = true; confirm(choice, previous);
+			chosen = true;
+			const submit = () => confirm(choice, previous);
+			// Configuration can take long enough for a draft, conversation or previous session to appear.
+			const retry = implicit ? () => choosePiSession(item, confirm, cancel, cancelText, modelSend) : submit;
+			if (!modelSend || !holdForModel(`${name} in the ${choice} Pi session`, retry, cancel, item.id, cancelText)) submit();
 		};
-		const open = owner ? store.entryOf(current.cwd, owner)?.title ?? "Another item" : undefined;
+		const direct = modelSend && !s.modal && idleEmpty();
+		if (direct && !item.id) { select("current", true); return; } // An unsaved Plan has no previous session.
+		const entry = owner && store.entryOf(current.cwd, owner), open = entry ? destinationName(entry) : undefined;
 		const chooser: Extract<Modal, { kind: "choice" }> = { kind: "choice", helpTopic: "dialog:pi-session", title: "Which Pi session?",
-			text: open ? `${open} is open in this Pi session. Start ${item.title} here, or in a new Pi session?\nUsing current keeps the conversation and leaves ${open} saved. New keeps its conversation separate.` : `Send to ${item.title} in this Pi session, or start a new one?\nUsing current keeps this conversation. Resume previous is offered when a saved conversation is available.`,
+			text: `${open ? `${open} is open in this Pi session. Using current leaves ${open} saved.\n` : ""}Send to ${name}. Keep current uses this conversation; Start new uses a separate one.\n${cancelText}`,
 			options: [["Keep current session", () => select("current")], ["Start new session", () => select("new")], ["Cancel", () => {}]],
 			close: () => { discovery.abort(); queueMicrotask(() => run(() => { if (!chosen) cancel(); })); } };
-		askModal(chooser); toPrompt(false);
-		if (item.id && item.kind) void previousSession(current, { kind: item.kind, id: item.id }, store.lastSession(current.cwd, { kind: item.kind, id: item.id }), discovery.signal).then((session) => {
-			if (!session || ctx !== current || s !== state || s.modal !== chooser || shell.generation !== generation || chosen) return;
+		// A cancellable discovery is not itself a choice. Don't offer or assume a previous session before verifying it.
+		const pending: typeof chooser = { kind: "choice", title: "Checking saved conversation", text: `${name}\n${cancelText}`, options: [["Cancel", () => {}]], close: chooser.close };
+		const shown = direct ? pending : chooser;
+		askModal(shown); toPrompt(false);
+		if (item.id) void previousSession(current, { kind: item.kind, id: item.id }, store.lastSession(current.cwd, { kind: item.kind, id: item.id }), discovery.signal).then((session) => {
+			if (ctx !== current || s !== state || s.modal !== shown || shell.subject !== owner || shell.generation !== generation || chosen) return;
+			if (direct) {
+				if (!shell.on || foreign || s.help || s.error) { close(false); return; }
+				pending.close = undefined; close(false);
+				if (!session && idleEmpty()) { select("current", true); return; }
+				askModal(chooser);
+			}
+			if (!session) return;
 			previous = session;
 			const focused = modalOptions(chooser)[s.modalSel];
 			chooser.options.splice(chooser.options.length - 1, 0, ["Resume previous session", () => select("previous")]);
 			s.modalSel = Math.max(0, modalOptions(chooser).indexOf(focused));
 			redraw();
-		}).catch((error) => { if (!discovery.signal.aborted && ctx === current && s.modal === chooser) failed(error); });
+		}).catch((error) => { if (!discovery.signal.aborted && ctx === current && s.modal === shown) { close(false); failed(error); } });
 	}
 	function openItem(item: store.Entry, intent: Pick<Interaction, "input" | "outline" | "answer" | "action" | "retryRevision" | "created" | "send"> = {}) {
 		if (foreignWork(c())) return openForeignWork(item, intent);
@@ -789,6 +874,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (request.contextId && store.workRecord(current.cwd, request.id).selectedContextId !== request.contextId) throw new Error("This Work's selected task changed. Choose it again before sending.");
 				if (choice === "previous") {
 					if (!previous || !await sessionAvailable(current.cwd, previous)) throw new Error("The previous conversation is no longer available. Start again and choose Current or New.");
+					if (ctx !== current || s !== state || shell.generation !== generation || shell.subject !== owner || !shell.on || s.place !== place || subjectOf(c())?.id !== request.id) throw new Error("The destination changed. Choose the item again.");
+					shell.requireIdle(current);
 					pi.sendUserMessage(`/pair:start --resume ${JSON.stringify({ session: previous, interaction: request })}`, { expandPromptTemplates: true }); return;
 				}
 				if (choice === "new") { pi.sendUserMessage(`/pair:start --session ${JSON.stringify({ id: request.id, interaction: request, ...(request.created ? { created: true } : {}) })}`, { expandPromptTemplates: true }); return; }
@@ -797,7 +884,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				await activateItem(request);
 			})().catch((error) => { try { restoreDraft(); } finally { failed(error); } }).catch(failed);
 		};
-		choosePiSession(latest, confirm, restoreDraft);
+		choosePiSession(latest, confirm, restoreDraft, request.created ? "If you cancel, this Work stays saved and will not start." : request.input ? "If you cancel, your message stays unsent." : "If you cancel, nothing is sent.", sendsImmediately(request));
 	}
 	/** A foreign Work can be browsed, but interaction first switches the project. */
 	function openForeignWork(item: store.Entry, intent: Pick<Interaction, "input" | "outline" | "answer" | "action"> = {}) {
@@ -852,7 +939,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function newPlan() {
 		if (!tui || !ctx) return;
-		const current = ctx, generation = shell.generation, owner = shell.subject, state = s, place = s.place, beforePrompt = s.prompt;
+		const current = ctx, generation = shell.generation, owner = shell.subject, state = s, place = s.place;
 		const goal = newInput();
 		const form: Extract<Modal, { kind: "form" }> = { kind: "form", name: newInput(), goal, field: 0, error: "", done: (name, text) => {
 			// Choosing a session is still reversible: do not persist the Plan until confirmation.
@@ -879,7 +966,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 					}
 				})();
 			};
-			choosePiSession({ title: name }, confirm, () => { if (ctx === current && s === state && !s.modal) toPrompt(beforePrompt); });
+			choosePiSession({ title: name, kind: "plan" }, confirm, () => {
+				if (ctx === current && s === state && s.place === place && shell.generation === generation && !s.modal) { askModal(form); toPrompt(false); }
+			}, "If you cancel, you return to your draft. No Plan is created.");
 		} };
 		askModal(form);
 	}
@@ -914,8 +1003,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!task || !(at === "review" && task.questions.length || unsent || task.questions.some((q) => q.answer === undefined && (!ids || ids.includes(q.id))))) return;
 		return answer(ids, at);
 	}
-	const { reviews, review, refreshChanges, closeChanges, resetIntervalScroll } = createReviewActions(actionHost);
-	const { work, workCard, showPlanFile } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, offerFinishClosures, back, workOverview, openWorkTask, visit, review, async leaveWork(id) {
+	const { reviews, review, workingTree, refreshChanges, closeChanges, resetIntervalScroll } = createReviewActions(actionHost);
+	const { work, workCard, showPlanFile } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, finishItems, offerFinishClosures, back, workOverview, openWorkTask, visit, review, async leaveWork(id) {
 		if (shell.subject !== id) throw new Error("You can only leave the current item.");
 		await shell.retarget(ctx!);
 		closeChanges(); s = fresh(); go("home"); sync(ctx!);
@@ -957,6 +1046,13 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const view = ownsView(c()) ? c() : presentWork(c()), before = readingOf(view), { work, task } = before;
 		if (!step) { shell.unwatch(); restoreLesson(s.lesson?.overview); if (before.goal) s.lesson = { overviewOnly: true }; redraw(); return; }
 		const native = !!options.native, path = work.lessonPath, journey = before.legacy.journey;
+		const resume = options.resume;
+		if (resume) {
+			const origin = work.origin!, saved = path ?? origin.record.contexts[origin.contextId].path;
+			if (s.place !== "learn" || origin.record.id !== resume.workId || origin.contextId !== resume.contextId || task !== resume.task || saved?.id !== resume.pathId) return;
+			const now = lessonOverview(work, task, view.shell.readCards(ctx!.cwd)).resume;
+			if (!now || now.lesson !== step || now.step !== card) return;
+		}
 		const at = native ? path?.lessons.findIndex((part) => part.id === step) ?? -1 : journey?.steps.findIndex((part) => part.id === step) ?? -1;
 		if (at < 0 || at > (native ? path!.position : journey!.position)) return;
 		const choices = native ? path!.lessons[at].steps : savedCardsOf(work, journey!.steps[at]);
@@ -1108,7 +1204,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if ((data === "t" || data === "a") && open.task && view.shell.load(ctx!.cwd).tasks.length > 1) {
 			const labels = lessonView(view, nav).step.labels, taskKey = labels.includes("Start lesson") ? labels.includes("Approve step") ? undefined : "a" : "t";
 			if (data === taskKey) {
-				askModal({ kind: "choice", helpTopic: "dialog:work-tasks", title: "Tasks", text: "", options: workTaskRows(view, nav).filter(row => row.id.startsWith("work-task:")).map(row => [row.name, row.act]) }); return true;
+				askModal({ kind: "choice", helpTopic: "dialog:work-tasks", title: "Tasks", text: "", options: workTaskRows(view, nav).filter(row => row.id.startsWith("work-task:")).map(row => [row.name, row.act, "verbatim"]) }); return true;
 			}
 		}
 		const selected = open.selected, question = readingQuestion(open), inText = /^(reading-|detail:|qopt:|qresult:)/.test(id), titles = id.startsWith("read-step:");
@@ -1161,11 +1257,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (steps) {
 					const overview = lessonOverview(learn!.work, learn!.task, view.shell.readCards(ctx!.cwd));
 					const labels = overview.rows.map((part, i) => `${i + 1} · ${part.title}`);
-					return askModal({ kind: "choice", helpTopic: "dialog:lessons", title: "Lessons", text: "", disabled: labels.slice(overview.position + 1), options: labels.map((label, i) => [label, () => openLesson(overview.rows[i].id, undefined, overview.native ? { native: true } : {})]) });
+					return askModal({ kind: "choice", helpTopic: "dialog:lessons", title: "Lessons", text: "", disabled: labels.slice(overview.position + 1), options: labels.map((label, i) => [label, () => openLesson(overview.rows[i].id, undefined, overview.native ? { native: true } : {}), "verbatim"]) });
 				}
-				return askModal({ kind: "choice", helpTopic: plan ? undefined : "dialog:work-tasks", title: "Tasks", text: "", options: plan ? planOf(c()).tasks.map((task) => [`${task.id} · ${task.name}`, () => { showTask(c(), task.id); go("task"); }]) : workTaskRows(view, nav).map((row) => [row.name, row.act]) });
+				return askModal({ kind: "choice", helpTopic: plan ? undefined : "dialog:work-tasks", title: "Tasks", text: "", options: plan ? planOf(c()).tasks.map((task) => [`${task.id} · ${task.name}`, () => { showTask(c(), task.id); go("task"); }, "verbatim"]) : workTaskRows(view, nav).map((row) => [row.name, row.act, "verbatim"]) });
 			}
-			const key = steps ? "foldCards" : "foldTasks"; s[key] = !(s[key] ?? last.w < 96);
+			const key = steps ? "foldCards" : "foldTasks"; s[key] = !(s[key] ?? tasksFoldedByDefault(c()));
 		} else {
 			const key = plan ? "planChat" : s.place === "learn" ? "learnChat" : reading ? "readerChat" : "workPanel", cols = workspaceColumns(c(), true, s[key] ?? true, steps ? s.foldCards : s.foldTasks, listed);
 			if (!cols.side && !workspaceColumns(c(), true, true, steps ? s.foldCards : s.foldTasks, listed).side) {
@@ -1175,7 +1271,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				const text = messages.map((item) => `${item.who}\n${item.text}`);
 				if (plan) text.push(...chatQueue(view, keys).map((item) => `◌ Queued ${item.label}`));
 				const shown = messages.length && !s.previewProject ? displayedReplies(s, home(), plan ? item.id : undefined) : [];
-				askModal({ kind: "choice", helpTopic: plan ? undefined : learn ? "dialog:lesson-chat" : reading ? "dialog:work-cards" : undefined, displayedReplies: shown, title: plan ? "Plan chat" : learn ? threadTitle(learn) : reading ? "Work card chat" : "Task chat", text: text.join("\n\n") || "No messages yet. Write in the prompt to begin.", reading: true, options: [["Back", () => {}]], ...(learn?.collection ? { close: () => restoreLesson(s.lesson?.back, s.lesson?.overview) } : {}) });
+				askModal({ kind: "choice", helpTopic: plan ? undefined : learn ? "dialog:lesson-chat" : reading ? "dialog:work-cards" : undefined, displayedReplies: shown, title: plan ? "Plan chat" : learn ? threadTitle(learn) : reading ? "Work card chat" : "Task chat", text: text.join("\n\n") || "No messages yet. Write in the prompt to begin.", reading: true, options: [], ...(learn?.collection ? { close: () => restoreLesson(s.lesson?.back, s.lesson?.overview) } : {}) });
 				return;
 			}
 			if (!show || !cols.side) s[key] = !cols.side;
@@ -1190,7 +1286,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function projectManager(project: GlobalProject, filter: string) {
 		const context = ctx!, active = store.activeProject(context.cwd), same = project.id === active?.projectId;
 		const back = () => chooseProjects("manage", filter, project.id);
-		const changed = (id: string) => { if (s.projectScope === id) s.projectScope = undefined; if (s.previewProject?.projectId === id) s.previewProject = undefined; redraw(); };
+		const changed = (id: string) => { if (s.projectScope === id) { leaveWelcome(s); s.projectScope = undefined; } if (s.previewProject?.projectId === id) s.previewProject = undefined; redraw(); };
 		askModal({ kind: "choice", title: `Manage ${project.root}`, text: `${project.plans} Plans · ${project.works} Work\n${same ? "This is the current project. Open Pair from another project to manage it." : "Editing keeps its saved data and ID. Deleting permanently removes its saved Plans and Work, not source files, Pi conversations or learning memory."}`,
 			options: [["Edit location", () => nav.type("New project directory", (path) => {
 				askModal({ kind: "choice", title: "Change project location?", text: `From: ${project.root}\nTo: ${path.trim()}\n\nThe project's saved Plans and Work keep their IDs. No source files are moved.`, options: [["Cancel", back], ["Save location", async () => {
@@ -1211,6 +1307,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!items.some((item) => item.id === current)) items.unshift({ id: current, root: active?.project.root ?? ctx!.cwd, kind: active?.project.kind ?? "directory", plans: 0, works: 0 });
 		const visible = items.filter((item) => `${item.root}`.toLowerCase().includes(query.toLowerCase()));
 		askModal({ kind: "projects", title: "Choose project", items, current, tab, filter: { query, typing: false }, top: 0, rows: 10, done: (id) => {
+			leaveWelcome(s);
 			s.projectScope = id === current ? undefined : id; s.previewProject = undefined;
 			s.sel[s.place] = undefined; delete s.scroll[`${s.place}:main`];
 			go("home", true, true);
@@ -1234,8 +1331,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (action === "Delete") return deleteItem(item);
 			const apply = async () => {
 				guard();
-				if (workRecord) await shell.runtime(cwd).controlWork({ workId: item.id, revision: record.revision }, { status: action === "Reopen" ? "open" : "finished" }, guard);
-				else await shell.runtime(cwd).closePlan({ planId: item.id, revision: record.revision }, action !== "Reopen", impact);
+				const save = () => workRecord ? shell.runtime(cwd).controlWork({ workId: item.id, revision: record.revision }, { status: action === "Reopen" ? "open" : "finished" }, guard)
+					: shell.runtime(cwd).closePlan({ planId: item.id, revision: record.revision }, action !== "Reopen", impact);
+				if (action === "Finish") await finishItems([item.id], save); else await save();
 			};
 			if (action === "Finish" && warning) askModal({ kind: "choice", title: `Finish “${item.title}”?`, text: `${warning}\nFinish anyway?`, options: [["Finish", apply], ["Cancel", () => {}]] });
 			else await apply();
@@ -1269,7 +1367,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		retryPlanTask(id, revision) { const item = subjectOf(c()); if (item?.kind === "plan" && s.task === id) openItem(item, { retryRevision: revision }); }, lesson: openLesson, lessonChoice(choice) { run(() => chooseLesson(choice)); }, cards: openCards, fold, resizeTalk,
 		chooseProject() { run(() => chooseProjects()); },
 		changes(id) { run(() => showPage(id)); },
+		reviewWorkingTree() { run(workingTree); },
 		newInput,
+		attachOutput(target) { run(() => shell.attachNativeTryOutput(ctx!, target, initial => readText(ctx!, "Paste selected output for this Exercise. Pair will not run commands; this is learner-reported output.", undefined, initial, "Attach output"))); },
 		async type(label, submit, initial) {
 			const state = s, modal = s.modal, text = await readText(ctx!, label, undefined, initial);
 			if (text !== undefined && s === state && s.modal === modal) return submit(text);
@@ -1290,6 +1390,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		planQuestions: inlineQuestions,
 		answer(ids, at) { run(() => requestAnswer(ids, at)); }, approve() { run(approve); },
 		work(action) { run(async () => {
+			// Saved interval inspection uses the displayed Work/task, never a session adoption or a model send.
+			if (action === "Review changes" && subjectOf(c())?.kind === "work") return review();
 			if (action === LEARNING_OFF || action === LEARNING_ON) {
 				const item = subjectOf(c()); if (item?.kind !== "work") return;
 				if (foreignWork(c())) return openForeignWork(item);
@@ -1361,7 +1463,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		},
 	};
 	function back(): boolean {
-		if (s.modal) { const modal = s.modal; if (modal.kind === "work-setup") { modal.cancel(); return true; } close(); return true; }
+		if (s.modal) { const modal = s.modal; if (modal.kind === "work-setup") { setupBack(s, modal); return true; } close(); return true; }
+		if (s.place === "home" && s.homeWelcome) { leaveWelcome(s); return true; }
 		shell.unwatch();
 		if (s.changes && !s.changes.passive && s.inPanel && !s.chatFocus) {
 			const { model } = s.changes;
@@ -1631,8 +1734,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			}
 			else if (matchesKey(data, Key.enter)) run(() => choose(s, nav, s.modalSel));
 		} else if (data === "a" && (s.place === "task" || s.place === "plan") && s.task && !wideTalkShown() && subjectOf(c())?.kind === "plan") run(approve);
-		else if ((data === "f" || data === "/") && listy(c())) nav.filter();
-		else if (s.place === "home" && data === "m") { const item = s.navRects.find((rect) => rect.id === s.sel.home)?.tree?.item; if (item) nav.manage(item); }
+		else if ((data === "f" || data === "/") && listy(c()) && s.navRects.some(rect => rect.id === "filter")) nav.filter();
+		else if (s.place === "home" && data === "m" && s.navRects.some(rect => rect.id === "filter")) { const item = s.navRects.find((rect) => rect.id === s.sel.home)?.tree?.item; if (item) nav.manage(item); }
+		// The pictured buttons have no hit targets during the pull, but explicit creation shortcuts still work.
+		else if (s.place === "home" && s.homeWelcome?.pull && key === "P") nav.newPlan();
+		else if (s.place === "home" && s.homeWelcome?.pull && key === NEW_WORK_KEY) nav.startWork();
 		else if (s.place === "talk" && data === "d") nav.toggle("pi-details");
 		else if (data === "k" && s.place === "learn" && readingOf(ownsView(c()) ? c() : presentWork(c())).selected?.kind === "try") nav.learningAction?.("Check my changes");
 		else if (data === "s") go("settings");
@@ -1671,7 +1777,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			// Each populated section is a Tab stop, using its first visible row after independent scrolling.
 			const sections = new Map<string | undefined, string>();
 			for (const rect of s.navRects) if (rect.tree && !sections.has(rect.scroll)) sections.set(rect.scroll, rect.id);
-			const areas = [...(s.navRects.some((rect) => rect.id === "project-scope") ? ["project-scope"] : []), "filter", "home:view", ...sections.values(), "a:New plan"], chosen = s.navRects.find((rect) => rect.id === s.sel.home);
+			const areas = [...["project-scope", "filter", "home:view"].filter(id => s.navRects.some(rect => rect.id === id)), ...sections.values(), ...(s.navRects.some(rect => rect.id === "a:New plan") ? ["a:New plan"] : [])], chosen = s.navRects.find((rect) => rect.id === s.sel.home);
 			const id = chosen?.tree ? sections.get(chosen.scroll) : chosen?.id.startsWith("a:") ? "a:New plan" : chosen?.id;
 			const at = Math.max(0, areas.indexOf(id ?? "")), by = matchesKey(data, "shift+tab") ? -1 : 1;
 			s.sel.home = areas[(at + by + areas.length) % areas.length]; s.reveal = true;
@@ -1686,6 +1792,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				: s.rects.find((r) => r.region === "page" && !r.mouseOnly && r.id === s.sel[s.place]);
 			if (rect?.reading && matchesKey(data, Key.tab)) move(s, "down", true);
 			else if (rect) run(() => activate(rect, matchesKey(data, Key.tab)));
+		}
+		else if (s.place === "home" && (matchesKey(data, "*") || matchesKey(data, "shift+*") || matchesKey(data, "shift+8"))) {
+			if (s.homeWelcome) leaveWelcome(s);
+			else run(() => activate(s.rects.find(r => r.id === "utility:home-toggle")));
 		}
 		else if (key.length === 1) {
 			const option = s.navRects.find((r) => r.key === key || key === "!" && r.id === "activity:error");
@@ -1731,6 +1841,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 		if (!m || !s.inPanel || !/^(change|cgroup):/.test(id)) return false;
 		if (data === " " && !m.typing && id.startsWith("change:")) return true;
+		if (!m.typing && (data === "[" || data === "]") && (id.startsWith("change:file:") || id === "change:reader")) {
+			if (id.startsWith("change:file:")) m.select(Number(id.slice(12)));
+			if ((m.files[m.selected]?.records.length ?? 0) > 1) { reviewKey(m, data, () => {}); delete s.scroll["work:changes"]; s.reveal = true; return true; }
+		}
 		if (m.typing || !m.reader && ["/", "u", "j"].includes(data)) {
 			if (!m.typing && id.startsWith("change:file:")) m.select(Number(id.slice(12)));
 			reviewKey(m, !m.typing && data === "j" ? "n" : data, () => {});
@@ -1897,6 +2011,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 	}
 	function renderFrame(width: number) {
+		if (s.homeMotion) s.homeMotion.visible = false;
 		if (!ctx || !tui) return [];
 		if (!online()) return offlineFrame(width);
 		last = { w: width, h: rows() };
@@ -1928,7 +2043,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			// The immutable presentation retains identity only while the opened file's version
 			// is unchanged. Never serialize all history/diffs just to reuse an underlay while typing.
 			key = [width, last.h, ctx.ui.theme.colors, ctx.ui.theme.appearance, ctx.ui.theme.getColorMode(),
-				store.snapshot(ctx.cwd), shell.subject, foreground()];
+				s.place === "home" ? store.catalogStamp(ctx.cwd) : store.snapshot(ctx.cwd), shell.subject, foreground()];
 			const prior = rendered;
 			if (prior && key.length === prior.key.length && key.every((value, i) => value === prior.key[i])) return prior.lines;
 		}
@@ -1952,9 +2067,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		return start(ctx!).then(reveal);
 	}
 	function hide() { s.help = undefined; shell.unwatch(); cancelSavedFiles?.(); ctx?.ui.setStatus("pair-return", "Pair hidden · Ctrl+Alt+/ returns to Pair"); closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.readerChat = undefined; s.wideTalk = undefined; s.inPanel = false; s.foldCards = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
-	function dispose() { s.help = undefined; lastLines = []; shell.unwatch(); cancelSavedFiles?.(); afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (questionStatus) ctx?.ui.setWorkingMessage(undefined); questionStatus = false; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
+	function dispose() { releaseHomeArt(); s.help = undefined; lastLines = []; shell.unwatch(); cancelSavedFiles?.(); afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (workingMessage) ctx?.ui.setWorkingMessage(undefined); workingMessage = undefined; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	let cancelSavedFiles: (() => void) | undefined;
-	shell.confirmSavedFiles = (paths, signal) => new Promise((resolve, reject) => {
+	shell.confirmSavedFiles = (paths, signal, reported) => new Promise((resolve, reject) => {
 		if (!ctx || !shell.on || !online() || signal.aborted) { resolve(false); return; }
 		const context = ctx, state = s, generation = shell.generation, subject = shell.subject, destination = unreadKey(home());
 		let finished = false;
@@ -1969,7 +2084,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		};
 		const cancel = () => finish(false);
 		const modal: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "No editor attached",
-			text: `Attach a supported editor (VS Code or Emacs) so Pair can detect unsaved edits.\nWithout one, unsaved buffers cannot be detected. Only these captured disk files will be checked:\n${paths.join("\n")}`,
+			text: `Attach a supported editor (VS Code or Emacs) so Pair can detect unsaved edits.\nWithout one, unsaved buffers cannot be detected. Only these captured disk files will be checked:\n${paths.join("\n")}${reported ? `\n\nLearner-reported output (not run by Pair):\n${reported}` : ""}`,
 			options: [["Check saved files only", () => finish(true)], ["Cancel", cancel]], selected: 1, closeOnChoose: false, close: cancel };
 		cancelSavedFiles = cancel; signal.addEventListener("abort", cancel, { once: true }); askModal(modal); toPrompt(false);
 	});
@@ -2076,15 +2191,24 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			return input(data) ? { consume: true } : undefined;
 		};
 		unsub = next.ui.onTerminalInput((data) => { try { return terminalInput(data); } catch (error) { failed(error); return { consume: true }; } });
-		let pulse = Date.now(), lastDriveCheck = pulse;
+		let pulse = Date.now(), lastDriveCheck = pulse, lastHomeTick = pulse, homeElapsed = 0;
+		let homeOwner: State["homeMotion"];
 		timer = setInterval(() => {
+			const now = Date.now(), elapsed = now - lastHomeTick; lastHomeTick = now;
 			// An idle page (or pending permission) still notices disconnect/reconnect without input.
-			if (Date.now() - lastDriveCheck >= 1000) { lastDriveCheck = Date.now(); online(); }
+			if (now - lastDriveCheck >= 1000) { lastDriveCheck = now; online(); }
 			// Pi's foreground dialog/loader owns repainting; don't invalidate its static underlay.
-			if (foreign) return;
-			const now = Date.now(), tick = now - pulse >= 120;
+			if (foreign) { homeElapsed = 0; return; }
+			const tick = now - pulse >= 120;
 			if (tick) { s.frame++; pulse = now; }
+			// Start after the first visible picture, excluding cold geometry preparation.
+			const homeAdvanced = s.homeMotion === homeOwner && !permissions.count && advanceHomeMotion(s, elapsed, foreground());
+			homeOwner = s.homeMotion;
+			homeElapsed = homeAdvanced ? homeElapsed + Math.min(200, Math.max(0, elapsed)) : 0;
+			const cadence = homeFrameMs(s), homeChanged = homeAdvanced && homeElapsed >= cadence;
+			if (homeChanged) homeElapsed %= cadence; // Keep the remainder; don't round both cadence and scene time.
 			if (shell.on && (activityAnimating(s) || tick && (shell.runs.serving?.open || shell.runs.pending.length))) redraw();
+			else if (shell.on && homeChanged) tui?.requestRender(); // No review validation/focus/theme work for decoration alone.
 		}, 16); timer.unref();
 		redraw();
 	}
@@ -2094,8 +2218,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			afterStop = undefined; followed = undefined; presentedAsk = undefined;
 			for (const controller of textInputs.keys()) controller.abort();
 			s.ask?.cancel?.(); closeChanges(); close(false); selection?.reset(); hideScrollbars(s);
-			if (questionStatus) ctx?.ui.setWorkingMessage(undefined);
-			questionStatus = false; rendered = undefined; s = { ...fresh(), nativeChat: s.nativeChat };
+			if (workingMessage) ctx?.ui.setWorkingMessage(undefined);
+			workingMessage = undefined; rendered = undefined; s = { ...fresh(), nativeChat: s.nativeChat };
 		},
 		stop() {
 			close(); dispose();
@@ -2120,6 +2244,23 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (online()) go("settings");
 		},
 		sent, interact,
+		/** Native submissions (including images) bypass button dispatch. Bind the held input on explicit retry only. */
+		holdInput(input: Pick<InputEvent, "text" | "images">, target: Home, queued?: Run) {
+			if (!ctx || !shell.on || !modelSetupNeeded(ctx)) return false;
+			const current = ctx, { text, images } = structuredClone(input), item = target.subject && store.entryOf(current.cwd, target.subject);
+			const restore = () => { if (!current.ui.getEditorText()) current.ui.setEditorText(text); if (!s.modal) toPrompt(true); };
+			const purpose = queued?.purpose ?? shell.purposeFor(current.cwd, target), scope = queued?.scope ?? shell.scopeFor(current.cwd, target, purpose);
+			// Drop a provisional Run; retry may only recreate it against the original binding, never a newly acquired grant.
+			if (queued) { queued.close(); shell.runs.pending = shell.runs.pending.filter(run => run !== queued); }
+			return holdForModel(`${item ? `${destinationName(item)} · ` : ""}${target.label} in this Pi session`, async () => {
+				try {
+					if (queued?.append?.origin) shell.runtime(current.cwd).validate(queued.append.origin);
+					const run = await shell.newRun(current.cwd, text, target, purpose, scope, queued?.binding);
+					shell.nextInput = run;
+					pi.sendUserMessage(images?.length ? [{ type: "text", text }, ...images] : text, { expandPromptTemplates: true });
+				} catch (error) { restore(); throw error; }
+			}, restore, target.subject);
+		},
 		/** Setup cannot accidentally dispatch a native prompt; dialog text never enters this path. */
 		typed(): boolean { return shell.on && (!!s.help || s.modal?.kind === "work-setup"); },
 		beforeWork(): boolean { return false; }, // Setup is saved explicitly, never inserted into a pending request.
@@ -2208,8 +2349,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (args === "--created" && shell.subject) {
 				const item = shell.entry(command.cwd)!;
 				if (item.kind !== "work") throw new Error("Only Work can finish Work setup.");
-				try { await startCreatedWork(item); } catch (error) { throw savedWorkError(item, error); }
-				return;
+				await activateItem({ id: item.id, place: "work", created: true }); return;
 			}
 			if (args === "--ready" && shell.subject) {
 				const item = shell.entry(command.cwd)!;

@@ -33,14 +33,14 @@ test("the Work-tab dropdown highlights without opening, cancels safely and stays
 	});
 	const before = h.snapshot(), file = h.session.sessionFile; h.state.editorText = "Unsent draft";
 	h.key("w"); h.key(KEY.down); h.key(KEY.esc);
-	assert.match(h.text().split("\n")[0], /\[Plan\]/); assert.deepEqual(h.snapshot(), before);
+	assert.match(h.text().split("\n")[0], /\[plan\]/); assert.deepEqual(h.snapshot(), before);
 	h.key("w");
 	for (const [width, height] of [[130, 40], [38, 12], [80, 30], [130, 40]]) {
 		h.resize(height); const rows = h.draw(width).map(stripTerminalSequences);
 		assert.ok(rows.length <= height); for (const row of rows) assert.equal(visibleWidth(row), width);
 		assert.match(rows.join("\n"), /Build/); h.key(KEY.down); h.key(KEY.up);
 	}
-	h.key(KEY.enter); await h.turn(); assert.match(h.text().split("\n")[0], /\[Work\]/);
+	h.key(KEY.enter); await h.turn(); assert.match(h.text().split("\n")[0], /\[work\]/);
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.session.sessionFile, file); assert.equal(h.state.editorText, "Unsent draft");
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });

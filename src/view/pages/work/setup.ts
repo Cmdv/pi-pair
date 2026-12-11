@@ -3,13 +3,13 @@ import { randomUUID } from "node:crypto";
 import { userMessage } from "../../../core/messages.ts";
 import { Key, matchesKey, type Editor } from "@earendil-works/pi-tui";
 import type { Profile } from "../../../core/work/profile.ts";
-import type { Goal } from "../../../core/storage/model.ts";
+import type { Goal, PlanRecord } from "../../../core/storage/model.ts";
 import { MAX_SETUP_GOALS } from "../../../core/work/setup.ts";
-import { MAX_WORK_TITLE, type Entry } from "../../../app/workspace/queries.ts";
+import { MAX_WORK_TITLE } from "../../../app/workspace/queries.ts";
 import { dialogHint, dialogRow } from "../../components/dialog.ts";
 import { Sheet, choiceCards } from "../../components/sheet.ts";
 import { profileSectionsNav, sectionLayout, sectionWidth, splitSections } from "../../components/section-layout.ts";
-import { profileExplanation, profileSections } from "../settings/profile.ts";
+import { profileExplanation, profileSections, profileSummary } from "../settings/profile.ts";
 import { dropdownField } from "../../components/dropdown.ts";
 import { fitTo, painter, safeText, W, wrap } from "../../theme/paint.ts";
 import { moveRows } from "../../shell/navigation.ts";
@@ -21,14 +21,24 @@ type Step = "details" | "profile" | "goal" | "start";
 export type GoalDraft = Omit<Goal, "text"> & { input: Editor };
 export const goalDraft = ({ text, ...goal }: Goal, input: Editor): GoalDraft => { input.setText(text); return { ...goal, input }; };
 export type WorkDraft = { title: string; intent: string; profile: Profile; learningGoals: Goal[] };
+type SetupPlan = Pick<PlanRecord, "title" | "id" | "revision"> & { firstTask?: string };
 export type WorkSetup = {
-	kind: "work-setup"; step: Step; section?: number; name: Editor; intent: Editor; mode?: "plan" | "none"; plan?: Entry; plans: Entry[]; profile: Profile; editing?: boolean; fromPlan?: boolean;
+	kind: "work-setup"; step: Step; section?: number; name: Editor; intent: Editor; mode?: "plan" | "none"; plan?: SetupPlan; plans: SetupPlan[]; hasPlans: boolean; profile: Profile; editing?: boolean;
 	goals: GoalDraft[]; error: string; committed: boolean; rowSel?: Record<string, string>; footerFromRail?: boolean; controls: { label: string; act: () => unknown; input?: Editor; changed?: () => void; footer?: boolean }[]; rects: Rect[];
-	validate: (name: string, plan?: Entry) => void; selectPlan: (plan: Entry) => void;
+	validate: (name: string, plan?: SetupPlan) => void; selectPlan: (plan: SetupPlan) => void;
 	newInput: () => Editor;
-	done: (draft: WorkDraft, plan?: Entry) => void | Promise<void>; cancel: () => void;
+	done: (draft: WorkDraft, plan?: SetupPlan) => void | Promise<void>; cancel: () => void;
 };
 export function setupStep(s: State, m: WorkSetup, step: Step) { m.step = step; m.error = ""; delete m.footerFromRail; s.modalSel = step === "profile" ? (m.section ?? 1) - 1 : 0; s.scroll.modal = 0; delete s.scroll.modalChoice; }
+export function setupBack(s: State, m: WorkSetup) {
+	if (m.committed) return;
+	switch (m.step) {
+		case "start": return setupStep(s, m, m.mode === "none" ? "goal" : "profile");
+		case "goal": return setupStep(s, m, "profile");
+		case "profile": return setupStep(s, m, "details");
+		case "details": return m.cancel();
+	}
+}
 function selectSetupSection(s: State, m: WorkSetup, n: number, edit = false) {
 	m.section = n; delete m.footerFromRail; s.modalSel = edit ? profileSectionsNav.length : n - 1; s.scroll.modal = 0; s.reveal = true;
 }
@@ -57,9 +67,10 @@ export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet 
 		for (const rect of sheet.rects) { const i = m.controls.push({ label: rect.id, act: () => rect.act?.() }) - 1; rect.id = `opt:${i}`; }
 	};
 	const choice = (label: string, act: () => unknown, selected: boolean, unavailable = false, rowWidth = tw) => {
-		const i = m.controls.length; m.controls.push({ label, act });
-		choiceCards({ ...c, p: unavailable ? painter(c.t, false) : p, w: rowWidth }, body, [{ id: `opt:${i}`, label, selected, focused: s.modalSel === i, act }], 1);
-		return body.rects.at(-1)!;
+		const i = m.controls.length, y = body.lines.length;
+		if (!unavailable) m.controls.push({ label, act });
+		choiceCards({ ...c, w: rowWidth }, body, [{ id: `opt:${i}`, label, selected, focused: s.modalSel === i, disabled: unavailable, act }], 1);
+		return y;
 	};
 	// Labels share the profile rows' column, so fields and dropdowns line up.
 	const column = formW >= FORM_STACK ? 24 : 0;
@@ -77,7 +88,10 @@ export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet 
 		if (m.mode === "plan" && !m.plan) throw new Error("Choose a Plan.");
 		m.validate(name, m.mode === "plan" ? m.plan : undefined); return name;
 	};
-	const beforeStart = () => setupStep(s, m, m.mode === "none" ? "goal" : "profile");
+	const planLabel = (plan: SetupPlan) => {
+		const same = m.plans.filter(option => option.title === plan.title);
+		return same.length > 1 ? `${plan.title} (${same.findIndex(option => option.id === plan.id) + 1} of ${same.length})` : plan.title;
+	};
 	const continueStart = () => setupStep(s, m, "start");
 	const commit = async () => {
 		if (m.committed) return; const title = validate(); m.committed = true;
@@ -93,23 +107,26 @@ export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet 
 		else {
 			choice("Without a plan", () => { m.mode = "none"; m.plan = undefined; }, m.mode === "none");
 			const planX = Math.min(column || 18, Math.max(2, tw - 12));
-			const withPlan = choice("With a plan", () => { if (m.plans.length) { m.mode = "plan"; m.plan ??= m.plans[0]; m.selectPlan(m.plan); } }, m.mode === "plan", !m.plans.length, planX - 1);
+			const planY = choice("With a plan", () => { m.mode = "plan"; m.plan ??= m.plans[0]; m.selectPlan(m.plan); }, m.mode === "plan", !m.plans.length, planX - 1);
 			const enabled = m.mode === "plan" && !!m.plans.length, i = m.controls.length;
 			const fieldPaint = enabled ? open === "plan" ? painter(c.t, true) : p : painter(c.t, false);
 			const fieldWidth = Math.max(1, Math.min(tw - planX - 6, Math.max(W("plan name"), ...m.plans.map((plan) => W(safeText(plan.title))))));
-			const field = dropdownField(fieldPaint, enabled ? m.plan?.title ?? "plan name" : "plan name", fieldWidth, enabled && (s.modalSel === i || open === "plan"));
-			body.lines[withPlan.y] = fitTo(body.lines[withPlan.y], planX) + field;
+			const selected = enabled && m.plan ? planLabel(m.plan) : "plan name";
+			const field = dropdownField(fieldPaint, selected, fieldWidth, enabled && (s.modalSel === i || open === "plan"));
+			body.lines[planY] = fitTo(body.lines[planY], planX) + field;
 			if (enabled) {
-				const act = () => localNav.modal({ kind: "choice", title: "Choose a Plan", text: "", anchor: "plan", selected: Math.max(0, m.plans.findIndex((plan) => plan.id === m.plan?.id)), options: m.plans.map((plan) => [plan.title, () => { m.plan = plan; m.selectPlan(plan); }]) });
-				m.controls.push({ label: "plan", act }); body.place(`opt:${i}`, withPlan.y, planX, W(field), 1, act);
-				Object.assign(body.rects.at(-1)!, { dropdown: true, row: withPlan.row });
+				const act = () => localNav.modal({ kind: "choice", title: "Choose a Plan", text: "", anchor: "plan", selected: Math.max(0, m.plans.findIndex((plan) => plan.id === m.plan?.id)), options: m.plans.map((plan) => [planLabel(plan), () => { m.plan = plan; m.selectPlan(plan); }]) });
+				const row = body.rects.at(-1)!.row;
+				m.controls.push({ label: "plan", act }); body.place(`opt:${i}`, planY, planX, W(field), 1, act);
+				Object.assign(body.rects.at(-1)!, { dropdown: true, row });
+				if (W(safeText(selected)) > fieldWidth) lines(`Selected Plan: ${selected}`);
 			}
-			if (!m.plans.length) lines("No Plan has every task accepted yet.", "dim");
+			if (!m.plans.length) lines(m.hasPlans ? "No Plan is ready. An open Plan needs at least one task and every task accepted." : "No Plans yet. You can start without one.", "dim");
 			body.add([""]);
 		}
 		actions(["Continue to profile", () => { validate(); setupStep(s, m, "profile"); }], cancel);
 	} else if (m.step === "goal") {
-		const buttons: Button[] = [["Continue to start", continueStart], ["Back to profile", () => setupStep(s, m, "profile")], cancel];
+		const buttons: Button[] = [["Continue to start", continueStart], cancel];
 		const footerRows = 2 + dialogRow(c, buttons.map(([label]) => label), 0, tw).lines.length;
 		// Keep the frame, stacked label, field rules and trailing gap outside the growing text area.
 		const maxRows = Math.max(1, maxH - 1 - footerRows - body.lines.length - (column ? 0 : 1) - 3);
@@ -117,9 +134,17 @@ export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet 
 		actions(...buttons);
 	} else if (m.step === "start") {
 		lines(m.name.getExpandedText().trim(), "text");
-		if (m.plan) lines(`Plan: ${m.plan.title}`);
-		if (m.intent.getExpandedText().trim()) lines(m.intent.getExpandedText().trim());
-		actions(["Start work", commit], [m.mode === "none" ? "Back to goal" : "Back to profile", beforeStart], cancel);
+		const plan = m.mode === "plan" ? m.plan : undefined, goal = m.intent.getExpandedText().trim();
+		lines(`Plan: ${plan ? planLabel(plan) : "none"}`);
+		const task = plan?.firstTask;
+		const first = m.profile.learning.enabled
+			? task ? `start Learning with “${task}”` : goal ? "start Learning with your goal" : "ask what you want to learn"
+			: task ? `begin task “${task}”` : goal ? "send your goal to Work chat" : undefined;
+		lines(first ? `After saving, Pair will ${first}. If there’s a session choice, Pair asks first.` : "Save only; no request will be sent.", "text");
+		body.add([""]);
+		for (const line of profileSummary(m.profile, false)) lines(line);
+		if (goal) { body.add([""]); lines(`Goal: ${goal}`); }
+		actions(["Start work", commit], cancel);
 	} else {
 		register(layout!.rail);
 		const sections = profileSections({ ...c, w: formW, controlFocus: focused, openDropdown: open }, m.profile, (change) => { m.profile = { ...m.profile, ...change }; }, localNav);
@@ -141,7 +166,7 @@ export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet 
 			validate(); if (m.editing) return commit();
 			if (m.mode === "none") return setupStep(s, m, "goal");
 			continueStart();
-		}], [m.editing ? "Back to name and goal" : "Back to name and Plan", () => setupStep(s, m, "details")], cancel);
+		}], cancel);
 	}
 	s.modalSel = Math.max(0, Math.min(s.modalSel, m.controls.length - 1));
 	// Rebuild once when a step or conditional row changes the focused control's identity.
@@ -150,10 +175,10 @@ export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet 
 	// Reserve space for the largest profile without adding blank scrollable rows.
 	const referenceLayoutIsSplit = splitSections(width);
 	const reference = profileSections({ ...c, w: sectionWidth(width) }, { ...m.profile, driver: "user", learning: { ...m.profile.learning, enabled: true } }, () => {}, localNav);
-	const referenceActions = dialogRow(c, [m.editing ? "Save Work settings" : m.mode === "none" ? "Continue to goal" : "Continue to start", m.editing ? "Back to name and goal" : "Back to name and Plan", "Cancel"], 0, tw);
+	const referenceActions = dialogRow(c, [m.editing ? "Save Work settings" : m.mode === "none" ? "Continue to goal" : "Continue to start", "Cancel"], 0, tw);
 	const editorRows = 2 + Math.max(reference.pairing.lines.length, reference.tests.lines.length);
 	const content = layout ? layout.compose(body, Math.max(body.lines.length, editorRows)) : body;
-	const sheet = modalBox(p, content, width, { title: ` ${p.bold(p.fg("pageHeading", title))} `, right: dialogHint(c) });
+	const sheet = modalBox(p, content, width, { title: ` ${p.bold(p.fg("pageHeading", title))} `, right: dialogHint(c, m.step === "details" ? "cancels" : "back") });
 	const profileBodyRows = editorRows + (referenceLayoutIsSplit ? 2 : profileSectionsNav.length + 4);
 	// Context, divider, wrapped action row and bottom edge are pinned below that body.
 	const profileFooterRows = 3 + referenceActions.lines.length;
@@ -169,7 +194,7 @@ export function chooseSetup(s: State, i: number) {
 }
 export function setupKey(s: State, data: string) {
 	const m = s.modal; if (m?.kind !== "work-setup" || m.committed) return; s.reveal = true;
-	if (matchesKey(data, Key.escape)) return m.cancel();
+	if (matchesKey(data, Key.escape)) return setupBack(s, m);
 	if (matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) {
 		delete m.footerFromRail;
 		const stops = m.controls.map((_, i) => i).filter(i => m.step !== "profile" || i >= profileSectionsNav.length || i === (m.section ?? 1) - 1);

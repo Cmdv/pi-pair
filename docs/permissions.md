@@ -25,20 +25,37 @@ Review the tool, path or command in a prompt before choosing:
 
 - **Yes once** allows that request only.
 - **Yes for this task** is temporary; without a task it is **Yes until Pi closes**.
-  Temporary grants do not survive a Pi session switch or restart.
-- **Always…**, when offered, opens a rule editor. Review the pattern and scope before saving.
+  The prompt lists the exact command or surface/path patterns that will match,
+  not blanket access to the task or repository. Path patterns can include a
+  directory's contents. **Read + write** adds only the listed paired surfaces.
+  Temporary grants end on a Pi session switch, Pair stop or Pi restart.
+- **Always…**, when offered, opens a rule editor. **Tab / Shift+Tab** moves focus
+  between scope, pattern, Save and Cancel without changing any value. On the
+  scope control, use **Left / Right** or click a scope to select it deliberately.
+  Trusted projects start at **This project**; an untrusted project cannot be
+  selected and **Everywhere** must be chosen explicitly. Review the pattern and
+  the scope named on **Save rule** before saving. **Cancel / Escape** saves no rule.
 - **No** refuses it. **No, and say why** lets you submit a reason; **Escape** in
   that editor returns to the choices without refusing. A refusal is not approval
   to try another route.
 
-File-diff decisions apply only to that edit; approving one does not approve future
-diffs. Dialogs grow with their content up to 55% of the Pair window, then scroll.
-The file and proposed diff appear on the left, with the explanation at bottom-left
-and a compact button stack at bottom-right. Narrow windows stack the sections.
-**Up / Down**
-and **Enter**, or the mouse, choose an action; there are no letter shortcuts.
-**Page Up / Page Down** or the mouse wheel scroll details. **Tab / Ctrl+O** expands
-them. **Escape** from the main choices refuses the request. A timeout or unanswered
+Native edit/write decisions are one-off, with or without a diff; approving one
+does not approve future edits. Prompts show the actual operation and its inputs,
+not an earlier chat sentence presented as the reason. While an approval is open,
+Pair and Pi show **Waiting for your permission**, including queued approvals;
+normal activity resumes after the last decision. Dialogs grow with their content
+up to 55% of the Pair window, then scroll.
+The **Request** tab shows the file/command or proposed diff. A divider separates
+it from a short temporary-allowance summary, including the actual matches and
+lifetime. The **Details** tab holds policy checks, resolved paths, full temporary
+rule details and raw tool input. Click a tab or use **Tab / Shift+Tab / Ctrl+O** to
+switch without changing the selected approval. The top edge stays put as a
+larger tab grows downward; content scrolls when it reaches the available space.
+Resizing the terminal recenters the dialog. Buttons use alternating shades at
+bottom-right; narrow windows stack the sections.
+**Up / Down** and **Enter**, or the mouse, choose an action; there are no letter
+shortcuts. **Page Up / Page Down** or the mouse wheel scroll the active tab.
+**Escape** from the main choices refuses the request. A timeout or unanswered
 prompt never approves a tool.
 
 ## Configuration files
@@ -119,6 +136,10 @@ owners unless you want two sets of prompts.
 Save the file, resolve any external changes, and retry the intended request.
 A diff preview is a visual aid, not approval; Pair still owns the decision.
 An approval cannot be reused if the file or request changes while you review it.
+With no external editor expected, the prompt says **review inline in Pair**;
+**PgUp/PgDn** scroll the diff. A failed expected editor preview instead keeps its
+reconnection advice and the same inline fallback. Terminal-only review is not an
+editor connection failure.
 
 If a connected editor cannot confirm unsaved-buffer state, reconnect or update
 its companion instead of disabling save guards. If a preview stalls, stop the
