@@ -85,7 +85,7 @@ for (const goal of [true, false]) test(`${goal ? "standalone goal" : "mixed Plan
 	if (goal) h.key("h"); else { h.key("t"); h.click("2 Second"); assert.match(h.text(), /Interval/); h.key("p"); }
 	heldCard.release(); await replying; await h.turn(); ok("from-card"); assert.doesNotMatch(h.text(), /MEMBER_REPLY/);
 	const planBefore = goal ? undefined : structuredClone(h.plan()), requests = h.state.contracts.length;
-	h.key("w"); if (!goal) { if (h.text().includes("Manage lesson")) h.key("t"); h.click("1 First"); }
+	h.key("w"); if (!goal) { if (h.text().includes("manage lesson")) h.key("t"); h.click("1 First"); }
 	assert.match(h.text(), /MEMBER_REPLY/); assert.doesNotMatch(h.text(), /LESSON_REPLY/);
 	const [x, y] = part().lessons![1].arrived!;
 	assert.deepEqual(part().lessons![1].cards, [...practice.cards, x, y]); assert.equal(part().lessons![1].cards.find((id) => id === y), y); assert.equal(part().cards!.find((item) => item.id === y)?.from, original);
@@ -154,7 +154,7 @@ test("pause at Lesson 2 of 4, reopen the Plan's child on its saved task, and rea
 	await h.close(); h = await harness(t, { reopen: { cwd, workId, planId } });
 	const before = structuredClone(h.record()), branch = h.session.sessionManager.getBranch(), file = h.session.sessionFile;
 	assert.match(h.text(), /→ select child Work/); h.key(KEY.right); assert.match(h.text(), /▌└ Delivery A/); h.key(KEY.enter); await h.turn();
-	assert.match(h.text(), /1\/4 done/); assert.match(h.text(), /Open current exercise/); h.key("o"); await h.turn();
+	assert.match(h.text(), /1\/4 done/); assert.match(h.text(), /open current exercise/); h.key("o"); await h.turn();
 	assert.match(h.text(), /Step 5 chat/); assert.match(h.text(), /Change the saved example/); assert.doesNotMatch(h.text(), /Which Pi session/);
 	assert.equal(h.session.sessionFile, file); assert.deepEqual(h.session.sessionManager.getBranch(), branch);
 	assert.deepEqual(h.record(), before, "no changes to selected context, attempts, evidence or participation");

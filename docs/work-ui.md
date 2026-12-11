@@ -10,7 +10,7 @@ small change.
 ## Start a Work
 
 1. Open Pair in your project with `pi --pair` or your editor's launcher.
-2. On **Home**, choose **New work** (`Shift+W`). Give it a name and choose
+2. On **Home**, choose **new Work** (`Shift+W`). Give it a name and choose
    **Without a plan**, or select an open Plan with every task accepted. An
    eligible highlighted Plan is preselected; a draft or finished one is not.
 3. In **Work profile**, choose a **Code writer**: **Human** if you want to write
@@ -52,8 +52,8 @@ Its welcome canvas reclaims the list's right padding and scrollbar gutter, witho
 changing the image's proportions or the populated Home list. Directly below
 it, **What would you like to work on?**, the route explanation and the Plan/Work
 buttons are centered together, without duplicate header or footer actions.
-**New plan** is focused: Enter or ⇧P opens the existing Plan form for your goal;
-⇧W opens **New work** to start directly.
+**new Plan** is focused: Enter or ⇧P opens the existing Plan form for your goal;
+⇧W opens **new Work** to start directly.
 Nothing is sent until **Create plan** or the Work's final start action. Pi chat
 (`i` on Home) stays separate and does not create a Plan. There is no task-finder step.
 
@@ -76,7 +76,7 @@ changes.
 Small panes omit the picture before hiding the actions; geometry is cached and
 bounded to 160 columns × 32 rows. A populated Home opens on the library. Press
 or click **\* Welcome** beside Help to pull the visible Filter/View, list rows,
-selected-item details and **New plan / New work** buttons into the opening ring.
+selected-item details and **new Plan / new Work** buttons into the opening ring.
 The Welcome shortcut fades in place without changing its label. The project
 chooser and Help stay put. Press `*` again or choose **Browse plans & works**
 to return immediately to the same filter, selection and scroll position. While
@@ -84,12 +84,12 @@ typing in Filter, `*` is ordinary text.
 The original `examples/gargantua.mjs` study shares the packaged renderer, so Home
 does not depend on the examples directory or fetch any assets.
 
-1. On Home, choose **New plan** (`Shift+P`) and describe your goal.
+1. On Home, choose **new Plan** (`Shift+P`) and describe your goal.
 2. Read the proposed tasks. Answer their saved questions and choose **Submit answers**
    once it turns green. Saving an answer does not submit it.
 3. Review each task's description, research and implementation brief. Discuss
    changes in the Plan conversation, then **Accept** each ready task.
-4. Once the Plan's tasks are accepted, use **⇧W New work** (`Shift+W`) to use it.
+4. Once the Plan's tasks are accepted, use **⇧W new Work** (`Shift+W`) to use it.
    `s` still opens Settings.
 
 A model may need more than one turn. If a choice produces no saved task, **Turn

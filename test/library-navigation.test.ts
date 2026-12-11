@@ -11,17 +11,17 @@ const selected = (text: string, title: string) => assert.ok(text.split("\n").som
 test("Home owns project choice and filtering; empty Plan/Work tabs do not open list pages", async (t) => {
 	const h = await harness(t, { seed: false });
 	assert.doesNotMatch(h.text(), /Choose project/);
-	for (const key of ["p", "w"]) { h.key(key); assert.match(h.text().split("\n")[0], /\[Home\]/); assert.doesNotMatch(h.text(), /Status:|Learning:.*Any/); }
+	for (const key of ["p", "w"]) { h.key(key); assert.match(h.text().split("\n")[0], /\[home\]/); assert.doesNotMatch(h.text(), /Status:|Learning:.*Any/); }
 	assert.match(h.text(), /Plan to decide; Work to start/);
 	await h.edit(storage => storage.createPlan({ title: "Filter fixture", goal: "Browse the saved list" })); h.draw();
-	h.key("f"); h.key("z"); assert.match(h.text(), /Filter/); assert.match(h.text(), /z/); assert.match(h.text(), /New plan.*New work/); h.key(KEY.esc);
-	h.click("New work"); assert.match(h.text(), /New work/); h.key(KEY.esc);
+	h.key("f"); h.key("z"); assert.match(h.text(), /Filter/); assert.match(h.text(), /z/); assert.match(h.text(), /new Plan.*new Work/); h.key(KEY.esc);
+	h.click("new Work"); assert.match(h.text(), /New work/); h.key(KEY.esc);
 	assert.deepEqual(h.errors, []); assert.equal(h.state.contracts.length, 0);
 });
 
 test("w offers linked Works only until a Work is chosen, open newest first and finished last", async (t) => {
 	const h = await harness(t, { place: "plan" });
-	h.key("w"); assert.match(h.text(), /Choose New work.*create one/);
+	h.key("w"); assert.match(h.text(), /Choose new Work.*create one/);
 	const works = await h.edit(async (s) => {
 		const make = async (title: string) => (await s.createWork({ title, plan: { planId: h.planId, revision: h.plan().revision } })).value;
 		const first = await make("First build"), second = await make("Second build"), last = await make("Finished build");
@@ -118,14 +118,14 @@ test("Home Manage changes a captured Work without adopting it; Shift+W opens New
 	e.list("work"); e.search("Study Work"); h.key("m"); assert.match(h.text(), /Manage Work/); assert.doesNotMatch(h.text(), /\bLeave\b(?! Pair)/);
 	h.key(KEY.enter); await h.turn(); assert.equal(h.snapshot().works[e.study].status, "finished");
 	assert.equal(h.session.sessionFile, file); assert.equal(h.record().id, owner);
-	h.key("m"); assert.match(h.text(), /Reopen/); h.key(KEY.enter); await h.turn(); assert.equal(h.snapshot().works[e.study].status, "open");
-	e.search("Shimmer"); h.key("W"); assert.match(h.text(), /╭─ New work/); assert.match(h.text(), /● With a plan\s+\[ Shimmer plugin/); h.key(KEY.esc);
+	h.key("m"); assert.match(h.text(), /reopen/); h.key(KEY.enter); await h.turn(); assert.equal(h.snapshot().works[e.study].status, "open");
+	e.search("Shimmer"); h.key("W"); assert.match(h.text(), /╭─ New work/); assert.match(h.text(), /● with a plan\s+\[ Shimmer plugin/); h.key(KEY.esc);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
 test("Home offers New plan (Shift+P), New work (Shift+W) and Settings (s) without creating anything", async (t) => {
 	const h = await harness(t); h.key("h");
-	assert.match(h.text(), /⇧P New plan\s+⇧W New work\s+\* Welcome\s+\+ Help\s*\n/); assert.doesNotMatch(h.text(), /Leave Pair/);
+	assert.match(h.text(), /⇧P new Plan\s+⇧W new Work\s+\* welcome\s+\+ help\s*\n/); assert.doesNotMatch(h.text(), /Leave Pair/);
 	const before = h.snapshot();
 	for (const [key, title] of [["P", /╭─ New plan/], ["W", /╭─ New work/], ["\x1b[112;2u", /╭─ New plan/], ["\x1b[119;2u", /╭─ New work/], ["s", /╭─ Settings/]] as const) {
 		h.key(key); assert.match(h.text(), title); h.key(KEY.esc);
@@ -138,7 +138,7 @@ test("Home Manage Plan names unaccepted tasks before finishing without adopting 
 	const h = await harness(t), task = structuredClone(h.plan().tasks[0]); delete task.approved; let id = "";
 	await h.edit(async (s) => { id = (await s.createPlan({ title: "Needs acceptance", goal: "Review the saved draft", tasks: [task] })).value.id; });
 	h.key("h"); h.key("f"); h.key("Needs acceptance"); h.key(KEY.enter); h.key("m");
-	assert.match(h.text(), /Finish Plan…/); assert.doesNotMatch(h.text(), /Leave Plan/);
+	assert.match(h.text(), /finish plan…/); assert.doesNotMatch(h.text(), /Leave Plan/);
 	h.key(KEY.right); h.key(KEY.enter); assert.match(h.text(), /First has not been accepted/); assert.equal(h.snapshot().plans[id].closed, false);
 	h.key(KEY.enter); await h.turn(); assert.equal(h.snapshot().plans[id].closed, true);
 	assert.equal(h.record().status, "open"); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
@@ -196,14 +196,14 @@ test("a held reply keeps its owner and draft while focus, folds, sizes, tabs and
 		h.key("w"); workPlace(); h.key("p"); planPlace();
 		// Resizing changes only the default folds; explicit panel choices stay.
 		for (const width of [96, 95, 50]) {
-			h.key("w"); h.draw(width); assert.equal(tab(), "Work"); assert.match(h.text(width), /Second [─━]+/); assert.match(h.text(width), width < 52 ? /^\[   Interval \]/m : /┆\]/);
+			h.key("w"); h.draw(width); assert.equal(tab(), "work"); assert.match(h.text(width), /Second [─━]+/); assert.match(h.text(width), width < 52 ? /^\[   Interval \]/m : /┆\]/);
 			if (width >= 52) assert.equal(rows(width).find((line) => line.includes("┆"))!.indexOf("┆"), width >= 96 ? 21 : 5, `list at ${width}`);
-			h.key("p"); h.draw(width); assert.equal(tab(), "Plan"); assert.match(h.text(width), /Plan → Task/); intact(`${width} columns`);
+			h.key("p"); h.draw(width); assert.equal(tab(), "plan"); assert.match(h.text(width), /Plan → Task/); intact(`${width} columns`);
 		}
 		h.draw(130); planPlace();
 		// Back unwinds one level at a time to the Plan's Home row; Esc on Home is inert.
-		let presses = 0; while (tab() !== "Home" && presses < 4) { h.key(KEY.esc); presses++; }
-		assert.equal(tab(), "Home"); assert.equal(presses, 2, "centre, then list, then Home"); selected(h.text(), "Flow");
+		let presses = 0; while (tab() !== "home" && presses < 4) { h.key(KEY.esc); presses++; }
+		assert.equal(tab(), "home"); assert.equal(presses, 2, "centre, then list, then Home"); selected(h.text(), "Flow");
 		const home = h.text(); h.key(KEY.esc); assert.equal(h.text(), home); intact("Home");
 		h.key("w"); workPlace(); h.key("p"); planPlace(); intact("returned");
 		hold.release(); await running; await h.turn();
@@ -220,14 +220,14 @@ for (const count of [0, 1, 2]) test(`w with ${count} linked Works keeps the chos
 	await h.pick("2  Second"); const before = h.snapshot(), file = h.session.sessionFile, dock = h.nativeDock();
 	assert.match(dock, /Send to Task 2 · Second/);
 	h.key("w"); const text = h.text(), top = text.split("\n");
-	if (!count) { assert.match(top[0], /\[Plan\]/); assert.match(top[4], /Choose New work in the selected Plan to create one\./); }
-	else if (count === 1) { assert.match(top[0], /\[Work\]/); assert.equal(top[2].trim(), "Work → Task"); assert.match(top[4], /^ Linked 1  Build Work · Model writes · from Plan Flow/); }
+	if (!count) { assert.match(top[0], /\[plan\]/); assert.match(top[4], /Choose new Work in the selected Plan to create one\./); }
+	else if (count === 1) { assert.match(top[0], /\[work\]/); assert.equal(top[2].trim(), "Work → Task"); assert.match(top[4], /^ Linked 1  Build Work · Model writes · from Plan Flow/); }
 	else {
 		const options = top.filter((line) => /· Build · open ·/.test(line)); assert.equal(options.length, 2, text);
 		assert.match(options[0], /Linked 2/, "newest open Work first"); assert.match(options[1], /Linked 1/);
 		h.key(KEY.enter); await h.turn(); assert.match(h.text().split("\n")[4], /^ Linked 2  Build Work/);
 	}
-	h.key("p"); assert.match(h.text(), /Plan → Task/); assert.match(h.text(), /Second/); assert.match(h.text().split("\n")[0], /\[Plan\]/);
+	h.key("p"); assert.match(h.text(), /Plan → Task/); assert.match(h.text(), /Second/); assert.match(h.text().split("\n")[0], /\[plan\]/);
 	assert.equal(h.nativeDock(), dock, "the prompt still goes to the Plan"); assert.equal(h.session.sessionFile, file);
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
@@ -241,8 +241,8 @@ test("removing a focused Home row never activates its substituted control", asyn
 
 test("Esc goes centre to tasks to the originating Home row; Esc on Home is inert", async (t) => {
 	const h = await harness(t), before = h.snapshot();
-	for (let i = 0; i < 5 && !h.text().split("\n")[0].includes("[Home]"); i++) h.key(KEY.esc);
-	assert.match(h.text().split("\n")[0], /\[Home\]/); selected(h.text(), "Delivery A");
+	for (let i = 0; i < 5 && !h.text().split("\n")[0].includes("[home]"); i++) h.key(KEY.esc);
+	assert.match(h.text().split("\n")[0], /\[home\]/); selected(h.text(), "Delivery A");
 	const home = h.text(); h.key(KEY.esc); assert.equal(h.text(), home); assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0);
 });
 
@@ -250,7 +250,7 @@ test("task-list discussion opens by command without starting delivery or grantin
 	const h = await harness(t), before = h.snapshot(), context = h.record().selectedContextId, file = h.session.sessionFile;
 	await h.command("/pair:start --tasks");
 	assert.match(h.text(), /Task-list changes/); assert.match(h.nativeDock(), /Send to Task list/);
-	assert.doesNotMatch(h.text(), /Begin task|Step chat/); assert.deepEqual(h.snapshot(), before);
+	assert.doesNotMatch(h.text(), /begin task|Step chat/); assert.deepEqual(h.snapshot(), before);
 	assert.equal(h.session.sessionFile, file); assert.equal(h.state.contracts.length, 0);
 	await h.say("Discuss the overall task order without implementing it", [call("discussion-write", "write", { path: "not-authorized.txt", content: "No source authority" })]);
 	assert.equal(h.result("discussion-write").isError, true); assert.throws(() => h.read("not-authorized.txt"), /ENOENT/);

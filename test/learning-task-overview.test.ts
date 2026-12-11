@@ -35,7 +35,7 @@ for (const outline of [false, true]) test(`${outline ? "outline" : "Plan"} learn
 	assert.match(h.text(), /Not taught yet/); assert.match(h.text(), /Task chat/); assert.match(h.text(), outline ? /Explain and apply the binding/ : /First paragraph/);
 	assert.doesNotMatch(h.text(), /PRIVATE_TRY_KEY|OTHER_FEEDBACK|Lesson discussion|Step discussion|Show me this lesson|Show me this task|Open lesson/);
 	assert.deepEqual(data.resume, { label: "Open current exercise", lesson: "mixed", step: "try-2" });
-	assert.match(h.text(), /Open current exercise/);
+	assert.match(h.text(), /open current exercise/);
 	h.key(KEY.right); h.key(KEY.down); assert.match(h.text(), /▌ ○ 2  Compare another case.*Later/);
 	h.key(KEY.up); h.key(KEY.enter); assert.match(pairText(h).split("\n")[2], /^ Work → Task → Lesson\s*$/); h.key(KEY.esc);
 	h.click("2  Compare another case");
@@ -82,10 +82,10 @@ test("the final Lesson returns to review; inspection and closing the syllabus do
 		await s.saveLocal(scope(s, e.id), saved);
 	});
 	h.key("l"); assert.match(h.text(), /3\/4 done/); await h.pick("Continue current lesson");
-	assert.match(h.text(), /Return to task review/); const before = structuredClone(e.work().lessonPath!), evidence = structuredClone(e.record().evidence);
+	assert.match(h.text(), /return to task review/); const before = structuredClone(e.work().lessonPath!), evidence = structuredClone(e.record().evidence);
 	h.key("n"); await h.turn(); assert.match(h.text(), /Task review · Lessons finished/); assert.match(h.text(), /4\/4 done/);
-	assert.match(h.text(), /Review deliverable/); assert.doesNotMatch(h.text(), /Next lesson|Start lesson|Model implements task/);
-	await h.pick("Manage task", true); assert.match(h.text(), /▏Review deliverable/); h.key(KEY.enter); assert.match(h.text(), /Compare the saved deliverable/);
+	assert.match(h.text(), /review deliverable/); assert.doesNotMatch(h.text(), /next lesson|start lesson|model implements task/);
+	await h.pick("Manage task", true); assert.match(h.text(), /▏review deliverable/); h.key(KEY.enter); assert.match(h.text(), /Compare the saved deliverable/);
 	await h.pick("View recorded changes"); assert.match(h.text(), /No recorded changes/); h.key(KEY.esc);
 	await h.pick("Review deliverable", true); assert.match(h.text(), /Compare the saved deliverable/); h.key(KEY.esc);
 	assert.deepEqual(e.work().lessonPath, { ...before, position: 4, revision: before.revision + 1 });
@@ -119,7 +119,7 @@ for (const appearance of ["dark", "light"] as const) test(`Task overview uses pr
 		assert.ok(lines.length <= height); assert.ok(lines.every((line) => visibleWidth(line) <= width), `${width}×${height}`);
 		assert.match(text, /Tasks/); assert.match(text, /Lessons.*0\/2 done · 6 steps/); assert.match(text, /Task chat/);
 		assert.match(text, /2 to do/); assert.match(text, /5 new/); assert.match(text, /1 read · 1 code/); assert.match(text, /2 exercise · 2 question/);
-		assert.match(text, /Not taught yet/); assert.match(text, /Manage task/); assert.match(text, /Manage Work/);
+		assert.match(text, /Not taught yet/); assert.match(text, /manage task/); assert.match(text, /manage work/);
 		assert.doesNotMatch(text, /Show me this lesson|Show me this task|Open lesson/);
 		// The three lanes share a heading row; the selected Lesson block has the same focus fill in both themes.
 		const heads = lines.map(stripTerminalSequences).find((line) => line.includes("Task chat"))!;

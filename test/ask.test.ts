@@ -81,12 +81,12 @@ test("tabs move back and forth, keep answers, and submit with skipped questions"
 		RIGHT, RIGHT, ENTER, // skip npm; Submit
 	]);
 	assert.match(screens[0], /^╭[\s\S]*○ Visibility[\s\S]*○ Licence[\s\S]*○ npm[\s\S]*Submit/);
-	assert.match(screens[0], /1\. Public \(recommended\)[\s\S]*2\. Private[\s\S]*3\. Other…/);
+	assert.match(screens[0], /1\. Public \(recommended\)[\s\S]*2\. Private[\s\S]*3\. other…/);
 	assert.match(screens[8], /Your answer[\s\S]*─+[\s\S]*AGPL/);
-	assert.match(screens[10], /✓ Visibility[\s\S]*✓ Licence[\s\S]*3\. Other… AGPL/);
+	assert.match(screens[10], /✓ Visibility[\s\S]*✓ Licence[\s\S]*3\. other… AGPL/);
 	assert.match(screens[11], /Your answer[\s\S]*─+[\s\S]*AGPL/);
 	assert.match(screens[15], /✓ Visibility[\s\S]*1\. Public/);
-	assert.match(screens.at(-1)!, /Submit[\s\S]*Check user answers[\s\S]*Visibility: Private[\s\S]*Licence: AGPL![\s\S]*npm: skipped[\s\S]*│ ─+ │\n│ ▏Submit answers +Cancel/);
+	assert.match(screens.at(-1)!, /Submit[\s\S]*Check user answers[\s\S]*Visibility: Private[\s\S]*Licence: AGPL![\s\S]*npm: skipped[\s\S]*│ ─+ │\n│ ▏submit answers +cancel/);
 	assert.deepEqual(answers, [{ answer: "Private", typed: false }, { answer: "AGPL!", typed: true }, null]);
 });
 
@@ -138,7 +138,7 @@ test("Pair questions show the actual prompt and typed path, including at narrow 
 	});
 	assert.deepEqual(await askTabs({ custom } as any, questions.slice(0, 1), undefined, QUESTION_TITLE), [null]);
 	assert.match(screen.join("\n"), /^╭─ Pair question[\s\S]*Public or private\?/);
-	assert.match(screen.join("\n"), /Other…/);
+	assert.match(screen.join("\n"), /other…/);
 	assert.ok(screen.every((line) => visibleWidth(line) <= 24));
 	assert.deepEqual((await tabs(questions.slice(0, 1), [DOWN, DOWN, ENTER, " ", ENTER, ESC, ESC])).answers, [null]);
 	const multiline = await tabs(questions.slice(0, 1), [DOWN, DOWN, ENTER, "First line", "\x1b[13;2u", "Second line", ENTER]);

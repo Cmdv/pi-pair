@@ -83,7 +83,7 @@ test("Settings Help preserves nested menu focus, changes no preferences, and fol
 test("New Work Help covers all four steps, nested draft choices, text/caret and automatic memory", async t => {
 	const env = privateMemory(t), h = await harness(t, { seed: false }); h.resize(60);
 	h.state.editorText = "unsent native draft"; const initialMemory = env.memory.snapshot();
-	h.click("New work"); type(h, "Tiny model"); h.key(KEY.left);
+	h.click("new Work"); type(h, "Tiny model"); h.key(KEY.left);
 	await readOnly(h, /No eligible Plan yet/); h.key("!"); assert.match(h.text(), /Tiny mode!l/);
 	h.click("Continue to profile"); await readOnly(h, /Draft choices: Code writer: Model · Learning off/);
 	h.click("[ Model"); h.key(KEY.up); await readOnly(h, /Draft choices: Code writer: Model · Learning off/); h.key(KEY.esc);
@@ -113,7 +113,7 @@ test("Plan-linked drafts and Edit goals use draft rather than saved profile; Sta
 		}
 	}
 	h.key("s"); h.click("Edit goals"); await readOnly(h, /Save Work settings applies this draft/); h.click("Cancel"); h.key(KEY.esc);
-	h.key("h"); h.click("New work"); await readOnly(h, /Choose a Plan in the dropdown/); h.click("Without a plan"); type(h, "Fresh goal"); h.click("Continue to profile"); h.click("Continue to goal"); type(h, "Explain this goal"); h.click("Continue to start");
+	h.key("h"); h.click("new Work"); await readOnly(h, /Choose a Plan in the dropdown/); h.click("Without a plan"); type(h, "Fresh goal"); h.click("Continue to profile"); h.click("Continue to goal"); type(h, "Explain this goal"); h.click("Continue to start");
 	await readOnly(h, /saves the Work, then asks which Pi conversation/); await h.pick("Start work");
 	const saved = h.snapshot(); await readOnly(h, /Work already saved by Start work remains on Home/); await h.pick("Cancel");
 	assert.deepEqual(h.snapshot(), saved); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);

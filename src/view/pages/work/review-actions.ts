@@ -34,9 +34,9 @@ export function createReviewActions(host: PageActionHost) {
 		return { handbacks: groups.length > 1 ? () => {
 			if (!current()) return;
 			askModal({ kind: "choice", helpTopic: "dialog:work-result", title: "Handbacks", text: "Newest first. Each model interval lists only its recorded changes. Open a file to compare the before/after bytes recorded in that interval.",
-				options: [...reviews().toReversed().map((item): [string, () => void] => [
+				options: [...reviews().toReversed().map((item): [string, () => void, "verbatim"] => [
 					`${item.label} · ${safeText(item.report?.summary ?? "Not yet handed back").slice(0, 70)}`,
-					() => { if (current()) review(item.id); },
+					() => { if (current()) review(item.id); }, "verbatim",
 				]), ["Back", () => { if (current()) review(id); }]] });
 		} : undefined, handback: groups.length > 1 ? { index, total: groups.length,
 			...(index > 0 ? { older: () => { if (current()) review(groups[index - 1].id); } } : {}),

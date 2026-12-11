@@ -147,7 +147,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	// Share the page bar's last row when Help fits. A crowded bar keeps every control and gains a separate footer row.
 	const entry = helpEntry(c, h - 1), lastBar = sheet.fixed?.lines[Math.min(sheet.fixed.lines.length, pageBarRoom(pageH)) - 1];
 	const count = sheet.homeLibraryCount ?? 0, pulling = s.place === "home" && !!s.homeWelcome?.pull;
-	const toggleW = count || pulling ? W(" * Welcome ") : 0, utilityX = entry.rect.x - toggleW;
+	const toggleW = count || pulling ? W(" * welcome ") : 0, utilityX = entry.rect.x - toggleW;
 	const separateHelp = lastBar !== undefined && W(stripTerminalSequences(lastBar).trimEnd()) + 2 > utilityX;
 	if (separateHelp) { pageH--; pc.h = Math.max(1, pageH); }
 	// Take the extra row from content, not from controls that were already visible.
@@ -480,7 +480,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 			const fade = pulling && s.homeMotion ? Math.min(1, Math.max(0, (s.homeMotion.opening - PULL_START) / PULL_SECONDS)) : 0;
 			const palette = paletteFor(t);
 			const key = fade ? t.style("*", { fg: mixColors(palette.key, palette.surface, fade, "srgb") }) : p.fg("key", "*");
-			const label = fade ? t.style("Welcome", { fg: mixColors(t.colors.accent, palette.surface, fade, "srgb") }) : p.fg("accent", "Welcome");
+			const label = fade ? t.style("welcome", { fg: mixColors(t.colors.accent, palette.surface, fade, "srgb") }) : p.fg("accent", "welcome");
 			const text = ` ${p.bold(key)} ${label} `;
 			out[bottom] = compositeTuiLine(out[bottom], fitTo(text, toggleW), utilityX, toggleW, w);
 			const act = pulling ? () => leaveWelcome(s) : () => {

@@ -254,7 +254,7 @@ test("a later conflicting restart asks again, while browsing and Settings never 
 	await h.say("Start beta here");
 	assert.match(h.text(), /Which Pi session/); assert.match(h.text(), /Sketch alpha is open/);
 	assert.match(modalWords(h.text()), /leaves Work · Sketch alpha saved/); await h.turn();
-	assert.doesNotMatch(h.text(), /Resume previous session|No other resumable/);
+	assert.doesNotMatch(h.text(), /resume previous session|No other resumable/);
 	await h.pick("Keep current session"); assert.equal(owner(h), e.beta);
 	await h.say("Continue beta"); assert.doesNotMatch(h.text(), /Which Pi session/);
 	await h.command(`/pair:start ${h.workId}`); await h.say("Return to alpha");
@@ -270,11 +270,11 @@ test("a later conflicting restart asks again, while browsing and Settings never 
 for (const occupied of [false, true]) test(`new Plan's automatic first prompt uses the shared chooser: occupied=${occupied}`, async (t) => {
 	const h = await harness(t, { seed: occupied }); const current = h.session;
 	const before = Object.keys(h.snapshot()?.plans ?? {}).length;
-	h.state.editorText = "Keep my native draft"; h.key("h"); await h.pick("New plan");
+	h.state.editorText = "Keep my native draft"; h.key("h"); await h.pick("new Plan");
 	h.key("Fresh destination"); h.key(KEY.enter); h.key("Outline this goal"); h.key(KEY.enter); await h.turn();
 	assert.match(h.text(), /Which Pi session/); assert.match(h.text(), /Plan · Fresh destination/); assert.match(h.text(), /No Plan is created/);
 	assert.equal(Object.keys(h.snapshot()?.plans ?? {}).length, before); assert.equal(h.state.contracts.length, 0);
-	assert.doesNotMatch(h.text(), /Resume previous session/);
+	assert.doesNotMatch(h.text(), /resume previous session/);
 	if (occupied) {
 		await h.pick("Cancel"); assert.equal(Object.keys(h.snapshot().plans).length, before);
 		assert.equal(h.state.editorText, "Keep my native draft");

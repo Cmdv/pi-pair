@@ -81,7 +81,7 @@ test("queued prompts retain different homes and run one at a time without cancel
 	block.release(); await running; await until(() => h.session.messages.some((message: any) => message.role === "assistant" && JSON.stringify(message.content).includes("The Talk reply")), "all queued replies delivered"); await h.turn();
 	h.key("p");
 	assert.match(h.text(), /The task reply/); assert.match(h.text(), /The Plan reply/); assert.doesNotMatch(h.text(), /The Talk reply/);
-	h.key("h"); assert.match(h.text(), /\[Home\]/); h.key("p"); assert.match(h.text(), /The task reply/);
+	h.key("h"); assert.match(h.text(), /\[home\]/); h.key("p"); assert.match(h.text(), /The task reply/);
 	h.key("π"); assert.match(h.text(), /The Plan reply/); assert.match(h.text(), /The task reply/); assert.match(h.text(), /The Talk reply/);
 	assert.deepEqual(h.errors, []);
 });
@@ -92,16 +92,16 @@ test("browsing while a reply streams never moves the page back; its home is mark
 	h.state.script = [block.step]; const running = h.session.prompt("first"); await block.entered;
 	h.key("h"); block.release(); await running; await h.turn();
 	assert.match(h.text(), /Current/);
-	assert.ok(h.draw()[0].includes(painter(h.theme, true).notice("Work", "tab")));
+	assert.ok(h.draw()[0].includes(painter(h.theme, true).notice("work", "tab")));
 	h.key("w"); assert.match(h.text(), /The answer stayed home/);
-	assert.equal(h.draw()[0].includes(painter(h.theme, true).notice("Work", "tab")), false);
+	assert.equal(h.draw()[0].includes(painter(h.theme, true).notice("work", "tab")), false);
 });
 
 test("outlining keeps its brief across task saves, whose results confirm them; the next request is discussion", async (t) => {
 	const h = await harness(t, { seed: false });
 	// A local gh stand-in exercises actual shell execution without network or account credentials.
 	writeFileSync(join(h.cwd, "gh"), '#!/bin/sh\nprintf "Issue research: %s\\n" "$*"\n', { mode: 0o700 });
-	h.click("New plan");
+	h.click("new Plan");
 	for (const ch of "New design") h.key(ch);
 	h.key(KEY.tab);
 	for (const ch of "Build the flow.") h.key(ch);
@@ -171,7 +171,7 @@ test("Accept is unavailable without a brief or with a required question left ope
 	h.key("a"); assert.ok(!approved(findTask(h.plan(), "1")!), "a required answer still blocks Accept");
 	const task = findTask(h.plan(), "1")!, question = task.questions.find((q) => q.q === "New decision?")!;
 	await savePlan(h, (plan) => answerQuestions(plan, "1", { [question.id]: "Yes" }));
-	assert.match(h.text(), /Show brief\s+Accept/); const count = h.state.contracts.length;
+	assert.match(h.text(), /show brief\s+accept/); const count = h.state.contracts.length;
 	h.key("a"); await until(() => approved(findTask(h.plan(), "1")!), "answered draft accepted");
 	assert.equal(h.state.contracts.length, count); assert.deepEqual(h.snapshot().works, {}); assert.deepEqual(h.errors, []);
 });
@@ -218,7 +218,7 @@ test("an owned shared Plan revises one task for every linked Work without revisi
 	assert.match(textOf(h.result("shared-revision")), /Stale Work requests have been stopped/);
 	assert.equal(h.plan().tasks[0].approved, original.tasks[0].approved); assert.equal(approved(h.plan().tasks[0]), false);
 	assert.deepEqual(findTask(h.plan(), "2"), sibling); assert.deepEqual(h.snapshot().works, works);
-	assert.match(h.text(), /Show brief\s+Accept/); assert.match(h.text(), /A refined first outcome/);
+	assert.match(h.text(), /show brief\s+accept/); assert.match(h.text(), /A refined first outcome/);
 	const calls = h.state.contracts.length; h.key("a");
 	await until(() => approved(h.plan().tasks[0]), "revised shared task accepted");
 	assert.equal(h.state.contracts.length, calls); assert.deepEqual(h.snapshot().works, works);
@@ -314,7 +314,7 @@ test("the model's questions wait at their home; Other uses a local field and the
 	assert.equal(h.result("ask"), undefined);
 	h.state.editorText = "Unsent native draft"; h.click("Other…");
 	assert.match(h.text(), /Write your own answer/); assert.equal(h.dialogText(), "");
-	h.key("Purple"); h.key(KEY.enter); assert.match(h.text(), /2 of 2 answered/); assert.match(h.text(), /● Your own answer/); assert.match(h.text(), /“Purple”/);
+	h.key("Purple"); h.key(KEY.enter); assert.match(h.text(), /2 of 2 answered/); assert.match(h.text(), /● your own answer/); assert.match(h.text(), /“Purple”/);
 	assert.equal(h.state.editorText, "Unsent native draft");
 	assert.equal(h.result("ask"), undefined);
 	assert.equal(h.state.contracts.length, 1, "choosing answers is not submission; the model still waits");
@@ -335,7 +335,7 @@ test("a long question scrolls above pinned answers; a fitting question goes stra
 	try {
 		await until(() => h.text().includes("Apply the proposed change?"), "question dialog");
 		const row = (label: string) => h.text().split("\n").findIndex(line => line.includes(label));
-		const choices = ["○ Apply this change", "○ Keep unchanged", "○ Other…", "Submit answers"], positions = choices.map(row);
+		const choices = ["○ Apply this change", "○ Keep unchanged", "○ other…", "submit answers"], positions = choices.map(row);
 		assert.ok(positions.every(y => y >= 0)); assert.match(h.text(), /Tab to answers/);
 		assert.match(h.text(), /Background line 01/); assert.doesNotMatch(h.text(), /Background line 60|▏○ Apply/);
 		h.key(KEY.down); h.key("\x1b[6~"); assert.doesNotMatch(h.text(), /Background line 01/);
@@ -347,7 +347,7 @@ test("a long question scrolls above pinned answers; a fitting question goes stra
 		h.resize(140); assert.match(h.text(), /▏○ Apply this change/, "resizing the 55%-height dialog to fit removes the text focus stop");
 		h.resize(25); assert.match(h.text(), /▏○ Apply this change/, "shrinking does not steal answer focus");
 		h.click("Keep unchanged"); assert.match(h.text(), /▏○ East/, "the next, short question needs no extra Tab");
-		assert.equal(h.result("long-ask"), undefined); h.key(KEY.enter); assert.match(h.text(), /▏Submit answers/);
+		assert.equal(h.result("long-ask"), undefined); h.key(KEY.enter); assert.match(h.text(), /▏submit answers/);
 		h.key(KEY.enter); await running;
 		assert.deepEqual(h.result("long-ask").details.answers, [{ answer: "Keep unchanged", typed: false }, { answer: "East", typed: false }]);
 	} finally { await h.session.abort(); await running; }
@@ -360,10 +360,10 @@ test("when the answer list itself cannot fit, its focused option and Other edito
 	const running = h.session.prompt("Review options");
 	try {
 		await until(() => h.text().includes("○ First option"), "pinned choices");
-		assert.doesNotMatch(h.text(), /Other…/); h.key(KEY.tab);
+		assert.doesNotMatch(h.text(), /other…/); h.key(KEY.tab);
 		for (const label of options) { assert.ok(h.text().includes(`▏○ ${label}`), label); h.key(KEY.down); }
-		assert.match(h.text(), /▏○ Other…/); h.key(KEY.enter); h.key("Custom pick"); assert.match(h.text(), /Custom pick/);
-		h.key(KEY.enter); assert.match(h.text(), /▏Submit answers/); h.key(KEY.enter); await running;
+		assert.match(h.text(), /▏○ other…/); h.key(KEY.enter); h.key("Custom pick"); assert.match(h.text(), /Custom pick/);
+		h.key(KEY.enter); assert.match(h.text(), /▏submit answers/); h.key(KEY.enter); await running;
 		assert.deepEqual(h.result("compact-ask").details.answers, [{ answer: "Custom pick", typed: true }]);
 	} finally { await h.session.abort(); await running; }
 });
@@ -408,13 +408,13 @@ test("a draft still in progress cannot be accepted before it settles, even when 
 	h.state.script = [block.step, [said("Revised the draft.")]];
 	const running = h.session.prompt("Revise this task"); await block.entered;
 	assert.match(h.text(), /╌╌ Activity ╌+[\s\S]*steps? so far/);
-	assert.match(h.text(), /Show brief\s+Accept/, "unavailable Accept stays visible while drafting");
+	assert.match(h.text(), /show brief\s+accept/, "unavailable Accept stays visible while drafting");
 	assert.match(h.text(), /once the brief is written/); h.key("a"); assert.equal(findTask(h.plan(), "1")!.approved, undefined);
 	assert.equal(h.state.contracts.length, 1);
 	block.release(); await running; await h.turn();
 	assert.equal(h.result("revised").isError, false);
 	assert.equal(findTask(h.plan(), "1")!.approved, undefined);
-	assert.match(h.text(), /Show brief\s+Accept/, h.text()); h.key("a");
+	assert.match(h.text(), /show brief\s+accept/, h.text()); h.key("a");
 	await until(() => !!findTask(h.plan(), "1")!.approved, "reviewed draft accepted");
 	assert.equal(h.state.contracts.length, 2, "no approval turn followed the draft");
 	assert.deepEqual(h.errors, []);
@@ -430,7 +430,7 @@ test("Accept changes one task's approval only; a revised sibling must be accepte
 	await savePlan(h, (plan) => writeTask(plan, "2", { brief: "A changed brief for task two." }));
 	assert.equal(approved(findTask(h.plan(), "2")!), false, "a changed brief invalidates the current hash");
 	assert.deepEqual(findTask(h.plan(), "1"), first, "the untouched sibling retains its accepted content");
-	assert.match(h.text(), /Show brief\s+Accept/); h.key("a");
+	assert.match(h.text(), /show brief\s+accept/); h.key("a");
 	await until(() => approved(findTask(h.plan(), "2")!) && findTask(h.plan(), "2")!.approved !== previousHash, "changed task accepted again");
 	assert.equal(h.state.contracts.length, count, "neither acceptance sends a model request");
 	assert.deepEqual(h.snapshot().works, {}); assert.deepEqual(h.errors, []);
@@ -519,7 +519,7 @@ test("Talk opens from Home with ordinary Pi tools and makes no Library subject",
 	assert.equal(h.result("inspect").isError, false); assert.match(textOf(h.result("inspect")), /inspected/);
 	assert.equal(h.result("not-work").isError, false); assert.equal(h.read("a.txt"), "ordinary Pi");
 	assert.deepEqual(h.state.contracts, []);
-	assert.match(h.text(), /An ordinary answer/); h.key(KEY.esc); assert.match(h.text(), /\[Home\][\s\S]*What would you like to work on\?/);
+	assert.match(h.text(), /An ordinary answer/); h.key(KEY.esc); assert.match(h.text(), /\[home\][\s\S]*What would you like to work on\?/);
 	assert.deepEqual(store.entries(h.cwd), []); assert.deepEqual(h.errors, []);
 });
 

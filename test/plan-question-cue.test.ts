@@ -76,7 +76,7 @@ test("saved questions follow the scrolling task text and answer in place without
 	h.key(KEY.right); h.key(KEY.enter); await until(() => h.plan().tasks[0].questions[1].answer === "A", "first saved answer"); await h.turn();
 	assert.match(h.text(), /Where next\?/); assert.equal(h.plan().tasks[0].questions[1].answer, "A");
 	h.key(KEY.right); h.key(KEY.enter); await until(() => h.plan().tasks[0].questions[2].answer === "Here", "second saved answer"); await h.turn();
-	assert.match(h.text(), /Submit answers/); assert.match(h.text(), /● 2 answers not submitted yet/);
+	assert.match(h.text(), /submit answers/); assert.match(h.text(), /● 2 answers not submitted yet/);
 	assert.match(h.text(), /┆\]/); assert.doesNotMatch(h.text(), /Plan chat/, "the folded chat stays folded");
 	assert.deepEqual(h.errors, []);
 });
@@ -91,7 +91,7 @@ test("saving the final inline answer keeps focus on Submit answers until it is r
 	assert.match(h.text(), /Saving this answer to the Plan/, "a redraw occurs while the save is still pending");
 	h.key(KEY.enter); assert.equal(h.state.contracts.length, 0, "Submit stays unavailable during the save");
 	await until(() => h.plan().tasks[0].questions[2].answer === "Final answer", "last answer"); await h.turn();
-	assert.match(h.text(), /▏Submit answers/, "focus is on Submit after the final save");
+	assert.match(h.text(), /▏submit answers/, "focus is on Submit after the final save");
 	h.state.script = [[]]; h.key(KEY.enter);
 	await until(() => h.state.contracts.length === 1 && !h.session.isStreaming, "answers submitted");
 	assert.match(h.state.contracts[0], /Final answer/);
@@ -103,9 +103,9 @@ test("the first unsent answer keeps Submit focused across its save", async (t) =
 	await savePlan(h, (plan) => writeTask(plan, "1", { questions: [{ q: "Last?", options: ["Last A", "Last B"] }] }));
 	h.click("1  First"); h.key("?"); h.click("Last A");
 	assert.match(h.text(), /Saving this answer to the Plan/);
-	assert.match(h.text(), /Submit answers/, "the pending first answer retains its destination");
+	assert.match(h.text(), /submit answers/, "the pending first answer retains its destination");
 	await until(() => h.plan().tasks[0].questions[1].answer === "Last A", "last answer"); await h.turn();
-	assert.match(h.text(), /▏Submit answers/);
+	assert.match(h.text(), /▏submit answers/);
 	assert.deepEqual(h.errors, []);
 });
 
@@ -117,7 +117,7 @@ for (const status of ["answered", "unanswered"] as const) test(`Down from the la
 	});
 	h.click("1  First"); h.key("?"); assert.match(h.text(), heading(true, status === "answered" ? "1 of 1" : "1 of 2"));
 	h.key(KEY.down);
-	assert.match(h.text(), /▏Show brief/, "Down moves to the next centre control, not a task in the list");
+	assert.match(h.text(), /▏show brief/, "Down moves to the next centre control, not a task in the list");
 	h.key(KEY.up); assert.match(h.text(), heading(true, status === "answered" ? "1 of 1" : "1 of 2"), "Up returns to Questions");
 	assert.deepEqual(h.errors, []);
 });
@@ -126,8 +126,8 @@ test("Down from the last choice leaves Questions for the centre, not the task ra
 	const h = await harness(t, { place: "plan", approved: [] });
 	await savePlan(h, (plan) => ({ ...plan, tasks: [...plan.tasks, ...Array.from({ length: 10 }, (_, i) => ({ ...structuredClone(plan.tasks[1]), id: String(i + 3), name: `Extra task ${i + 3}` }))] }));
 	h.click("1  First"); h.key("?"); h.key(KEY.right); h.key(KEY.down);
-	assert.match(h.text(), /▏○ Other…/);
-	h.key(KEY.down); assert.match(h.text(), /▏Show brief/);
+	assert.match(h.text(), /▏○ other…/);
+	h.key(KEY.down); assert.match(h.text(), /▏show brief/);
 	assert.deepEqual(h.errors, []);
 });
 
@@ -136,10 +136,10 @@ test("Down goes through an available Submit before leaving the last question, wi
 	await savePlan(h, (plan) => ({ ...plan, tasks: [...plan.tasks, ...Array.from({ length: 10 }, (_, i) => ({ ...structuredClone(plan.tasks[1]), id: String(i + 3), name: `Extra task ${i + 3}` }))] }));
 	h.click("1  First"); h.click("Other…"); h.key("A changed answer"); h.key(KEY.enter);
 	await until(() => h.plan().tasks[0].questions[0].answer === "A changed answer", "answer saved"); await h.turn();
-	assert.match(h.text(), /▏Submit answers/);
-	h.key("?"); h.key(KEY.down); assert.match(h.text(), /▏Submit answers/, "Down reaches Submit first");
-	h.key(KEY.down); assert.match(h.text(), /▏Show brief/, "Down from Submit goes to the next centre control");
-	h.key(KEY.up); assert.match(h.text(), /▏Submit answers/, "Up returns to Submit");
+	assert.match(h.text(), /▏submit answers/);
+	h.key("?"); h.key(KEY.down); assert.match(h.text(), /▏submit answers/, "Down reaches Submit first");
+	h.key(KEY.down); assert.match(h.text(), /▏show brief/, "Down from Submit goes to the next centre control");
+	h.key(KEY.up); assert.match(h.text(), /▏submit answers/, "Up returns to Submit");
 	assert.deepEqual(h.errors, []);
 });
 
@@ -150,8 +150,8 @@ test("leaving a scrolled question uses centre controls at compact sizes", async 
 		return { ...next, tasks: [...next.tasks, ...Array.from({ length: 10 }, (_, i) => ({ ...structuredClone(next.tasks[1]), id: String(i + 3), name: `Extra task ${i + 3}` }))] };
 	});
 	h.click("1  First"); h.resize(24); h.text(100); h.key("?"); h.text(100);
-	h.key(KEY.down); assert.match(h.text(100), /▏Show brief/, "the target stays in the centre after scrolling");
-	h.key(KEY.up); assert.match(h.text(100), /▏○ Other…/, "Up returns to the last question choice");
+	h.key(KEY.down); assert.match(h.text(100), /▏show brief/, "the target stays in the centre after scrolling");
+	h.key(KEY.up); assert.match(h.text(100), /▏○ other…/, "Up returns to the last question choice");
 	assert.deepEqual(h.errors, []);
 });
 
@@ -209,7 +209,7 @@ test("the live list advances to the next unanswered question; Esc discards even 
 test("a fully answered task keeps its answers in view without a false pending cue", async (t) => {
 	const h = await harness(t, { place: "plan" }); h.click("1  First");
 	assert.match(h.text(), heading(false, "1 of 1")); assert.match(h.text(), /All submitted\. Change an answer/);
-	assert.doesNotMatch(h.text(), /Submit answers|not submitted yet/);
+	assert.doesNotMatch(h.text(), /submit answers|not submitted yet/);
 	h.key("?"); assert.match(h.text(), /All submitted\. Change an answer/); assert.match(h.text(), /● saved/, "the saved choice stays chosen");
 	assert.deepEqual(h.errors, []);
 });
@@ -222,9 +222,9 @@ test("a busy saved draft keeps the existing question pane and fixed Activity pan
 	try {
 		await block.entered;
 		assert.match(h.text(), /Questions[─ ]+1 of 2 answered/); assert.match(h.text(), /Which source should we use\?/); assert.match(h.text(), /╌╌ Activity ╌+[\s\S]*steps? so far/);
-		assert.match(h.text(), /Other…/);
+		assert.match(h.text(), /other…/);
 		block.release(); await running; await h.turn();
-		assert.match(h.text(), /Other…/);
+		assert.match(h.text(), /other…/);
 	} finally { block.release(); await h.session.abort(); await running; }
 	assert.deepEqual(h.errors, []);
 });
@@ -305,7 +305,7 @@ test("while Pi is busy a new Submit is unavailable: clicks and keys send and que
 	try {
 		await block.entered; assert.match(h.text(), /Submit once Pi is idle/);
 		h.click("Submit answers", true); await pause();
-		h.key("?"); h.key(KEY.down); assert.doesNotMatch(h.text(), /▏Submit answers/, "the keys pass over an unavailable Submit"); assert.match(h.text(), /▏Show brief/);
+		h.key("?"); h.key(KEY.down); assert.doesNotMatch(h.text(), /▏submit answers/, "the keys pass over an unavailable Submit"); assert.match(h.text(), /▏show brief/);
 		h.key(KEY.esc); await pause();
 		assert.doesNotMatch(h.nativeDock(), /queued/); assert.equal(h.state.contracts.length, 1, "no answer request was sent or queued");
 		assert.deepEqual(h.plan().tasks[0].pendingAnswers, { Q1: "saved" });

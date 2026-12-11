@@ -129,7 +129,7 @@ for (const mode of ["project", "everywhere", "escape", "cancel", "untrusted"] as
 		h.key(KEY.esc);
 	} else {
 		h.key(KEY.tab); if (mode === "cancel") h.key(KEY.tab);
-		const review = h.dialogText(); assert.ok(review.includes(pattern)); assert.match(review, new RegExp(`Save rule · ${mode === "everywhere" ? "Everywhere" : "This project"}`)); h.key(KEY.enter);
+		const review = h.dialogText(); assert.ok(review.includes(pattern)); assert.match(review, new RegExp(`save rule · ${mode === "everywhere" ? "everywhere" : "this project"}`)); h.key(KEY.enter);
 	}
 	await pending; await h.turn();
 	if (mode === "project") {

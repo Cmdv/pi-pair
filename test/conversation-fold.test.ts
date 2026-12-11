@@ -40,6 +40,6 @@ test("arrows move list to centre to chat without wrapping, and Back remains usab
 	h.key(KEY.right); assert.match(h.text(), /▌\s+Talk about task 1/);
 	h.key(KEY.left); assert.match(h.text(), /▌First paragraph/);
 	h.key("]"); h.key(KEY.right); assert.match(h.text(), /▌First paragraph/);
-	for (let i = 0; i < 3 && !/\[Home\]/.test(h.text().split("\n")[0]); i++) h.key(KEY.esc);
-	assert.match(h.text().split("\n")[0], /\[Home\]/); assert.deepEqual(h.errors, []);
+	for (let i = 0; i < 3 && !/\[home\]/.test(h.text().split("\n")[0]); i++) h.key(KEY.esc);
+	assert.match(h.text().split("\n")[0], /\[home\]/); assert.deepEqual(h.errors, []);
 });

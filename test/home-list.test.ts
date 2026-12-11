@@ -98,7 +98,7 @@ for (const [width, height] of SIZES) {
 	test(`the focused row's details sit above the bar, with a blank row either side (${width}×${height})`, async (t) => {
 		const { h } = await home(t, height);
 		const details = () => {
-			const rows = plain(h, width), bar = rows.findIndex((row) => /⇧P New plan\s+⇧W New work/.test(row));
+			const rows = plain(h, width), bar = rows.findIndex((row) => /⇧P new Plan\s+⇧W new Work/.test(row));
 			assert.equal(rows[bar - 1], "", "a blank row above the page bar"); assert.equal(rows[bar - 3], "", "a blank row below the list"); return rows[bar - 2];
 		};
 		h.key(KEY.down); assert.match(details(), /^ Shimmer plugin  Goal: Do the flow\.  Tasks: 2 of 2 accepted  Made \S/);
@@ -114,7 +114,7 @@ for (const [width, height] of SIZES) {
 		await h.edit(async (s) => { for (let i = 0; i < 30; i++) await s.createWork({ title: `Extra ${i}` }); });
 		const rows = () => plain(h, width), heading = (name: string) => rows().find((row) => row.startsWith(` ${name}  `)) ?? "";
 		// The row under the last section, just above the details.
-		const under = () => { const all = rows(); return all[all.findIndex((row) => /⇧P New plan\s+⇧W New work/.test(row)) - 3]; };
+		const under = () => { const all = rows(); return all[all.findIndex((row) => /⇧P new Plan\s+⇧W new Work/.test(row)) - 3]; };
 		const focused = () => rows().find((row) => row.includes("▌")) ?? "";
 		assert.match(heading("Plans"), /^ Plans  2 ─+/); assert.match(heading("Works without a plan"), /^ Works without a plan  32 ─+$/);
 		assert.match(under(), /↓ more$/); assert.doesNotMatch(rows().join("\n"), /Extra 0\b/, "the long section shows only its share");
@@ -185,7 +185,7 @@ test("Home's tree keys and Enter open the chosen item without sending anything",
 	const { h } = await home(t, 40), before = h.snapshot(), file = h.session.sessionFile;
 	h.key(KEY.down); h.key(KEY.right); h.key(KEY.down); h.key(KEY.enter); await h.turn();
 	assert.match(plain(h, 120)[2], /^ Work/); assert.match(h.text(120), /Sketch beta/);
-	for (let i = 0; i < 4 && !plain(h, 120)[0].includes("[Home]"); i++) h.key(KEY.esc);
+	for (let i = 0; i < 4 && !plain(h, 120)[0].includes("[home]"); i++) h.key(KEY.esc);
 	assert.match(h.text(120), /▌├ Sketch beta/, "Back returns to the row that opened it");
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.snapshot(), before); assert.equal(h.session.sessionFile, file); assert.deepEqual(h.errors, []);
 });
@@ -265,17 +265,17 @@ for (const [width, height] of [[80, 24], [100, 30]]) test(`empty Home focuses Ne
 	const h = await harness(t, { seed: false }); h.resize(height);
 	const screen = () => h.draw(width).map(stripTerminalSequences).join("\n");
 	assert.match(screen(), /What would you like to work on\?/); assert.doesNotMatch(screen(), /Welcome to Pair|Pause motion|Resume motion|╭|╰/);
-	assert.equal((screen().match(/⇧P New plan/g) ?? []).length, 1); assert.equal((screen().match(/⇧W New work/g) ?? []).length, 1);
+	assert.equal((screen().match(/⇧P new Plan/g) ?? []).length, 1); assert.equal((screen().match(/⇧W new Work/g) ?? []).length, 1);
 	assert.match(screen(), /Plan to decide; Work to start/); assert.match(screen(), /Pi chat is separate/);
-	assert.doesNotMatch(screen(), /Find a first task|Filter \[/); assert.match(screen(), /▏⇧P New plan/);
-	const action = h.draw(width).find(row => stripTerminalSequences(row).includes("▏⇧P New plan"))!;
+	assert.doesNotMatch(screen(), /Find a first task|Filter \[/); assert.match(screen(), /▏⇧P new Plan/);
+	const action = h.draw(width).find(row => stripTerminalSequences(row).includes("▏⇧P new Plan"))!;
 	assert.equal(colourAt(action, "⇧P"), colourAt(painter(h.theme, true).fg("key", "⇧P"), "⇧P"));
 	for (const row of h.draw(width)) assert.equal(visibleWidth(row), width);
-	h.key(KEY.right); assert.match(screen(), /▏⇧W New work/);
-	h.key(KEY.tab); assert.match(screen(), /▏⇧P New plan/);
-	h.key(KEY.right); h.key("\x1b[Z"); assert.match(screen(), /▏⇧P New plan/);
+	h.key(KEY.right); assert.match(screen(), /▏⇧W new Work/);
+	h.key(KEY.tab); assert.match(screen(), /▏⇧P new Plan/);
+	h.key(KEY.right); h.key("\x1b[Z"); assert.match(screen(), /▏⇧P new Plan/);
 	h.key(KEY.enter);
-	assert.match(screen(), /New plan/); assert.match(screen(), /Create plan/);
+	assert.match(screen(), /New plan/); assert.match(screen(), /create plan/);
 	assert.doesNotMatch(screen(), /Suggest a few|Getting started/); assert.equal(Object.keys(h.snapshot()?.plans ?? {}).length, 0);
 	h.key(KEY.esc); assert.match(screen(), /Plan to decide/); h.key("W"); assert.match(screen(), /New work/);
 	h.key(KEY.esc); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
@@ -319,44 +319,44 @@ for (const [width, height] of [[80, 24], [100, 30]]) test(`Welcome returns to th
 	rows(); h.key("f"); h.key("*"); assert.match(rows().join("\n"), /Filter \[ \*/);
 	h.key(KEY.esc); h.key("Extra"); h.key(KEY.enter); for (let i = 0; i < 23; i++) h.key(KEY.down);
 	const before = rows(); assert.match(before.join("\n"), /↑ more/);
-	click("* Welcome"); const start = rows();
+	click("* welcome"); const start = rows();
 	assert.deepEqual(start, before, "the entire library including the Welcome label starts exactly where it was painted");
-	click("New work"); assert.match(rows().at(-1)!, /\* Welcome\s+\+ Help/, "a photographed button is not a click target");
+	click("new Work"); assert.match(rows().at(-1)!, /\* welcome\s+\+ help/, "a photographed button is not a click target");
 	h.key("*"); assert.deepEqual(rows(), before, "instant return even during the pull");
-	const footer = h.draw(width).at(-1)!, labelInk = colourAt(footer, "Welcome"), keyInk = colourAt(footer, "*"), helpInk = colourAt(footer, "Help");
+	const footer = h.draw(width).at(-1)!, labelInk = colourAt(footer, "welcome"), keyInk = colourAt(footer, "*"), helpInk = colourAt(footer, "help");
 	const trail = () => h.draw(width)[2], original = trail(), hintInk = colourAt(original, HOME_HINT);
 	h.key("*"); rows();
 	const shades = new Set<string | undefined>(), paused = foregroundAnsi(paletteFor(h.theme).paused, h.theme.getColorMode());
-	const actionY = before.findIndex(line => line.includes("⇧P New plan")), detailY = before.findLastIndex((line, y) => y < actionY && !!line.trim());
+	const actionY = before.findIndex(line => line.includes("⇧P new Plan")), detailY = before.findLastIndex((line, y) => y < actionY && !!line.trim());
 	assert.match(before[detailY], /Extra \d+/);
 	let keptAccent = false, pulledFooter = false, fadedWelcome = false;
 	for (let n = 0; n < 100; n++) {
 		const frame = h.draw(width), row = frame[2], barRow = frame.at(-1)!;
 		assert.equal(colourAt(row, "Home"), colourAt(original, "Home"));
 		assert.doesNotMatch(stripTerminalSequences(barRow), /\* Browse/);
-		assert.equal(colourAt(barRow, "Help"), helpInk);
-		if (barRow.includes("Welcome")) {
-			assert.equal(stripTerminalSequences(barRow).indexOf("* Welcome"), before.at(-1)!.indexOf("* Welcome"));
-			fadedWelcome ||= colourAt(barRow, "Welcome") !== labelInk && colourAt(barRow, "*") !== keyInk;
+		assert.equal(colourAt(barRow, "help"), helpInk);
+		if (barRow.includes("welcome")) {
+			assert.equal(stripTerminalSequences(barRow).indexOf("* welcome"), before.at(-1)!.indexOf("* welcome"));
+			fadedWelcome ||= colourAt(barRow, "welcome") !== labelInk && colourAt(barRow, "*") !== keyInk;
 		}
 		if (row.includes(HOME_HINT) && colourAt(row, HOME_HINT) !== hintInk) {
 			keptAccent ||= frame.slice(4, -2).some(line => line.includes(paused));
 			const bar = stripTerminalSequences(frame[actionY]);
-			pulledFooter ||= bar.includes("* Welcome") && !bar.includes("New plan") && !bar.includes("New work")
+			pulledFooter ||= bar.includes("* welcome") && !bar.includes("new Plan") && !bar.includes("new Work")
 				&& stripTerminalSequences(frame[detailY]).trimEnd() !== before[detailY];
 		}
 		if (row.includes(HOME_HINT)) shades.add(colourAt(row, HOME_HINT));
-		else if (rows().some(line => line.includes("Browse plans & works"))) break;
+		else if (rows().some(line => line.includes("browse plans & works"))) break;
 		await new Promise(resolve => setTimeout(resolve, 20));
 	}
 	assert.ok(fadedWelcome, "Welcome and its mnemonic fade without relabelling the footer button");
-	assert.doesNotMatch(rows().at(-1)!, /\* Welcome/);
+	assert.doesNotMatch(rows().at(-1)!, /\* welcome/);
 	assert.ok(pulledFooter, "the details and both action labels break up before the library disappears");
 	assert.ok(keptAccent, "visible paused rows retain their colour while the list is moving");
 	assert.ok([...shades].some(ink => ink && ink !== hintInk), "hint fades before disappearing");
 	assert.equal(stripTerminalSequences(trail()).trim(), "Home");
 	const welcome = rows(); assert.match(welcome.join("\n"), /What would you like to work on\?/); assert.doesNotMatch(welcome.join("\n"), /Filter \[|Extra \d/);
-	click("Browse plans & works"); assert.deepEqual(rows(), before); assert.equal(colourAt(trail(), HOME_HINT), hintInk);
+	click("browse plans & works"); assert.deepEqual(rows(), before); assert.equal(colourAt(trail(), HOME_HINT), hintInk);
 	assert.deepEqual(h.snapshot(), saved); assert.equal(h.session.sessionFile, session); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
@@ -374,7 +374,7 @@ test("borderless welcome centers one Plan/Work action group directly below the a
 			for (const row of rows.filter(row => /What would you|Plan to decide/.test(row))) {
 				const left = row.length - row.trimStart().length; assert.ok(Math.abs(left - (width - row.trim().length) / 2) <= 0.5);
 			}
-			assert.match(rows.join("\n"), /⇧P New plan[\s\S]*⇧W New work/); assert.match(rows.join("\n"), /Pi chat is separate/);
+			assert.match(rows.join("\n"), /⇧P new Plan[\s\S]*⇧W new Work/); assert.match(rows.join("\n"), /Pi chat is separate/);
 			const plan = welcome.rects.find(rect => rect.id === "a:New plan")!, work = welcome.rects.find(rect => rect.id === "a:New work")!;
 			assert.ok(Math.abs((plan.x + work.x + work.w) / 2 - width / 2) <= 0.5, "button group is centered");
 			assert.ok(plan.y > rows.findIndex(row => row.includes("Plan to decide")), "actions follow the centered introduction");

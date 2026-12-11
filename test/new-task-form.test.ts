@@ -13,7 +13,7 @@ test("New task collects a local name and multiline description; Cancel preserves
 		h.resize(height);
 		const text = h.text(width), rows = h.draw(width);
 		assert.match(text, /New task/); assert.match(text, /Plan · Flow/); assert.match(text, /Description/);
-		assert.match(text, /Add draft/); assert.doesNotMatch(text, /Create plan/);
+		assert.match(text, /add draft/); assert.doesNotMatch(text, /create plan/);
 		assert.ok(rows.every((row) => visibleWidth(row) <= width));
 	}
 	h.click("Add draft", true); assert.match(h.text(), /Give the task a name/);

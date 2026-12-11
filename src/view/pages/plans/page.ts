@@ -118,7 +118,7 @@ function planFooter(c: Ctx, nav: Nav, sheet: Sheet): void {
 	};
 	const owner = shell.entry(ctx.cwd);
 	const canReorder = canChangeOrder(c, plan);
-	const placeTask = () => nav.modal({ kind: "choice", helpTopic: "dialog:task-position", title: "Place new task", text: "Choose the position for new draft tasks; existing tasks stay unchanged.", options: plan.tasks.map((task) => [`Before ${task.id} · ${task.name}`, () => addTask(task.id)] as [string, () => void]) });
+	const placeTask = () => nav.modal({ kind: "choice", helpTopic: "dialog:task-position", title: "Place new task", text: "Choose the position for new draft tasks; existing tasks stay unchanged.", options: plan.tasks.map((task) => [`before ${task.id} · ${task.name}`, () => addTask(task.id), "verbatim"]) });
 	const askReorder = () => nav.type("Reorder Plan tasks", (text) => {
 		if (shell.subject !== entry.id || shell.load(ctx.cwd, entry.id).revision !== plan.revision) throw new Error("The Plan changed while preparing the reorder. Make a fresh request.");
 		shell.dispatch(ctx, `Reorder Plan tasks as explicitly requested; preserve IDs, content, approval and Work context:\n${text}`, { key: "plan", label: `Plan · ${plan.title}`, place: "plan", subject: entry.id }, "plan", { subject: entry.id, planId: entry.id, step: "reorder" }, `Reorder tasks · ${text}`);

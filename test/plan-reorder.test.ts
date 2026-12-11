@@ -22,8 +22,8 @@ test("Plan owner moves a shared task directly without a model turn or Work conte
 	h.mouse({ type: "wheel", x, y, wheelDelta: -1 }); assert.match(h.text(), /Position 1 of 2/);
 	h.key(KEY.down); h.key(KEY.right); h.key(KEY.enter); // Select Second and move it up.
 	assert.match(h.text(), /1\. Second/); assert.deepEqual(ids(h), ["1", "2"], "moves only change the preview");
-	const narrow = h.text(52); assert.match(narrow, /1\. Second/); assert.match(narrow, /Move down/);
-	assert.match(narrow, /Save order.*Cancel/, "the preview and actions survive a resize to the stacked layout");
+	const narrow = h.text(52); assert.match(narrow, /1\. Second/); assert.match(narrow, /move down/);
+	assert.match(narrow, /save order.*cancel/, "the preview and actions survive a resize to the stacked layout");
 	h.key(KEY.esc); assert.deepEqual(ids(h), ["1", "2"], "Escape discards the preview");
 	h.click("1  First"); h.key("r"); assert.doesNotMatch(h.text(), /Change task order/);
 	h.key("c"); h.click("2. Second"); assert.match(h.text(), /Position 2 of 2/);
@@ -68,7 +68,7 @@ test("Plan placement control inserts a draft before a chosen task without renumb
 	const h = await harness(t, { place: "plan" });
 	await h.edit(async (storage) => { await storage.createWork({ title: "Linked", plan: planToken(storage.inspect()!.plans[h.planId]) }); });
 	const before = h.snapshot();
-	h.key("m"); h.click("Place new task"); h.click("Choose position…"); h.click("Before 2 · Second");
+	h.key("m"); h.click("Place new task"); h.click("Choose position…"); h.click("before 2 · Second");
 	h.state.script = [[call("placed", "pair_add_tasks", { tasks: [{ name: "Middle", questions: [{ q: "Which path?", options: ["A", "B"] }] }], before: "2" })], []];
 	requestDraft(h, "Middle", "Add a middle draft");
 	await until(() => h.text().includes("? questions"), "shared placement disclosure"); h.key("?");

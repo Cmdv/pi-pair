@@ -78,7 +78,7 @@ test("a scoped task stays Drafting until settlement, then shows its saved review
 
 test("partial outline cards are browse-only across an interruption, and explicit completion restores drafting controls", async (t) => {
 	const h = await harness(t, { seed: false, permissionConfig: { permission: { "*": "deny" } } });
-	h.click("New plan"); for (const ch of "Wave plan") h.key(ch); h.key(KEY.tab); for (const ch of "Build the flow") h.key(ch);
+	h.click("new Plan"); for (const ch of "Wave plan") h.key(ch); h.key(KEY.tab); for (const ch of "Build the flow") h.key(ch);
 	const first = h.block("release", [call("first-draft", "pair_plan_write", { kind: "task", id: "1", text: "The first saved outcome", brief: "Deliver the first outcome. Check the result.", research: "Reuse the existing file." })]);
 	const second = h.block("release", [call("second-draft", "pair_plan_write", { kind: "task", id: "2", text: "The second saved outcome" })]);
 	const finish = h.block("abort");
@@ -128,13 +128,13 @@ test("partial outline cards are browse-only across an interruption, and explicit
 	assert.equal(planNotice(h.cwd, id), undefined, "a rejected call followed by ready must not leave a failed outline notice");
 	assert.doesNotMatch(h.text(), /Drafting didn't finish|Try again|Initial outlining (?:failed|stopped)/);
 	assert.match(h.text(), /0 of 2 tasks accepted/); assert.match(h.text(), /First|Second/);
-	h.click("1  First"); assert.match(h.text(), /Ready to accept/); assert.match(h.text(), /Show brief|Accept/); assert.doesNotMatch(h.text(), /Browse this draft now/);
+	h.click("1  First"); assert.match(h.text(), /Ready to accept/); assert.match(h.text(), /show brief|accept/); assert.doesNotMatch(h.text(), /Browse this draft now/);
 	assert.equal(h.read("a.txt"), "before\n"); assert.deepEqual(h.errors, []);
 });
 
 test("an interrupted zero-task outline stays visibly pending and can resume", async (t) => {
 	const h = await harness(t, { seed: false });
-	h.click("New plan"); for (const ch of "Zero plan") h.key(ch); h.key(KEY.tab); for (const ch of "Decide what to build") h.key(ch);
+	h.click("new Plan"); for (const ch of "Zero plan") h.key(ch); h.key(KEY.tab); for (const ch of "Decide what to build") h.key(ch);
 	const waiting = h.block("abort"); h.state.script = [waiting.step]; h.key(KEY.enter); await chooseCurrent(h);
 	try {
 		await waiting.entered; assert.match(h.text(), /Decide what to build|Outlining the initial task set/);
@@ -142,7 +142,7 @@ test("an interrupted zero-task outline stays visibly pending and can resume", as
 	} finally { await h.session.abort(); await h.turn(); }
 	const id = Object.values(h.snapshot().plans).find((plan) => plan.title === "Zero plan")!.id;
 	assert.equal(h.snapshot().plans[id].initialOutline, "drafting"); assert.deepEqual(h.snapshot().plans[id].tasks, []);
-	await until(() => h.text().includes("No task saved yet"), "settled outline warning"); assert.match(h.text(), /Details\s+Turn idea into task/); assert.doesNotMatch(h.text(), /╌╌ Activity/);
+	await until(() => h.text().includes("No task saved yet"), "settled outline warning"); assert.match(h.text(), /details\s+turn idea into task/); assert.doesNotMatch(h.text(), /╌╌ Activity/);
 	h.key("d"); assert.match(h.text(), /stopped before it finished/); assert.match(h.text(), /Saved: 0 tasks/);
 	h.click("Dismiss", true); assert.doesNotMatch(h.text(), /No task saved yet/);
 	assert.equal(h.snapshot().plans[id].initialOutline, "drafting", "dismissing feedback cannot mark a Plan ready");
@@ -153,7 +153,7 @@ test("an interrupted zero-task outline stays visibly pending and can resume", as
 
 test("a failed outline tool leaves its saved partial task and an inspectable Plan notice", async (t) => {
 	const h = await harness(t, { seed: false });
-	h.click("New plan"); for (const ch of "Failed outline") h.key(ch); h.key(KEY.tab); for (const ch of "Draft a task") h.key(ch);
+	h.click("new Plan"); for (const ch of "Failed outline") h.key(ch); h.key(KEY.tab); for (const ch of "Draft a task") h.key(ch);
 	h.state.script = [[call("names", "pair_plan_write", { kind: "tasks", names: ["First"] })],
 		[call("text", "pair_plan_write", { kind: "task", id: "1", text: "Saved partial task" })],
 		[call("failed-ready", "pair_plan_write", { kind: "ready", goal: "Unrequested change" })]];
@@ -164,13 +164,13 @@ test("a failed outline tool leaves its saved partial task and an inspectable Pla
 	assert.match(h.text(), /Interrupted/);
 	h.key("d"); assert.match(h.text(), /failed|ready|fields/i); h.key(KEY.esc);
 	h.click("1  First"); assert.match(h.text(), /Interrupted/);
-	assert.match(h.text(), /Try again/, "an incomplete outline offers a fresh retry from its saved drafts"); assert.doesNotMatch(h.text(), /Answer questions|Approve/);
+	assert.match(h.text(), /try again/, "an incomplete outline offers a fresh retry from its saved drafts"); assert.doesNotMatch(h.text(), /Answer questions|Approve/);
 	assert.deepEqual(h.errors, []);
 });
 
 test("a names-only outline resumes after interruption without mistaking saved cards for a finished set", async (t) => {
 	const h = await harness(t, { seed: false });
-	h.click("New plan"); for (const ch of "Names plan") h.key(ch); h.key(KEY.tab); for (const ch of "Build two parts") h.key(ch);
+	h.click("new Plan"); for (const ch of "Names plan") h.key(ch); h.key(KEY.tab); for (const ch of "Build two parts") h.key(ch);
 	const waiting = h.block("abort");
 	h.state.script = [[call("names-only", "pair_plan_write", { kind: "tasks", names: ["First", "Second"] })], waiting.step];
 	h.key(KEY.enter); await chooseCurrent(h);
@@ -197,20 +197,20 @@ test("a failed task draft keeps scoped recovery details until a successful retry
 	await h.say("Refine the first task", [call("draft", "pair_plan_write", { kind: "task", id: "1", text: "Saved before failure" })],
 		[call("failed", "pair_plan_write", { kind: "task", id: "2", text: "Wrong task" })]);
 	assert.equal(h.result("draft")?.isError, false); assert.ok(h.result("failed")?.isError);
-	assert.match(h.text(), /! Interrupted/); assert.match(h.text(), /Details\s+Try again/); assert.doesNotMatch(h.text(), /╌╌ Activity/); h.key("d");
+	assert.match(h.text(), /! Interrupted/); assert.match(h.text(), /details\s+try again/); assert.doesNotMatch(h.text(), /╌╌ Activity/); h.key("d");
 	assert.match(h.text(), /Saved: task name and draft text; 1 recorded answer/); assert.match(h.text(), /What the model was told/); h.key(KEY.esc);
 	assert.match(h.text(), /Saved before failure/); assert.equal(h.snapshot().plans[h.planId].tasks[0].questions[0].answer, "saved");
 	assert.equal(h.state.editorText, "Unsent native draft");
 	h.key("d"); assert.match(h.text(), /Task 1|task 1|plan request/i); h.key(KEY.esc);
-	h.click("2  Second"); assert.doesNotMatch(h.text(), /Details\s+Try again/);
+	h.click("2  Second"); assert.doesNotMatch(h.text(), /details\s+try again/);
 	 await h.say("Refine a different task", [call("other-draft", "pair_plan_write", { kind: "task", id: "2", text: "An unrelated saved change" })]);
 	assert.equal(h.result("other-draft")?.isError, false);
 	const count = h.state.contracts.length;
 	h.click("1  First");
-	assert.match(h.text(), /Details\s+Try again/); assert.equal(h.state.contracts.length, count, "navigation made no recovery request");
+	assert.match(h.text(), /details\s+try again/); assert.equal(h.state.contracts.length, count, "navigation made no recovery request");
 	await h.say("Continue drafting the first task", [call("recovered-draft", "pair_plan_write", { kind: "task", id: "1", text: "Recovered draft" })]);
 	assert.equal(h.result("recovered-draft")?.isError, false);
-	assert.doesNotMatch(h.text(), /Details\s+Try again/, "a successful retry clears the handled tool warning and recovery notice");
+	assert.doesNotMatch(h.text(), /details\s+try again/, "a successful retry clears the handled tool warning and recovery notice");
 	assert.equal(h.snapshot().plans[h.planId].tasks[0].questions[0].answer, "saved");
 	assert.equal(h.state.editorText, "Unsent native draft"); assert.deepEqual(h.errors, []);
 });
@@ -236,7 +236,7 @@ test("cancelling task drafting keeps the recorded answer but not an unsubmitted 
 
 test("pre-task clarifications stay actionable with folded discussion and partial tasks, without unlocking task answers", async (t) => {
 	const h = await harness(t, { seed: false });
-	h.click("New plan"); for (const ch of "Clarify plan") h.key(ch); h.key(KEY.tab); for (const ch of "Choose direction") h.key(ch);
+	h.click("new Plan"); for (const ch of "Clarify plan") h.key(ch); h.key(KEY.tab); for (const ch of "Choose direction") h.key(ch);
 	const block = h.block("release", [call("clarify", "pair_ask", { questions: [{ label: "Direction", question: "Which direction first?", options: ["Left", "Right"] }] })]);
 	h.state.script = [[call("names", "pair_plan_write", { kind: "tasks", names: ["Chosen task"] })],
 		[call("draft", "pair_plan_write", { kind: "task", id: "1", text: "A partial draft", questions: [{ q: "Which saved answer?", options: ["A", "B"] }] })], block.step,
@@ -258,7 +258,7 @@ test("pre-task clarifications stay actionable with folded discussion and partial
 
 test("live picks stay local until submitted, and Cancel sends no answer or agreement", async (t) => {
 	const h = await harness(t, { seed: false });
-	h.click("New plan"); for (const ch of "Local plan") h.key(ch); h.key(KEY.tab); for (const ch of "Plan decision") h.key(ch);
+	h.click("new Plan"); for (const ch of "Local plan") h.key(ch); h.key(KEY.tab); for (const ch of "Plan decision") h.key(ch);
 	h.state.script = [[call("local", "pair_ask", { questions: [
 		{ label: "Scope", question: "Which scope?", options: ["Small", "Large"] },
 		{ label: "Timing", question: "When?", options: ["Now", "Later"] },
@@ -279,7 +279,7 @@ test("live picks stay local until submitted, and Cancel sends no answer or agree
 for (const cancel of ["button", "escape"] as const) test(`cancelling new Plan session choice via ${cancel} leaves no Plan or request`, async (t) => {
 	const h = await harness(t, { overview: true }), session = h.session, before = h.snapshot(), first = session.sessionManager.getSessionId(), previousOwner = owner(h);
 	h.state.editorText = "Unsent native draft";
-	h.key("h"); h.click("New plan"); for (const ch of "Not yet saved") h.key(ch); h.key(KEY.tab); for (const ch of "Outline later") h.key(ch);
+	h.key("h"); h.click("new Plan"); for (const ch of "Not yet saved") h.key(ch); h.key(KEY.tab); for (const ch of "Outline later") h.key(ch);
 	h.key(KEY.enter); await h.turn();
 	assert.match(h.text(), /Which Pi session/); assert.deepEqual(h.snapshot(), before);
 	if (cancel === "button") await h.pick("Cancel"); else { h.key(KEY.esc); await h.turn(); }
@@ -290,7 +290,7 @@ for (const cancel of ["button", "escape"] as const) test(`cancelling new Plan se
 
 test("a created Plan adopts the current Pi session only after confirmation and starts outlining", async (t) => {
 	const h = await harness(t, { overview: true }), session = h.session, previous = owner(h);
-	h.key("h"); h.click("New plan"); for (const ch of "Current plan") h.key(ch); h.key(KEY.tab); for (const ch of "Outline in current session") h.key(ch);
+	h.key("h"); h.click("new Plan"); for (const ch of "Current plan") h.key(ch); h.key(KEY.tab); for (const ch of "Outline in current session") h.key(ch);
 	h.state.script = [[]]; h.key(KEY.enter); await h.turn();
 	assert.equal(owner(h), previous); assert.equal(Object.values(h.snapshot().plans).filter((plan) => plan.title === "Current plan").length, 0);
 	await h.pick("Keep current session"); await until(() => h.state.contracts.length === 1, "current session outline request"); await h.turn();
@@ -302,7 +302,7 @@ test("a created Plan adopts the current Pi session only after confirmation and s
 test("a cancelled native session switch reports the already saved Plan and how to reopen it", async (t) => {
 	const h = await harness(t, { overview: true, extensions: [(pi) => { pi.on("session_before_switch", () => ({ cancel: true })); }] });
 	const first = h.session.sessionManager.getSessionId(), previousOwner = owner(h); h.state.editorText = "Keep this draft";
-	h.key("h"); h.click("New plan"); for (const ch of "Saved despite failure") h.key(ch); h.key(KEY.tab); for (const ch of "Outline in another session") h.key(ch);
+	h.key("h"); h.click("new Plan"); for (const ch of "Saved despite failure") h.key(ch); h.key(KEY.tab); for (const ch of "Outline in another session") h.key(ch);
 	h.key(KEY.enter); await h.turn(); assert.equal(Object.values(h.snapshot().plans).filter((plan) => plan.title === "Saved despite failure").length, 0);
 	await h.pick("Start new session");
 	await until(() => h.text().includes("remains saved"), "saved Plan failure feedback");
@@ -316,7 +316,7 @@ test("a cancelled native session switch reports the already saved Plan and how t
 
 test("a created Plan outlines in a fresh Pi session only after explicit confirmation", async (t) => {
 	const h = await harness(t, { overview: true }), first = h.session.sessionManager.getSessionId();
-	h.key("h"); h.click("New plan"); for (const ch of "Side plan") h.key(ch); h.key(KEY.tab); for (const ch of "Try the other flow") h.key(ch);
+	h.key("h"); h.click("new Plan"); for (const ch of "Side plan") h.key(ch); h.key(KEY.tab); for (const ch of "Try the other flow") h.key(ch);
 	h.state.script = [[]]; h.key(KEY.enter); await h.turn();
 	assert.equal(h.session.sessionManager.getSessionId(), first); assert.equal(h.state.contracts.length, 0);
 	assert.equal(Object.values(h.snapshot().plans).filter((plan) => plan.title === "Side plan").length, 0);

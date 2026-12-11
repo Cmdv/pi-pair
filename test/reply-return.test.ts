@@ -23,7 +23,7 @@ test("an off-page π reply connects around Settings and leaves editing keys with
 	h.state.script = [gate.step]; const running = h.session.prompt("Reply in Pi"); await gate.entered;
 	h.key("h"); gate.release(); await running; await h.turn();
 	const [tabs, tools, cue] = h.text().split("\n");
-	assert.match(tabs, /π━┓/); assert.match(tools, /Settings┃/); assert.match(cue, / New reply — π › Pi chat ┛/);
+	assert.match(tabs, /π━┓/); assert.match(tools, /settings┃/); assert.match(cue, / New reply — π › Pi chat ┛/);
 	h.key("f"); h.key("π"); h.key("p"); h.key("w"); assert.match(h.text(), /πpw/); assert.match(h.text(), /New reply — π/);
 	h.state.editorText = "Unsent draft";
 	h.mouse({ type: "click", button: "left", x: tabs.indexOf("π"), y: 0 });

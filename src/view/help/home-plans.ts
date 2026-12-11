@@ -12,7 +12,7 @@ function preview(context: HelpContext): string[] {
 	return ["**Preview** means you are reading a saved Plan while Pi has another item open. Reading does not start a request. Choosing a saved answer still updates this Plan."];
 }
 function planState({ plan }: HelpContext): string {
-	if (!plan) return "No Plan is selected. Choose a Plan on Home, or use `New plan` there to describe a goal.";
+	if (!plan) return "No Plan is selected. Choose a Plan on Home, or use `new Plan` there to describe a goal.";
 	if (plan.closed) return "This Plan is **Finished**. `Manage Plan` → `Reopen Plan` makes it editable again. Messages currently go to Pi, not Plan drafting.";
 	if (plan.drafting) return "The first task list is not ready. Read drafts as they arrive; `Accept` stays unavailable until drafting finishes. If the request stops, use `Turn idea into task` when no task was saved, or `Try again` to continue saved drafts and recorded answers. A choice alone is not a finished outline.";
 	if (!plan.taskCount) return "This Plan has no tasks yet. Use its prompt to discuss the goal and ask Pair for a task list. Check `Send to Plan` before sending.";
@@ -81,13 +81,13 @@ export const homePlanHelp: HelpProvider = context => {
 				"**Tab** and **Shift+Tab** move between the populated groups and controls. Use **↑/↓** to browse rows within the list.",
 				...(home?.total ? ["Press `*` or click `* Welcome` beside Help to see the animation. Press `*` again or choose **Browse plans & works** to return to your place. In Filter, `*` is text."] : []),
 				...(notes.length ? ["**In this list**", list(...notes)] : []),
-				...(home && !home.total ? ["**Plan to decide; Work to start.** Below the borderless symbol animation, the centered `New plan` (⇧P) and `New work` (⇧W) buttons are the only creation controls. `New plan` is focused. Describe your goal there, or use `New work` (⇧W) to start directly. Nothing is sent until you submit a form. Decoration stops behind dialogs, help and Pi chat, without a pause control. Dark themes use teal shadows and white highlights; light themes keep the warm palette. Your terminal background stays unchanged; no color detection or background painting is needed. Pi chat stays separate."] : []),
+				...(home && !home.total ? ["**Plan to decide; Work to start.** Below the borderless symbol animation, the centered `new Plan` (⇧P) and `new Work` (⇧W) buttons are the only creation controls. `new Plan` is focused. Describe your goal there, or use `new Work` (⇧W) to start directly. Nothing is sent until you submit a form. Decoration stops behind dialogs, help and Pi chat, without a pause control. Dark themes use teal shadows and white highlights; light themes keep the warm palette. Your terminal background stays unchanged; no color detection or background painting is needed. Pi chat stays separate."] : []),
 			] }, { id: "home-plan", topic: "page:home", title: "Plan", paragraphs: [
 				"A **Plan** breaks a goal into tasks. It describes **what to do** before you begin the work.",
-				list("`New plan` → describe your goal and review the suggested tasks.", "Accepting a task agrees to its definition. It does **not** mean the work is done."),
+				list("`new Plan` → describe your goal and review the suggested tasks.", "Accepting a task agrees to its definition. It does **not** mean the work is done."),
 			] }, { id: "home-work", topic: "page:home", title: "Work", paragraphs: [
 				"A **Work** is where you **carry out a goal** with Pi. It keeps your conversation and progress together.",
-				list("`New work` → set up work with or without a Plan.", "Works using the same Plan keep **separate progress**. A paused Learning Work can show its current lesson. Opening it lets you read without reconnecting a model conversation."),
+				list("`new Work` → set up work with or without a Plan.", "Works using the same Plan keep **separate progress**. A paused Learning Work can show its current lesson. Opening it lets you read without reconnecting a model conversation."),
 			] }, homeView(context)];
 		}
 		case "dialog:home-view": return [homeView(context)];

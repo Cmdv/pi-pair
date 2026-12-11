@@ -96,16 +96,16 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 		sheet.fixed = dialogRow(c, modalOptions(m), m.field - 2, width - 2);
 	} else if (m.kind === "grade") {
 		sheet.add(["", ...wrap(safeText(m.question), tw).map((line) => ` ${p.fg("text", line)}`), "", " Choose an answer, then Submit. One attempt.", ""]);
-		choiceCards({ ...c, w: tw + 1 }, sheet, m.options.map((option, i) => ({ id: `opt:${i}`, label: option.text, selected: option.id === m.selected, focused: s.modalSel === i })), 1);
+		choiceCards({ ...c, w: tw + 1 }, sheet, m.options.map((option, i) => ({ id: `opt:${i}`, label: option.text, verbatim: true, selected: option.id === m.selected, focused: s.modalSel === i })), 1);
 		sheet.fixed = dialogRow(c, ["Submit answer"], s.modalSel, width - 2, m.selected ? [] : ["Submit answer"], m.options.length);
 	} else {
 		sheet.add(["", ...safeText(m.text).split("\n").flatMap((line) => wrap(p.fg("muted", line), tw).map((text) => ` ${text}`)), ...(m.diff ? ["", ...diff(c, safeText(m.diff), tw).map((line) => ` ${line}`)] : []), ""]);
 		if (m.choices?.length) {
-			choiceCards({ ...c, w: width - 3 }, sheet, m.choices.map((choice, i) => ({ id: `opt:${i}`, label: choice.label, selected: choice.selected, focused: s.modalSel === i })), 1);
+			choiceCards({ ...c, w: width - 3 }, sheet, m.choices.map((choice, i) => ({ id: `opt:${i}`, label: choice.label, verbatim: choice.verbatim, selected: choice.selected, focused: s.modalSel === i })), 1);
 			sheet.add([""]);
 			sheet.fixed = dialogRow(c, m.options.map(([label]) => label), s.modalSel, width - 2, m.disabled, m.choices.length);
 		} else {
-			const labels = modalOptions(m), actions = dialogRow(c, labels, s.modalSel, width - 2, m.disabled);
+			const labels = m.options.map(([label, , verbatim]) => verbatim ? { verbatim: label } : label), actions = dialogRow(c, labels, s.modalSel, width - 2, m.disabled);
 			if (actions.lines.length > Math.max(1, maxH - 5) && labels.at(-1) === "Cancel") {
 				// Many choices can scroll, but their dismissal stays in the footer. Keep the original option indices.
 				const picks = dialogRow(c, labels.slice(0, -1), s.modalSel, width - 2, m.disabled);

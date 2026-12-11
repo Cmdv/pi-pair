@@ -95,7 +95,7 @@ test("painted example rows participate in scrolling and stable geometry but crea
 		helpKey(reader, KEY.left); helpKey(reader, KEY.up); draw(); assert.equal(reader.viewport.end, shortEnd);
 	}
 	const reader = openHelp(c, [], sections), s = { help: reader } as State; helpKey(reader, KEY.down);
-	const lines = helpFrame({ s, t: h.theme, w: 130 }, 48), y = lines.findIndex(line => stripTerminalSequences(line).includes("Start work")), x = stripTerminalSequences(lines[y]).indexOf("Start work");
+	const lines = helpFrame({ s, t: h.theme, w: 130 }, 48), y = lines.findIndex(line => stripTerminalSequences(line).includes("start work")), x = stripTerminalSequences(lines[y]).indexOf("start work");
 	assert.equal(helpMouse(reader, { type: "click", button: "left", x, y } as Parameters<typeof helpMouse>[1]), false);
 	assert.equal(reader.focus, "reader"); assert.equal(helpKey(reader, KEY.enter), false);
 });
@@ -110,11 +110,11 @@ test("clicking illustrated settings cannot apply the undecided menu choice", asy
 
 test("clicking the Start work illustration cannot create a Work or change its draft", async t => {
 	const fresh = await harness(t, { seed: false }); fresh.resize(48);
-	fresh.click("New work"); for (const char of "Visual draft") fresh.key(char);
+	fresh.click("new Work"); for (const char of "Visual draft") fresh.key(char);
 	fresh.click("Continue to profile"); fresh.click("Continue to goal"); for (const char of "Keep this goal") fresh.key(char);
 	fresh.click("Continue to start"); const draft = snapshot(fresh); fresh.key(F1);
-	const lines = fresh.draw().map(stripTerminalSequences), y = lines.findIndex(line => /Start work\s+Cancel/.test(line));
-	assert.ok(y >= 0, fresh.text()); fresh.mouse({ type: "click", button: "left", x: lines[y].indexOf("Start work"), y });
+	const lines = fresh.draw().map(stripTerminalSequences), y = lines.findIndex(line => /start work\s+cancel/.test(line));
+	assert.ok(y >= 0, fresh.text()); fresh.mouse({ type: "click", button: "left", x: lines[y].indexOf("start work"), y });
 	fresh.key(KEY.enter); fresh.key("s"); fresh.key(KEY.esc);
 	assert.deepEqual(snapshot(fresh), draft); assert.equal(Object.keys(fresh.snapshot()?.works ?? {}).length, 0);
 	assert.deepEqual(fresh.errors, []);

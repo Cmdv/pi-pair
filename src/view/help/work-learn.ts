@@ -28,7 +28,7 @@ export const workLearnHelp: HelpProvider = c => {
 	const section = (id: string, title: string, paragraphs: string[]): HelpSection => ({ id, title, topic, paragraphs });
 	const learningMemory = () => section("learning-memory", "Learning memory", memory);
 	if (!["page:work", "page:tasks", "page:learn", "dialog:work-activity", "dialog:work-error", "dialog:work-tasks", "dialog:lessons", "dialog:work-result", "dialog:work-cards", "dialog:lesson-chat"].includes(topic)) return [];
-	if (!work || !profile) return [section("work", "Work", ["No Work is selected here. Choose a Work on `Home`, or choose `New work` to start with a goal."])];
+	if (!work || !profile) return [section("work", "Work", ["No Work is selected here. Choose a Work on `Home`, or choose `new Work` to start with a goal."])];
 	if (work.stale) return [section("work", "Work", ["This task is no longer available here. Go back to the task list or choose the Work again on `Home`."])];
 	const organisation = work.linked ? "**With a Plan:** tasks are shared, but this Work keeps its own Driving, Learning and progress. The Plan does not choose those settings."
 		: work.tasks ? "**Without a Plan:** this task list belongs to this Work, along with its Driving, Learning and progress."

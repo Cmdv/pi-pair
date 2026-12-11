@@ -103,13 +103,13 @@ for (const change of ["source", "guidance", "path", "profile", "cancel", "stop",
 });
 for (const change of ["dirty", "unchanged", "missing-capability"] as const) test(`Check refuses ${change} source without an attempt`, async (t) => {
 	const e = await learning(t, { linked: false, editor: true, bufferState: change !== "missing-capability" }), { h } = e; await prepare(e, "code"); if (change !== "unchanged") h.write("a.txt", "saved\n"); if (change === "dirty") h.state.dirty = true;
-	e.code(); assert.match(h.text(), /Check my changes/); if (change !== "unchanged") await savedChange(h); h.key("k"); await h.turn(); assert.equal(e.step().code!.attempts.length, 0); assert.equal(e.path()!.position, 0); assert.deepEqual(h.errors, []);
+	e.code(); assert.match(h.text(), /check my changes/); if (change !== "unchanged") await savedChange(h); h.key("k"); await h.turn(); assert.equal(e.step().code!.attempts.length, 0); assert.equal(e.path()!.position, 0); assert.deepEqual(h.errors, []);
 });
 for (const connection of ["missing capability", "disconnected"] as const) test(`Check explains ${connection} and cannot assess saved files instead`, async (t) => {
 	const e = await learning(t, { editor: true, bufferState: connection !== "missing capability" }), { h } = e;
 	await prepare(e, "code"); h.write("a.txt", "saved application\n"); e.code();
 	if (connection === "disconnected") h.disconnect();
-	await savedChange(h); assert.match(h.text(), /Check my changes/);
+	await savedChange(h); assert.match(h.text(), /check my changes/);
 	const turns = h.state.contracts.length; h.key("k"); await h.turn();
 	assert.match(h.text(), connection === "missing capability" ? /Update the Pair integration/ : /Disconnected|reconnect/);
 	assert.equal(h.state.contracts.length, turns); assert.equal(e.step().code!.attempts.length, 0);
@@ -214,7 +214,7 @@ test("a passed check keeps its card and the next step can be browsed while Pair 
 		const text = h.text(); assert.match(text, /Lessons[\s\S]*1\/2 done/); assert.match(text, /1\s+Predict assignment.*Done/); assert.match(text, /2\s+Explain the repair.*Later/); assert.match(text, /0 steps · Not taught yet/);
 		h.click("2  Explain the repair"); assert.match(h.text(), /Pair is preparing this lesson/); assert.doesNotMatch(h.text(), /Start lesson/); assert.equal(e.path()!.position, 1);
 	} finally { block.release(); await until(() => !h.session.isStreaming, "step request ended"); await h.turn(); }
-	assert.doesNotMatch(h.text(), /Pair is preparing this lesson/); assert.match(h.text(), /Start lesson/); assert.deepEqual(h.errors, []);
+	assert.doesNotMatch(h.text(), /Pair is preparing this lesson/); assert.match(h.text(), /start lesson/); assert.deepEqual(h.errors, []);
 });
 test("a card reply cannot assess code that was not captured, and cannot move the code card", async (t) => {
 	const e = await learning(t, { editor: true }), { h } = e; await prepare(e, "code"); const note = e.step().code!.card;
@@ -298,7 +298,7 @@ for (const appearance of ["dark", "light"] as const) test(`No-editor confirmatio
 		const lines = h.draw(width), text = lines.map(stripTerminalSequences).join("\n"), complete = h.text(width).split("\n");
 		assert.ok(complete.length <= height && complete.every((line) => visibleWidth(line) <= width));
 		assert.match(text, /No editor attached/); assert.match(text, /VS Code or Emacs/); assert.match(text, /unsaved buffers cannot be detected/); assert.match(text, /a\.txt/);
-		assert.match(text, /Check saved files only[^\n]*Cancel/); assert.ok(lines.some((line) => stripTerminalSequences(line).includes("Cancel") && /\x1b\[48;/.test(line)), "Cancel has the filled focus treatment");
+		assert.match(text, /check saved files only[^\n]*cancel/); assert.ok(lines.some((line) => stripTerminalSequences(line).includes("cancel") && /\x1b\[48;/.test(line)), "Cancel has the filled focus treatment");
 		h.key(KEY.enter); await h.turn(); assert.doesNotMatch(h.text(width), /No editor attached/); assert.equal(e!.step().code!.attempts.length, 0); assert.equal(h.state.contracts.length, turns);
 	}
 	assert.deepEqual(h.errors, []);

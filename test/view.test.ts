@@ -24,8 +24,8 @@ test("the native prompt owns focus and destination cues, not the Pair footer", a
 			assert.ok(!h.draw(width).join("\n").includes(cue), "Pair does not duplicate prompt hints");
 		}
 	}
-	h.key("h"); assert.match(h.text(), /Plan to decide; Work to start/); assert.match(h.text(), /New plan.*New work/);
-	h.key("P"); assert.match(h.text(), /Create plan/);
+	h.key("h"); assert.match(h.text(), /Plan to decide; Work to start/); assert.match(h.text(), /new Plan.*new Work/);
+	h.key("P"); assert.match(h.text(), /create plan/);
 	h.key(KEY.esc); h.key("s"); assert.match(h.text(), /Sections/);
 	assert.deepEqual(h.errors, []);
 });
@@ -64,9 +64,9 @@ test("Pi's π key takes priority on the page; Manage Plan previews actions witho
 	h.key("π"); assert.match(h.text(), /\[π\]/); assert.notEqual(h.plan().closed, true);
 	h.key("p"); h.key("\x1bp"); assert.match(h.text(), /\[π\]/, "Alt+P, and ⌥P where it is Alt, opens the π tab too");
 	h.key("p"); h.key("m"); assert.match(h.text(), /Return to Home without closing/); assert.match(h.text(), /esc cancels/);
-	h.key("e"); h.key("d"); assert.match(h.text(), /Leave Plan/); assert.notEqual(h.plan().closed, true);
+	h.key("e"); h.key("d"); assert.match(h.text(), /leave plan/); assert.notEqual(h.plan().closed, true);
 	h.key(KEY.down); assert.match(h.text(), /Mark this Plan finished/); assert.notEqual(h.plan().closed, true);
-	h.key(KEY.right); assert.match(h.text(), /▏Finish Plan/); h.key(KEY.enter); await h.turn(); assert.equal(h.plan().closed, true);
+	h.key(KEY.right); assert.match(h.text(), /▏finish plan/); h.key(KEY.enter); await h.turn(); assert.equal(h.plan().closed, true);
 });
 
 test("clicking π from another Work's task keeps the native prompt and breadcrumb independent of the saved preview", async (t) => {
@@ -78,7 +78,7 @@ test("clicking π from another Work's task keeps the native prompt and breadcrum
 	h.mouse({ type: "click", button: "left", x, y: 0 });
 	assert.match(h.nativeDock(), /Send to Pi/); h.resize(28);
 	assert.match(h.text(90), /\[π\]/); assert.doesNotMatch(h.text(90), /Pair error/);
-	h.key("h"); assert.match(h.text(), /\[Home\]/); h.key("w"); assert.match(h.nativeDock(), /Send to Second/);
+	h.key("h"); assert.match(h.text(), /\[home\]/); h.key("w"); assert.match(h.nativeDock(), /Send to Second/);
 	assert.deepEqual(h.snapshot(), before, "navigation neither selects a different execution context nor edits the preview");
 	assert.deepEqual(h.errors, []);
 });
@@ -191,8 +191,8 @@ test("the overlay follows Pi's chat rows and empty spacer, survives narrow/short
 
 test("a fresh project's New plan form makes real indexed tasks; filters belong to their lists and Escape clears them", async (t) => {
 	const h = await harness(t, { seed: false });
-	assert.match(h.text(), /New plan/); assert.equal(store.entries(h.cwd).length, 0);
-	h.state.editorText = "Unsent native draft"; h.click("New plan");
+	assert.match(h.text(), /new Plan/); assert.equal(store.entries(h.cwd).length, 0);
+	h.state.editorText = "Unsent native draft"; h.click("new Plan");
 	for (const ch of "New design") h.key(ch);
 	h.key(KEY.tab);
 	for (const ch of "Build it from the prototype.") h.key(ch);
@@ -273,7 +273,7 @@ test("Interval preserves separate frozen comparisons across external saves, with
 		assert.equal(h.result("review-card").isError, false);
 		const requests = h.state.contracts.length; h.state.editorText = "Unsent draft";
 		if (failed) h.state.bridgeGate = async (method) => { if (method === "diff") throw new Error("Preview unavailable"); };
-		assert.doesNotMatch(h.text(), /View changes|Review changes/, "the model-driven Now bar has no duplicate review action");
+		assert.doesNotMatch(h.text(), /view changes|review changes/i, "the model-driven Now bar has no duplicate review action");
 		// Entering the Interval puts the keys on its first file; nothing opens until Enter or a click.
 		await h.changes(); const text = h.text();
 		// Returning to the conversation must relinquish panel focus, including after a mouse click.
@@ -363,7 +363,7 @@ test("terminal reviews and Settings open at the top, page with arrows, and do no
 	h.key(KEY.esc); assert.match(h.text(), /▌~ a\.txt[^\n]*✓/); assert.doesNotMatch(h.text(), /AFTER 2499/, "Esc returns to the viewed file row");
 	h.key(KEY.esc); await h.turn(); assert.equal(h.state.views.some(([method]) => method === "diff_close"), false);
 	h.key("s"); h.key("3"); assert.match(h.text(), /▌Save to/);
-	h.key("\x1b[6~"); assert.doesNotMatch(h.text(), /▌Save to/); assert.match(h.text(), /Close/, "Close stays pinned while paging");
+	h.key("\x1b[6~"); assert.doesNotMatch(h.text(), /▌Save to/); assert.match(h.text(), /close/, "Close stays pinned while paging");
 	h.key("\x1b[5~"); assert.match(h.text(), /▌Save to/);
 	assert.deepEqual(h.errors, []);
 });
@@ -377,7 +377,7 @@ test("Home's inline Finished section filters and wheel does not wrap", async (t)
 	h.mouse({ type: "wheel", x: 60, y: 9, wheelDelta: 1000 }); assert.equal(h.text(), bottom);
 	h.key("f"); for (const ch of "extra 17") h.key(ch); h.key(KEY.enter);
 	assert.match(h.text(), /Extra 17/); assert.doesNotMatch(h.text(), /Extra 16|Extra 18/);
-	h.key(KEY.esc); assert.match(h.text(), /\[Home\]/); assert.match(h.text(), /Finished/);
+	h.key(KEY.esc); assert.match(h.text(), /\[home\]/); assert.match(h.text(), /Finished/);
 	const home = h.text(); h.key(KEY.esc); assert.equal(h.text(), home);
 	assert.deepEqual(h.errors, []);
 });
@@ -397,7 +397,7 @@ test("a different subject uses a fresh session only by choice; returning restore
 
 test("saving an empty Work stays passive; its first request asks and can start separately", async (t) => {
 	const h = await harness(t); await h.say("Previous subject"); const first = h.session.sessionFile, calls = h.state.contracts.length;
-	h.key("h"); h.click("New work"); for (const ch of "Work title") h.key(ch);
+	h.key("h"); h.click("new Work"); for (const ch of "Work title") h.key(ch);
 	h.click("Without a plan"); h.click("Continue to profile"); h.click("Continue to goal"); h.click("Continue to start"); await h.turn();
 	assert.equal(h.session.sessionFile, first); assert.equal(h.state.contracts.length, calls);
 	assert.match(h.text(), /New work · Start/); await h.pick("Start work");
@@ -460,7 +460,7 @@ test("one Answer walks a task's questions: each pick is kept at once and stays e
 	assert.equal(h.state.contracts.length, 0, "the last answer waits for Submit answers");
 	h.state.script = [[]]; h.click("Submit answers", true); await until(() => h.state.contracts.length === 1, "fold request"); await h.turn();
 	assert.match(h.state.contracts[0], /Answered 2 questions\n\nQ\d Which colour\?\n→ Red\n\nQ\d Which size\?\n→ Large/);
-	assert.match(h.text(), /Answered 2 questions/); assert.match(h.text(200), /Show brief\s+Accept/);
+	assert.match(h.text(), /Answered 2 questions/); assert.match(h.text(200), /show brief\s+accept/);
 	assert.doesNotMatch(h.text(), /Question Q\d|Answer question|Questions & answers|not sent/);
 	assert.match(h.text(), /All submitted\. Change an answer to submit it again\./, "submitted answers stay open");
 	h.click("✓ Which colour?"); h.click("Blue"); await until(() => asked("Which colour?") === "Blue", "sent answer changed");

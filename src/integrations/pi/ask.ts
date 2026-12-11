@@ -149,7 +149,7 @@ export function askTabs(ui: Pick<ExtensionUIContext, "custom">, questions: Quest
 					const picked = !!current && (current.typed ? own : current.answer === question.options[i]);
 					// The rulebook's filled answer chips: ○/●, focus on the amber ▏, a long answer wrapping onto a second row.
 					if (i) body.add([""]);
-					body.add(filledChip(p, { label: `${i + 1}. ${safeText(text + typed)}`, selected: picked, focused: i === row }, inner, 2).map((line) => ` ${line}`), `opt:${i}`);
+					body.add(filledChip(p, { label: `${i + 1}. ${safeText((own ? text.toLowerCase() : text) + typed)}`, verbatim: true, selected: picked, focused: i === row }, inner, 2).map((line) => ` ${line}`), `opt:${i}`);
 				}
 				const hint = typing ? "Enter to answer · Shift+Enter new line · Esc to go back" : `↑↓ row · Enter select · ${tabbed ? "Tab/←→ question · " : ""}Esc cancel`;
 				body.aboveFooter = new Sheet(); body.aboveFooter.add(wrap(p.fg("dim", hint), inner).map((line) => ` ${line}`));

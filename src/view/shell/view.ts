@@ -297,7 +297,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				askModal({ kind: "choice", title: "Works in this Plan", text: "", anchor: "tab:work", options: works.map((work) => [ `${work.title} · ${work.learning ? "Learning" : "Build"} · ${work.status} · ${work.changed.slice(0, 16).replace("T", " ")}`, () => pick(store.entryOf(ctx!.cwd, work.id)!) ]) }); return;
 			}
 		}
-		if (!tabAvailable(c(), place)) { s.note = place === "work" ? "Choose New work in the selected Plan to create one." : "Choose a Plan on Home first."; redraw(); return; }
+		if (!tabAvailable(c(), place)) { s.note = place === "work" ? "Choose new Work in the selected Plan to create one." : "Choose a Plan on Home first."; redraw(); return; }
 		const id = place === "plan" ? s.routes.plan?.planId : place === "work" ? s.routes.work?.workId : undefined;
 		const saved = id ? s.bookmarks?.[id] : undefined;
 		if (saved?.task) s.task = saved.task;
@@ -522,8 +522,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			text: `“${current.title}” is finished. Optionally finish the Plan or other Works below. Choose any, then Finish. Other Works may still have tasks to do; you'll see their names before finishing. Finishing a Work stops model work running or waiting there. Cancel leaves everything else unchanged and keeps this Work finished.`,
 			choices: [], disabled: ["Finish"], options: [["Finish", finishSelected], ["Cancel", () => {}]] };
 		const update = () => { modal.disabled = selected.size || closePlan ? [] : ["Finish"]; };
-		if (!plan.closed) modal.choices!.push({ label: `Finish Plan “${plan.title}”`, selected: false, set(value) { closePlan = value; update(); } });
-		for (const work of linked.filter((work) => work.status !== "finished")) modal.choices!.push({ label: `Finish Work “${work.title}”`, selected: false,
+		if (!plan.closed) modal.choices!.push({ label: `finish plan “${plan.title}”`, verbatim: true, selected: false, set(value) { closePlan = value; update(); } });
+		for (const work of linked.filter((work) => work.status !== "finished")) modal.choices!.push({ label: `finish work “${work.title}”`, verbatim: true, selected: false,
 			set(value) { if (value) selected.add(work.id); else selected.delete(work.id); update(); } });
 		if (modal.choices!.length) askModal(modal);
 	}
@@ -1194,7 +1194,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if ((data === "t" || data === "a") && open.task && view.shell.load(ctx!.cwd).tasks.length > 1) {
 			const labels = lessonView(view, nav).step.labels, taskKey = labels.includes("Start lesson") ? labels.includes("Approve step") ? undefined : "a" : "t";
 			if (data === taskKey) {
-				askModal({ kind: "choice", helpTopic: "dialog:work-tasks", title: "Tasks", text: "", options: workTaskRows(view, nav).filter(row => row.id.startsWith("work-task:")).map(row => [row.name, row.act]) }); return true;
+				askModal({ kind: "choice", helpTopic: "dialog:work-tasks", title: "Tasks", text: "", options: workTaskRows(view, nav).filter(row => row.id.startsWith("work-task:")).map(row => [row.name, row.act, "verbatim"]) }); return true;
 			}
 		}
 		const selected = open.selected, question = readingQuestion(open), inText = /^(reading-|detail:|qopt:|qresult:)/.test(id), titles = id.startsWith("read-step:");
@@ -1247,9 +1247,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (steps) {
 					const overview = lessonOverview(learn!.work, learn!.task, view.shell.readCards(ctx!.cwd));
 					const labels = overview.rows.map((part, i) => `${i + 1} · ${part.title}`);
-					return askModal({ kind: "choice", helpTopic: "dialog:lessons", title: "Lessons", text: "", disabled: labels.slice(overview.position + 1), options: labels.map((label, i) => [label, () => openLesson(overview.rows[i].id, undefined, overview.native ? { native: true } : {})]) });
+					return askModal({ kind: "choice", helpTopic: "dialog:lessons", title: "Lessons", text: "", disabled: labels.slice(overview.position + 1), options: labels.map((label, i) => [label, () => openLesson(overview.rows[i].id, undefined, overview.native ? { native: true } : {}), "verbatim"]) });
 				}
-				return askModal({ kind: "choice", helpTopic: plan ? undefined : "dialog:work-tasks", title: "Tasks", text: "", options: plan ? planOf(c()).tasks.map((task) => [`${task.id} · ${task.name}`, () => { showTask(c(), task.id); go("task"); }]) : workTaskRows(view, nav).map((row) => [row.name, row.act]) });
+				return askModal({ kind: "choice", helpTopic: plan ? undefined : "dialog:work-tasks", title: "Tasks", text: "", options: plan ? planOf(c()).tasks.map((task) => [`${task.id} · ${task.name}`, () => { showTask(c(), task.id); go("task"); }, "verbatim"]) : workTaskRows(view, nav).map((row) => [row.name, row.act, "verbatim"]) });
 			}
 			const key = steps ? "foldCards" : "foldTasks"; s[key] = !(s[key] ?? tasksFoldedByDefault(c()));
 		} else {

@@ -48,7 +48,7 @@ test("mnemonics match their actions and creation shortcuts show Shift explicitly
 	assert.deepEqual([...hotkeys(["Start work", "Second action", "Learning", "Filter", "Change order", "Open step", "Review changes", "New task"])], [["Learning", 0], ["Filter", 0], ["Change order", 0], ["Open step", 0], ["New task", 0]]);
 	const h = await harness(t), { c } = context(t, h), sheet = new Sheet();
 	chips(c, sheet, ["New plan", "New work", "Change order", "Turn learning on for this task", "Check my changes", "Show brief"], () => {}, { keys: explicit });
-	assert.equal(sheet.lines.map(stripTerminalSequences).join(" ").trim().replace(/\s+/g, " "), "⇧P New plan ⇧W New work Change order Turn learning on for this task Check my changes Show brief");
+	assert.equal(sheet.lines.map(stripTerminalSequences).join(" ").trim().replace(/\s+/g, " "), "⇧P new Plan ⇧W new Work change order turn learning on for this task check my changes show brief");
 	assert.deepEqual(sheet.rects.map(r => r.key), ["P", "W", "c", "e", "k", "b"]);
 });
 
@@ -87,9 +87,9 @@ test("accepted Plan instruction and footer share the red Shift-W binding and pla
 	s.place = "task"; s.task = "1";
 	for (const width of [80, 100]) {
 		const rows = draw(width), hint = rows.find(row => stripTerminalSequences(row).includes("None yet:"))!;
-		assert.ok(hint); assert.match(stripTerminalSequences(hint), /None yet: ⇧W New work/);
+		assert.ok(hint); assert.match(stripTerminalSequences(hint), /None yet: ⇧W new Work/);
 		assert.ok(hint.includes(c.p.fg("key", "W")), "the instruction highlights W in the key colour");
-		const footer = rows.find(row => stripTerminalSequences(row).includes("Manage Plan"))!;
+		const footer = rows.find(row => stripTerminalSequences(row).includes("manage plan"))!;
 		assert.ok(footer.includes(c.p.fg("key", "⇧W")), "the footer highlights the same shifted key");
 		assert.equal(s.navRects.find(rect => rect.label === "New work")?.key, "W");
 		assert.equal(s.rects.find(rect => rect.id === "utility:settings")?.key, "s");
@@ -100,8 +100,8 @@ test("accepted Plan instruction and footer share the red Shift-W binding and pla
 test("the top Begin button stays mouse-only while the page bar owns its shortcut", async (t) => {
 	const h = await harness(t), { c, s, nav } = context(t, h); s.workTask = true;
 	const sheet = taskView(c, nav, "work", { title: "", lines: [], labels: ["Start task"], keys: { "Start task": "b" }, act() {} }, { labels: ["See cards"], keys: { "See cards": "o" }, act() {} });
-	const start = sheet.sticky.find((line) => stripTerminalSequences(line).includes("Begin task"))!;
-	assert.match(stripTerminalSequences(start), /Begin task/);
+	const start = sheet.sticky.find((line) => stripTerminalSequences(line).includes("begin task"))!;
+	assert.match(stripTerminalSequences(start), /begin task/);
 	assert.equal(sheet.fixed!.rects.find((rect) => rect.label === "See cards")?.key, "o");
 	assert.equal(sheet.fixed!.rects.find((rect) => rect.label === "Begin task")?.key, "b");
 	assert.equal(sheet.stickyRects.find((rect) => rect.id === "task-start:Begin task")?.key, undefined, "the duplicate button is mouse-only");
@@ -142,9 +142,9 @@ test("the connector and right-aligned reply chip keep Settings and the header ta
 	s.replyHomes.set(key, reply); s.unread.add(key);
 	for (const width of [38, 80, 120]) {
 		const rows = draw(width), row = stripTerminalSequences(rows[1]);
-		assert.match(row, /▎\s+Settings\s*$/); assert.match(stripTerminalSequences(rows[2]), /New reply — Plan/);
+		assert.match(row, /▎\s+settings\s*$/); assert.match(stripTerminalSequences(rows[2]), /New reply — Plan/);
 		const cue = s.rects.find(r => r.id === "return:reply")!, settings = s.rects.find(r => r.id === "utility:settings")!;
-		assert.equal(settings.key, "s"); assert.equal(settings.x, width - 2 - "Settings".length); assert.equal(settings.w, "Settings".length); assert.equal(settings.y, 1); assert.equal(cue.y, 2); assert.equal(cue.x + cue.w, settings.x + settings.w); assert.equal(row.slice(settings.x, settings.x + settings.w).trim(), "Settings");
+		assert.equal(settings.key, "s"); assert.equal(settings.x, width - 2 - "Settings".length); assert.equal(settings.w, "Settings".length); assert.equal(settings.y, 1); assert.equal(cue.y, 2); assert.equal(cue.x + cue.w, settings.x + settings.w); assert.equal(row.slice(settings.x, settings.x + settings.w).trim(), "settings");
 	}
 	s.replyHomes.clear(); s.unread.clear(); assert.doesNotMatch(stripTerminalSequences(draw()[1]), /Reply|Keys/);
 });
@@ -152,8 +152,8 @@ test("the connector and right-aligned reply chip keep Settings and the header ta
 test("Settings replaces Keys on the header; browsing and returning preserve the prompt draft", async (t) => {
 	const h = await harness(t), before = h.snapshot(); h.state.editorText = "keep my draft";
 	h.key("k"); assert.doesNotMatch(h.text(), /╭.*Keys|Here[\s\S]*Everywhere/);
-	h.key("i"); const header = h.text().split("\n")[1]; assert.match(header, /Settings/);
-	h.mouse({ type: "click", button: "left", x: header.indexOf("Settings"), y: 1 });
+	h.key("i"); const header = h.text().split("\n")[1]; assert.match(header, /settings/);
+	h.mouse({ type: "click", button: "left", x: header.indexOf("settings"), y: 1 });
 	assert.match(h.text(), /Settings · .*\n[\s\S]*Sections/); h.click("Permissions"); assert.match(h.text(), /Permission prompts/);
 	h.key(KEY.right); h.key(KEY.enter); assert.match(h.text(), /○ Everywhere/); h.key(KEY.esc);
 	h.key(KEY.left); h.key(KEY.down); assert.match(h.text(), /Learning memory helps Pair/); h.key(KEY.esc);

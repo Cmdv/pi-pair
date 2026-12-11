@@ -213,8 +213,16 @@ export async function harness(t: TestContext, { editor = false, editorName = "fi
 		async say(message: string, ...script: Step[]) { state.script = script; await session.prompt(message); await h.turn(); },
 		click(label: string, last = false) {
 			const lines = draw().map(stripTerminalSequences), top = headerRows(lines), find = (text: string) => lines.flatMap((line, y) => y >= top && line.includes(text) ? [{ y, x: line.indexOf(text) + Math.max(0, Math.min(2, text.length - 1)) }] : []);
-			// Task rows read "1 First"; older tests still name them with the previous two-space gap.
-			let hits = find(label); if (!hits.length) hits = find(label.replace(/\b(\d+) {2}(?=\S)/g, "$1 "));
+			// Prefer a painted choice to the same words in prose or the dimmed page.
+			const lower = label.toLowerCase();
+			const choices = (caption: string) => [...find(`○ ${caption}  `), ...find(`● ${caption}  `)].sort((a, b) => a.y - b.y);
+			let hits = choices(label);
+			if (!hits.length) hits = choices(lower);
+			if (!hits.length) hits = find(label + "  ");
+			if (!hits.length) hits = find(lower + "  ");
+			if (!hits.length) hits = find(label);
+			if (!hits.length) hits = find(label.toLowerCase());
+			if (!hits.length) hits = find(label.replace(/\b(\d+) {2}(?=\S)/g, "$1 "));
 			const at = last ? hits.at(-1) : hits[0];
 			if (!at) throw new Error(`No visible ${label}:\n${lines.join("\n")}`);
 			comp?.handleMouse?.({ type: "click", button: "left", ...at } as TuiMouseEvent);

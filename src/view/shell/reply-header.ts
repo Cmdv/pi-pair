@@ -18,12 +18,12 @@ function destination(home: Home, state?: Workspace) {
 export function replyHeader(c: Ctx, nav: Nav, rects: Rect[], trail: string, replies: Home[], question?: Home, state?: Workspace) {
 	const { s, p, w } = c, end = w - 2, pending = replies[0];
 	const tabs = PLACES.map(([place, name, key, tab]) => {
-		const label = tab ?? name, selected = (PARENT[s.place] ?? s.place) === place;
+		const label = (tab ?? name).toLowerCase(), selected = (PARENT[s.place] ?? s.place) === place;
 		const target = replies.find(home => tabOf(home) === place);
 		const word = target ? p.notice(label, "tab") : tabAvailable(c, place) ? hot(c, label, 0, selected ? "text" : "muted") : p.fg("dim", label);
 		return { place, key, target, text: selected ? `[${word}]` : ` ${word} ` };
 	});
-	const menu = tabs.map(t => t.text).join(" "), tools = hot(c, "Settings", 0, "muted"), settingsX = end - W(tools);
+	const menu = tabs.map(t => t.text).join(" "), tools = hot(c, "settings", 0, "muted"), settingsX = end - W(tools);
 	let x = end - W(menu), stem = 0;
 	for (const { place, key, target, text } of tabs) {
 		const width = W(text);

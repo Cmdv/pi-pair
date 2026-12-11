@@ -10,7 +10,7 @@ import { harness, KEY } from "./fixtures/shell.ts";
 type Harness = Awaited<ReturnType<typeof harness>>;
 function footer(h: Harness) {
 	const rows = h.draw().map(stripTerminalSequences);
-	assert.match(rows.at(-1) ?? "", /Manage Plan/); assert.equal(rows.at(-2)?.trim(), "", "the page bar has its own blank row");
+	assert.match(rows.at(-1) ?? "", /manage plan/); assert.equal(rows.at(-2)?.trim(), "", "the page bar has its own blank row");
 	assert.doesNotMatch(stripTerminalSequences(h.draw().at(-1) ?? ""), /\bBack\b|Settings/, "Back and Settings are not page-bar actions");
 	assert.doesNotMatch(stripTerminalSequences(h.draw().at(-1) ?? ""), /\bAsk\b|Next task/, "no duplicate composer or cyclic navigation");
 }
@@ -34,8 +34,8 @@ for (const count of [1, 2]) test(`editable Plan with ${count} tasks uses native 
 		h.key("["); h.key(KEY.up); footer(h); assert.match(h.nativeDock(), /Send to Task 1 · First/, "browsing with the folded list retargets the prompt with the page");
 	}
 	assert.deepEqual(loadPlan(h.cwd, id), before); assert.deepEqual(h.snapshot().works, {}); assert.equal(h.state.contracts.length, 0);
-	for (let i = 0; i < 3 && !/\[Home\]/.test(h.text().split("\n")[0]); i++) h.key(KEY.esc);
-	assert.match(h.text().split("\n")[0], /\[Home\]/); h.key("p"); if (count === 2) h.key("["); h.click("1  First");
+	for (let i = 0; i < 3 && !/\[home\]/.test(h.text().split("\n")[0]); i++) h.key(KEY.esc);
+	assert.match(h.text().split("\n")[0], /\[home\]/); h.key("p"); if (count === 2) h.key("["); h.click("1  First");
 	h.key("i"); await h.say("Discuss the first task", [{ type: "text", text: "The first task's reply." }]);
 	if (count === 1) { assert.match(h.text(), /Which Pi session/); assert.equal(h.state.contracts.length, 0); await h.pick("Keep current session"); }
 	assert.match(h.state.contracts.at(-1)!, /task 1/i); assert.match(h.text(), /Plan chat [─━]+\]/); assert.match(h.text(), /The first task's reply/);
@@ -53,8 +53,8 @@ for (const closed of [false, true]) for (const count of [1, 2]) test(`${closed ?
 	const h = await readOnly(t, closed, count), before = structuredClone(h.snapshot()), session = h.session; h.state.editorText = "Unsent native draft";
 	h.click("1  First"); footer(h); assert.match(h.text(), /Flow\s+Plan/);
 	if (count === 2) { h.click("2  Second"); footer(h); assert.match(h.text(), /Second/); }
-	for (let i = 0; i < 3 && !/\[Home\]/.test(h.text().split("\n")[0]); i++) h.key(KEY.esc);
-	assert.match(h.text().split("\n")[0], /\[Home\]/); h.key("p"); assert.match(h.text(), /Flow\s+Plan/);
+	for (let i = 0; i < 3 && !/\[home\]/.test(h.text().split("\n")[0]); i++) h.key(KEY.esc);
+	assert.match(h.text().split("\n")[0], /\[home\]/); h.key("p"); assert.match(h.text(), /Flow\s+Plan/);
 	assert.equal(h.state.editorText, "Unsent native draft"); assert.equal(h.session, session); assert.equal(h.state.contracts.length, 0);
 	assert.deepEqual(h.snapshot(), before); assert.deepEqual(h.errors, []);
 });

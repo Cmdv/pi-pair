@@ -20,7 +20,7 @@ export function warningLine(p: Paint, width: number, summary: string, key = "v")
 	width = Math.max(0, width);
 	if (!width) return "";
 	const text = safeText(stripTerminalSequences(summary)).replace(/\s+/g, " ").trim();
-	const label = width < (key === "!" ? 6 : 4) ? key : key === "!" ? "! View" : "View";
+	const label = width < (key === "!" ? 6 : 4) ? key : key === "!" ? "! view" : "view";
 	const tab = width >= label.length + 5 ? ` ${label} ` : label;
 	const mark = width >= W(tab) + 3 ? p.errorMark("!! ") : "";
 	const room = Math.max(0, width - W(mark) - W(tab));

@@ -288,7 +288,7 @@ export function reviewCard(c: Ctx, m: Review, width: number, maxH: number, close
 	const toolbar = new Sheet();
 	if (m.handbacks && h >= 6) {
 		let x = 1, text = "";
-		for (const [id, label, act] of [["older", "← Older", m.handback?.older], ["handbacks", "Earlier handbacks", m.handbacks], ["newer", "Newer →", m.handback?.newer]] as const) {
+		for (const [id, label, act] of [["older", "← older", m.handback?.older], ["handbacks", "earlier handbacks", m.handbacks], ["newer", "newer →", m.handback?.newer]] as const) {
 			text += (id === "handbacks" ? hot(c, label, 0) : p.fg(act ? "accent" : "dim", label)) + " ";
 			if (act) toolbar.place(`review:${id}`, 0, x, label.length, 1, act);
 			x += label.length + 1;

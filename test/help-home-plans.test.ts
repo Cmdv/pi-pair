@@ -98,12 +98,12 @@ test("Home explains Plan and Work without changing the underlying page or saved 
 	const before = h.text(), saved = h.snapshot(), binding = owner(h);
 	h.key(F1); h.key("2");
 	assert.match(modalWords(h.text()), /A Plan breaks a goal into tasks/);
-	assert.match(modalWords(h.text()), /- New plan →/);
+	assert.match(modalWords(h.text()), /- new Plan →/);
 	assert.doesNotMatch(modalWords(h.text()), /\*\*|`|Using Help/);
 	h.key("3"); assert.match(modalWords(h.text()), /carry out a goal with Pi/);
 	for (const width of [130, 30]) {
 		const rows = h.draw(width); assert.ok(rows.every(row => visibleWidth(row) <= width));
-		assert.match(h.text(width), /Close/);
+		assert.match(h.text(width), /close/);
 	}
 	h.key(KEY.esc); assert.equal(h.text(), before); assert.deepEqual(h.snapshot(), saved); assert.deepEqual(owner(h), binding);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
@@ -142,7 +142,7 @@ test("Plan and task status cues use the displayed Plan, including empty, draftin
 	assert.equal(ready.plan?.ready, true); assert.equal(ready.plan?.acceptedCount, 2); assert.equal(ready.plan?.linkedWorks, 1);
 	assert.equal(context(h, { place: "task" }).topic, "page:task");
 	assert.match(article(ready, "plan"), /Every task in this Plan is Accepted/);
-	assert.match(article(ready, "plan"), /⇧W New work[\s\S]*s still opens Settings/);
+	assert.match(article(ready, "plan"), /⇧W new Work[\s\S]*s still opens Settings/);
 	assert.match(article(ready, "plan-task"), /Accepted means you agreed.*does not mean the task is done in a Work/);
 	assert.doesNotMatch(article(ready, "plan-task"), /A draft is/);
 	const empty = (await h.edit(storage => storage.createPlan({ title: "Empty", goal: "Begin here" }))).value;
@@ -202,7 +202,7 @@ test("New task and New plan open their own help and preserve unfinished fields w
 	h.key("New part"); h.key(KEY.enter); h.key("Keep my description"); h.key(KEY.left);
 	readAndReturn(h, /creates a draft for review/);
 	h.key("!"); assert.match(h.text(), /Keep my descriptio!n/); h.click("Cancel", true);
-	h.key("h"); h.click("New plan"); h.key("Release"); h.key(KEY.tab); h.key("Keep my goal"); h.key(KEY.left);
+	h.key("h"); h.click("new Plan"); h.key("Release"); h.key(KEY.tab); h.key("Keep my goal"); h.key(KEY.left);
 	readAndReturn(h, /saved only after you choose how to continue/);
 	h.key("!"); assert.match(h.text(), /Keep my goa!l/);
 	h.click("Cancel", true); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
@@ -241,7 +241,7 @@ test("Manage Plan, order, and Pi chat stay local, including the narrow rail", as
 	readAndReturn(h, /The π tab opens your conversation with Pi/);
 	h.key(F1);
 	for (const width of [130, 80, 64, 38]) {
-		const rows = h.draw(width); assert.ok(rows.every(row => visibleWidth(row) <= width)); assert.match(h.text(width), /Close/);
+		const rows = h.draw(width); assert.ok(rows.every(row => visibleWidth(row) <= width)); assert.match(h.text(width), /close/);
 	}
 	h.text(); assert.doesNotMatch(modalWords(h.text()), /New task|Create plan|Submit answers|Task order/);
 	assert.doesNotMatch(modalWords(h.text()), /Using Help/);

@@ -41,7 +41,7 @@ test("You-driven approved implementation, checked learning and a differently pro
 	await h.command(`/pair:start --activate ${JSON.stringify({ id: e.id, task: e.task, contextId: e.record().selectedContextId, place: "work", input: { text: "Guide my implementation" } })}`);
 	assert.equal(h.result("no-user-write").isError, true); assert.equal(h.read("a.txt"), "before\n");
 	h.key("l"); if (h.text().split("\n")[2].includes("→ Cards")) h.key(KEY.esc); if (h.text().split("\n")[2].includes("→ Steps")) h.key(KEY.esc);
-	if (h.text().includes("Manage lesson")) h.key("l");
+	if (h.text().includes("manage lesson")) h.key("l");
 	await h.pick("Manage task"); await h.pick("Mark task completed", true);
 	assert.match(h.text(), /1 Lesson remains/); assert.ok(!e.record().completedTasks?.includes("1"));
 	await h.pick("Mark task completed", true); assert.ok(e.record().completedTasks?.includes("1"));

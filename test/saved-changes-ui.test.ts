@@ -56,7 +56,7 @@ async function surface(t: TestContext, kind: Surface, editor = true) {
 
 for (const kind of ["try", "work"] as const) test(`${kind}: named bytes wake the visible button; unrelated/identical saves and another target do not`, async (t) => {
 	const { h, record, press } = await surface(t, kind), before = structuredClone(record()), turns = h.state.contracts.length;
-	assert.match(h.text(), /Check my changes/); press(); await h.turn(); assert.equal(h.state.contracts.length, turns);
+	assert.match(h.text(), /check my changes/); press(); await h.turn(); assert.equal(h.state.contracts.length, turns);
 	h.write("a.txt", "before\n"); h.write("unrelated.txt", "changed\n"); await new Promise((r) => setTimeout(r, 600)); await dim(h);
 	h.write("a.txt", " \n"); await active(h);
 	if (kind === "try") h.key(">"); else { h.key(KEY.esc); h.key("<"); h.key(KEY.enter); }
@@ -85,7 +85,7 @@ for (const kind of ["try", "work"] as const) test(`${kind}: a completed failure 
 	await reopened.pick(saved.title); await reopened.pick("1 First");
 	if (kind === "try") { reopened.key("l"); reopened.click("1  Trace and apply"); }
 	else { reopened.key(KEY.right); reopened.key(KEY.right); reopened.key(KEY.enter); }
-	await dim(reopened); assert.match(reopened.text(), /Check my changes/);
+	await dim(reopened); assert.match(reopened.text(), /check my changes/);
 	reopened.write("a.txt", "saved after restart\n"); await active(reopened); assert.equal(reopened.state.contracts.length, 0); assert.deepEqual(reopened.snapshot().works[owner.workId], saved); assert.deepEqual(reopened.errors, []);
 });
 
@@ -203,7 +203,7 @@ for (const appearance of ["dark", "light"] as const) test(`Try saved/unchanged/f
 		for (const [width, height] of [[100, 30], [120, 40]]) {
 			h.resize(height - h.nativeDock(width).split("\n").length); const lines = h.draw(width), text = lines.map(stripTerminalSequences).join("\n"), complete = h.text(width).split("\n");
 			assert.ok(complete.length <= height && complete.every((line) => visibleWidth(line) <= width));
-			assert.match(text, /Check my changes/); assert.match(text, state === "saved" ? /Saved change detected\./ : state === "failed" ? /Save a target change or attach new output to retry\./ : /Save a change to a\.txt first\./);
+			assert.match(text, /check my changes/); assert.match(text, state === "saved" ? /Saved change detected\./ : state === "failed" ? /Save a target change or attach new output to retry\./ : /Save a change to a\.txt first\./);
 			if (state === "failed") assert.match(text, /Not yet\. Change the other binding\./);
 			assert.doesNotMatch(text, /PRIVATE_TRY_KEY|before\n|Provisional only/);
 		}

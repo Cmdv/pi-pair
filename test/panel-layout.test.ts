@@ -58,13 +58,13 @@ for (const width of [80, 130]) test(`footer focuses embedded modal choices; clic
 	}
 	e.answer();
 	const requests = h.state.contracts.length, step = e.step().id;
-	h.resize(32); const rows = draw(h, width), y = rows.findIndex((row) => row.includes("Choose answer")), x = rows[y]?.indexOf("Choose answer") ?? -1;
+	h.resize(32); const rows = draw(h, width), y = rows.findIndex((row) => row.includes("choose answer")), x = rows[y]?.indexOf("choose answer") ?? -1;
 	assert.ok(x >= 0, rows.join("\n")); assert.doesNotMatch(rows[y], /┆/);
 	assert.equal(rows[y - 1].trim(), "", "a blank row separates the learning reader from its actions");
 	h.mouse({ type: "click", button: "left", x: x + 3, y, width });
 	if (width === 80) { assert.match(h.text(), /Which Pi session/); await h.pick("Keep current session"); }
 	await h.turn();
-	assert.match(h.text(), /○ Only x changes/); assert.doesNotMatch(h.text(), /Submit answer|KEY_/);
+	assert.match(h.text(), /○ Only x changes/); assert.doesNotMatch(h.text(), /submit answer|KEY_/);
 	assert.equal(e.step().check!.attempt, undefined); assert.equal(h.state.contracts.length, requests);
 	h.click("Only x changes");
 	await until(() => !!e.path()!.steps.find((item) => item.id === step)!.check!.attempt, "answer through the embedded modal control"); await h.turn();
@@ -102,7 +102,7 @@ test("a goal-led Build Work goes straight to its conversation, with no Tasks lis
 		h.key("["); h.key(KEY.left); assert.equal(draw(h, width).join("\n"), view, `[ and ← find no list at ${width} columns`);
 		assert.equal(h.state.contracts.length, 0);
 	}
-	h.key(KEY.esc); assert.match(h.text().split("\n")[0], /\[Home\]/, "Back from the conversation returns Home in one step");
+	h.key(KEY.esc); assert.match(h.text().split("\n")[0], /\[home\]/, "Back from the conversation returns Home in one step");
 	assert.ok(h.text().split("\n").some((line) => line.includes("▌") && line.includes("Solo build")), "Home selects the Work you came from");
 	assert.equal(h.session.sessionFile, session); assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
@@ -143,7 +143,7 @@ test("both build drivers show the empty Interval beside the chat without reservi
 		bounded(rows, 130, 40);
 		assert.match(view, /┆ First [─━]+ /); assert.match(side, /Interval [─━]+\]/); assert.match(side, /No intervals yet/);
 		assert.match(side, /Model · this interval[\s\S]*Changed files[\s\S]*No model file changes recorded\.[\s\S]*Cards \(0\)[\s\S]*No cards here\./, "both bands show, empty");
-		assert.doesNotMatch(view, /Review changes|View changes|See changes/, "the panel replaces the old review actions");
+		assert.doesNotMatch(view, /review changes|view changes|see changes/i, "the panel replaces the old review actions");
 		assert.match(view, /┆ First [─━]+ Not started/);
 		assert.doesNotMatch(view, /╌╌ Activity|First: not started/);
 		assert.deepEqual(h.snapshot(), before);
@@ -155,7 +155,7 @@ test("learning opens the task without a setup row", async (t) => {
 	const h = await harness(t);
 	await h.edit((s) => s.updateWork({ workId: h.workId, revision: h.record().revision }, { profile: { ...h.record().profile, learning: { enabled: true, approach: "checked" } } }));
 	const before = h.snapshot(); await h.pick("1 First");
-	for (const width of [80, 130]) { const view = draw(h, width).join("\n"); assert.match(view, /Start learning/); assert.doesNotMatch(view, /Learning setup/); }
+	for (const width of [80, 130]) { const view = draw(h, width).join("\n"); assert.match(view, /start learning/); assert.doesNotMatch(view, /Learning setup/); }
 	assert.deepEqual(h.snapshot(), before);
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
@@ -173,7 +173,7 @@ for (const current of [true, false]) test(`a task's learning switch is passive (
 	const before = e.record(), count = h.state.contracts.length;
 	assert.match(h.text(), /Interval/); assert.doesNotMatch(h.text(), /Which Pi session/);
 	await h.pick("Turn learning on for this task", true);
-	assert.match(h.text(), /Start learning/); assert.equal(h.state.contracts.length, count);
+	assert.match(h.text(), /start learning/); assert.equal(h.state.contracts.length, count);
 	assert.equal(e.record().selectedContextId, before.selectedContextId); assert.deepEqual(e.record().history, before.history);
 	assert.deepEqual(h.errors, []);
 });
@@ -184,14 +184,14 @@ test("a Plan task's inline Accept stays in the centre, outside the page bar", as
 	for (const [width, height] of [[200, 36], [90, 22], [130, 32]]) {
 		h.resize(height); let rows = draw(h, width);
 		// A short terminal scrolls the task to Accept without moving the page bar.
-		for (let i = 0; i < 40 && !rows.some((row) => /Show brief\s+Accept/.test(row)); i++) { h.mouse({ type: "wheel", x: 30, y: 8, wheelDelta: 1, width }); rows = draw(h, width); }
+		for (let i = 0; i < 40 && !rows.some((row) => /show brief\s+accept/.test(row)); i++) { h.mouse({ type: "wheel", x: 30, y: 8, wheelDelta: 1, width }); rows = draw(h, width); }
 		const view = rows.join("\n"); bounded(rows, width, height);
-		const y = rows.findIndex((row) => /Show brief\s+Accept/.test(row)); assert.ok(y >= 0, view);
+		const y = rows.findIndex((row) => /show brief\s+accept/.test(row)); assert.ok(y >= 0, view);
 		const borders = edges(rows[y]); assert.equal(borders.length, 2, view);
-		assert.ok(rows[y].indexOf("Accept") > borders[0] && rows[y].indexOf("Accept") < borders[1], view);
+		assert.ok(rows[y].indexOf("accept") > borders[0] && rows[y].indexOf("accept") < borders[1], view);
 		assert.doesNotMatch(rows.at(-1)!, /┆|Accept|Activity/);
 	}
-	const rows = draw(h, 130), y = rows.findIndex((row) => /Show brief\s+Accept/.test(row)), x = rows[y].indexOf("Accept");
+	const rows = draw(h, 130), y = rows.findIndex((row) => /show brief\s+accept/.test(row)), x = rows[y].indexOf("accept");
 	h.mouse({ type: "click", button: "left", x: x + 3, y });
 	await until(() => !!h.plan().tasks[0].approved, "Plan acceptance through the inline action");
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
@@ -220,9 +220,9 @@ test("empty Home centers its only action row under borderless art, omitting art 
 	const h = await harness(t, { seed: false }), before = structuredClone(h.snapshot());
 	for (const [width, height] of [[38, 12], [38, 24], [64, 22], [80, 24], [100, 30], [200, 40]]) {
 		h.resize(height); let rows = draw(h, width); bounded(rows, width, height);
-		const view = rows.join("\n"); assert.match(view, /⇧P New plan[\s\S]*⇧W New work/); assert.doesNotMatch(view, /Find a first task|Filter \[/);
+		const view = rows.join("\n"); assert.match(view, /⇧P new Plan[\s\S]*⇧W new Work/); assert.doesNotMatch(view, /Find a first task|Filter \[/);
 		assert.doesNotMatch(view, /Welcome to Pair|Pause motion|Resume motion|╭|╰/);
-		assert.equal((view.match(/⇧P New plan/g) ?? []).length, 1); assert.equal((view.match(/⇧W New work/g) ?? []).length, 1);
+		assert.equal((view.match(/⇧P new Plan/g) ?? []).length, 1); assert.equal((view.match(/⇧W new Work/g) ?? []).length, 1);
 		const question = rows.findIndex(row => row.includes("What would you like to work on?")); assert.ok(question >= 0);
 		const caption = rows[question].trim(), left = rows[question].indexOf(caption);
 		assert.ok(Math.abs(left - (width - caption.length) / 2) <= 0.5, "welcome centers in the whole viewport, not a narrower lane");
@@ -231,10 +231,10 @@ test("empty Home centers its only action row under borderless art, omitting art 
 			for (const row of art) assert.equal(visibleWidth(row), width, "the borderless canvas uses the full viewport");
 			assert.doesNotMatch(art.join(""), /\x1b\[48;/, "no painted art background");
 		}
-		assert.ok(rows.findIndex(row => row.includes("⇧W New work")) > question);
+		assert.ok(rows.findIndex(row => row.includes("⇧W new Work")) > question);
 		// A hit on the centered Work button still opens only the existing draft form.
-		const y = rows.findLastIndex(row => row.includes("⇧W New work"));
-		h.mouse({ type: "click", button: "left", x: rows[y].indexOf("⇧W New work") + 5, y, width, height });
+		const y = rows.findLastIndex(row => row.includes("⇧W new Work"));
+		h.mouse({ type: "click", button: "left", x: rows[y].indexOf("⇧W new Work") + 5, y, width, height });
 		rows = draw(h, width); assert.match(rows.join("\n"), /New work/); h.key(KEY.esc); h.draw(width);
 		assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0);
 	}
@@ -255,10 +255,10 @@ test("the real Home plays the approved symbols without background queries, movin
 		};
 	}); }] });
 	h.resize(30); const before = structuredClone(h.snapshot()), first = h.draw(100);
-	const controls = first.findIndex(row => stripTerminalSequences(row).includes("⇧P New plan")); assert.ok(controls >= 0);
+	const controls = first.findIndex(row => stripTerminalSequences(row).includes("⇧P new Plan")); assert.ok(controls >= 0);
 	await new Promise(resolve => setTimeout(resolve, 600));
 	const shown = h.draw(100), question = shown.findIndex(row => stripTerminalSequences(row).includes("What would you like")), canvas = shown.slice(3, question);
-	bounded(shown, 100, 30); assert.equal(shown.findIndex(row => stripTerminalSequences(row).includes("⇧P New plan")), controls);
+	bounded(shown, 100, 30); assert.equal(shown.findIndex(row => stripTerminalSequences(row).includes("⇧P new Plan")), controls);
 	assert.match(canvas.join(""), /[⠂⠒⠲⠶⠷⠿⡿⣷⣿]/);
 	const colors = new Set(canvas.join("").match(/\x1b\[38;2;\d+;\d+;\d+m/g));
 	assert.equal(colors.size, 6); assert.ok(colors.has("\x1b[38;2;16;84;96m") && colors.has("\x1b[38;2;245;255;253m"), "the live dark Home spans deep teal to white highlights");

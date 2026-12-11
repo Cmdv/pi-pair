@@ -52,7 +52,7 @@ test("another Work cannot consume the owner's unread reply; the chosen task conv
 	const gate = h.block("release", [{ type: "text", text: "OWNER_UNREAD_REPLY" }]);
 	h.state.script = [gate.step]; const running = h.session.prompt("Reply in the owning Work"); await gate.entered;
 	h.key("h"); gate.release(); await running; await h.turn();
-	const notice = (selected: boolean) => h.draw()[0].includes(painter(h.theme, true).notice("Work", "tab"));
+	const notice = (selected: boolean) => h.draw()[0].includes(painter(h.theme, true).notice("work", "tab"));
 	assert.ok(notice(false));
 	await h.command(`/pair:start ${other.id}`);
 	assert.doesNotMatch(h.text(), /OWNER_UNREAD_REPLY/); assert.ok(notice(true), "another Work must not acknowledge this reply");
@@ -75,7 +75,7 @@ test("another Work cannot consume the owner's unread reply; the chosen task conv
 	assert.deepEqual(h.errors, []);
 
 	const p = await harness(t, { place: "plan", approved: [] });
-	const planNotice = (selected: boolean) => p.draw()[0].includes(painter(p.theme, true).notice("Plan", "tab"));
+	const planNotice = (selected: boolean) => p.draw()[0].includes(painter(p.theme, true).notice("plan", "tab"));
 	const planGate = p.block("release", [{ type: "text", text: "PLAN_UNREAD_REPLY" }]); p.state.script = [planGate.step];
 	const planning = p.session.prompt("Discuss the whole Plan"); await planGate.entered;
 	p.key("h"); planGate.release(); await planning; await p.turn(); assert.ok(planNotice(false));
@@ -95,7 +95,7 @@ test("a folded Step chat leaves a reply unread until that Step's conversation is
 	h.state.script = [gate.step]; const running = h.session.prompt("Explain this card"); await gate.entered;
 	h.key("]"); assert.doesNotMatch(h.text(), /Step 1 chat/);
 	gate.release(); await running; await h.turn();
-	const notice = () => h.draw()[0].includes(painter(h.theme, true).notice("Work", "tab"));
+	const notice = () => h.draw()[0].includes(painter(h.theme, true).notice("work", "tab"));
 	assert.doesNotMatch(h.text(), /CARD_UNREAD_REPLY/); assert.ok(notice(), "a folded conversation is not seen");
 	h.key(">"); h.key("]");
 	assert.doesNotMatch(h.text(), /CARD_UNREAD_REPLY/); assert.ok(notice(), "another card cannot acknowledge the reply");
@@ -115,6 +115,6 @@ test("a folded Step chat leaves a reply unread until that Step's conversation is
 	await until(() => !!e.step().check?.attempt, "saved answer"); h.key("n"); await teaching.entered;
 	h.key("h"); teaching.release(); await until(() => e.path()?.position === 1 && !!e.step().check && !h.session.isStreaming, "explicit Next teaching finishes"); await h.turn();
 	assert.equal(h.result("auto-teach")?.isError, false); assert.equal(h.result("auto-question")?.isError, false);
-	assert.equal(h.draw()[0].includes(painter(h.theme, true).notice("Work", "tab")), false, "saved cards and a question alone are not an unread chat reply");
+	assert.equal(h.draw()[0].includes(painter(h.theme, true).notice("work", "tab")), false, "saved cards and a question alone are not an unread chat reply");
 	assert.deepEqual(h.errors, []);
 });

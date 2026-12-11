@@ -2,11 +2,12 @@
 import { sliceByColumn, stripTerminalSequences, truncateToWidth } from "@earendil-works/pi-tui";
 import { fitTo, height, spread, W, wrap, safeText, type Status, type Tone } from "../theme/paint.ts";
 import { chipRow, filledChip } from "./chip.ts";
+import { NEW_PLAN_CAPTION, NEW_WORK_CAPTION } from "./action-labels.ts";
 import { paletteFor } from "../theme/palette.ts";
 import { isOn, type Ctx, type Filter, type Rect } from "../shell/state.ts";
 export const RESERVED = ["h", "p", "w", "s", "?", "i", "r"];
 /** One binding for the creation control and the instructions that lead to it. */
-export const NEW_WORK_KEY = "W", NEW_WORK_HINT = `⇧${NEW_WORK_KEY} New work`;
+export const NEW_WORK_KEY = "W", NEW_WORK_HINT = `⇧${NEW_WORK_KEY} ${NEW_WORK_CAPTION}`;
 /** One cell for the message cursor, then one for padding inside the message. */
 export const CHAT_TEXT_INSET = 2;
 const EDGE = "│╎┃║▌▐▏▕", FRAME = /^[\s\u2500-\u259f]*$/u;
@@ -159,7 +160,8 @@ export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: strin
 		// Prefer a word initial; an explicit letter may live inside a word (e.g. Check's k).
 		const initial = key && /^[a-z]$/.test(key) ? [...label.matchAll(/\b[a-z]/gi)].find(m => m[0].toLowerCase() === key)?.index
 			?? (label.toLowerCase().includes(key) ? label.toLowerCase().indexOf(key) : undefined) : undefined;
-		return { id, label, focused: focusable && isOn(c, id), keyAt: initial, prefixKey: initial !== undefined ? undefined : key && /^[A-Z]$/.test(key) ? `⇧${key}` : key,
+		const caption = label === "New plan" ? NEW_PLAN_CAPTION : label === "New work" ? NEW_WORK_CAPTION : label;
+		return { id, label: caption, focused: focusable && isOn(c, id), keyAt: initial, prefixKey: initial !== undefined ? undefined : key && /^[A-Z]$/.test(key) ? `⇧${key}` : key,
 			key, disabled: opts.disabled?.includes(label), ready: label === opts.ready, selected: opts.chosen === undefined ? undefined : opts.chosen === label };
 	});
 	const row = chipRow(c.p, items, c.w, opts.lead ? fitTo(` ${c.p.fg("muted", opts.lead)}`, 12) : opts.lead === "" || opts.id === "foot" || opts.id === "reserve" ? "" : " ");
@@ -170,11 +172,11 @@ export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: strin
 	sheet.add(row.lines);
 	items.forEach((item, i) => {
 		if (item.disabled) return;
-		const r = row.places[i]; sheet.place(item.id, start + r.y, r.x, r.w, r.h, () => act(item.label));
-		Object.assign(sheet.rects.at(-1)!, { key: item.key, label: item.label, mouseOnly: !focusable, row: `${opts.id ?? "a"}:${labels[0]}` });
+		const r = row.places[i], action = labels[i]; sheet.place(item.id, start + r.y, r.x, r.w, r.h, () => act(action));
+		Object.assign(sheet.rects.at(-1)!, { key: item.key, label: action, mouseOnly: !focusable, row: `${opts.id ?? "a"}:${labels[0]}` });
 	});
 }
-export type ChoiceCard = { id: string; label: string; description?: string; selected?: boolean; focused?: boolean; disabled?: boolean; key?: string; act?: () => void };
+export type ChoiceCard = { id: string; label: string; verbatim?: boolean; description?: string; selected?: boolean; focused?: boolean; disabled?: boolean; key?: string; act?: () => void };
 /** Responsive choices share selection/focus colours, wrapping and full-card hit targets. */
 export function choiceCards(c: Ctx, sheet: Sheet, choices: ChoiceCard[], columns = 3) {
 	const cols = Math.min(choices.length, columns, Math.max(1, Math.floor(c.w / 23))), ws = widths(c.w - 1, Math.max(1, cols)), xs = lefts(ws);
