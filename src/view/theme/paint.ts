@@ -38,11 +38,13 @@ export const wrap = (text: string, width: number) => text ? wrapTextWithAnsi(tex
 export const LOGO = ["█▀█ ▄▀█ █ █▀█", "█▀  █▀█ █ █▀▄"];
 const WHITE = rgbColor(255, 255, 255);
 
+/** Separate printable runs from complete terminal controls (including OSC links and APC markers). */
+export const terminalParts = (text: string) => text.split(/(\x1b(?:\]|_)[\s\S]*?(?:\x07|\x1b\\)|\x1b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e])/);
 /** Fill padding and background resets, without replacing a child's selection/diff background. */
 function fillBackground(text: string, width: number, at: (column: number) => string): string {
 	let out = "", column = 0, childBg = false, applied: string | undefined;
 	// Keep OSC links and APC cursor markers intact while filling padding.
-	for (const part of fitTo(text, width).split(/(\x1b(?:\]|_)[\s\S]*?(?:\x07|\x1b\\)|\x1b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e])/)) {
+	for (const part of terminalParts(fitTo(text, width))) {
 		if (part.startsWith("\x1b")) {
 			if (!part.startsWith("\x1b[") || !part.endsWith("m")) { out += part; continue; }
 			const codes = part.slice(2, -1).split(";").map(Number);

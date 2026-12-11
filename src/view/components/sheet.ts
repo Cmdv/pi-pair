@@ -5,6 +5,8 @@ import { chipRow, filledChip } from "./chip.ts";
 import { paletteFor } from "../theme/palette.ts";
 import { isOn, type Ctx, type Filter, type Rect } from "../shell/state.ts";
 export const RESERVED = ["h", "p", "w", "s", "?", "i", "r"];
+/** One binding for the creation control and the instructions that lead to it. */
+export const NEW_WORK_KEY = "W", NEW_WORK_HINT = `⇧${NEW_WORK_KEY} New work`;
 /** One cell for the message cursor, then one for padding inside the message. */
 export const CHAT_TEXT_INSET = 2;
 const EDGE = "│╎┃║▌▐▏▕", FRAME = /^[\s\u2500-\u259f]*$/u;
@@ -28,6 +30,12 @@ export function copyText(line: string, _row?: number): string {
 }
 export class Sheet {
 	lines: string[] = []; rects: Rect[] = []; side?: Sheet; fixed?: Sheet; split = 0; bottom = false; chat = false;
+	/** A welcome canvas can reclaim the ordinary lane's right padding and scrollbar gutter. */
+	fullWidth = false;
+	/** Home-only shortcut beside Help; the frame captures the visible rows when activated. */
+	homeLibraryCount?: number;
+	/** Last row of Home’s moving snapshot, painted underneath the live Browse/Help controls. No hit targets. */
+	homePullFooter?: string;
 	/** The side conversation replaces the centre, starting just after the rail (or at column zero). */
 	wideTalkLeft?: number;
 	/** Work's message geometry and on-demand rows; never flatten into `lines` during paint. */

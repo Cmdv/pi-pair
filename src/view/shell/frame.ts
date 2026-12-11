@@ -1,5 +1,5 @@
 /** The view's bands, aligned page lanes, scrolling and modal compositing. No page owns its own frame. */
-import { compositeTuiLine, sliceByColumn, stripTerminalSequences } from "@earendil-works/pi-tui";
+import { compositeTuiLine, mixColors, sliceByColumn, stripTerminalSequences } from "@earendil-works/pi-tui";
 import { DIVIDER, painter, spread, fitTo, height, W, safeText } from "../theme/paint.ts";
 import { CHAT_TEXT_INSET, Sheet, copyText, pageBarRoom } from "../components/sheet.ts";
 import { lessonOf, openCard } from "../pages/learning/cards.ts";
@@ -11,7 +11,9 @@ import { homeOf, unreadKey, type At } from "../../app/requests/routing.ts";
 import { acknowledgeReply, atQuestion, displayedReplies, pendingDestination } from "./unread.ts";
 import { replyHeader } from "./reply-header.ts";
 import { homePage } from "../pages/home/page.ts";
-import { homeWhen, moreCue } from "../components/library.ts";
+import { captureLibrary, enterWelcome, leaveWelcome, PULL_SECONDS, PULL_START } from "../pages/home/pull.ts";
+import { homePalette } from "../pages/home/animation.ts";
+import { homeFieldsStart, homeWhen, moreCue } from "../components/library.ts";
 import { projectPreview } from "../pages/projects/preview.ts";
 import { projectSummary } from "../pages/projects/selector.ts";
 import { planPage, taskPage } from "../pages/plans/page.ts";
@@ -87,7 +89,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	// Home supplies its own one-cell inset for labels and row cursors.
 	const gutter = s.place === "home" ? 0 : 1;
 	// A page-owned dropdown keeps the page active; a dropdown inside a modal must not undim the page behind that modal.
-	const p = painter(t, !s.modal || !!dropdown && !dropdown.returnSetup && !dropdown.returnSettings, pageColour(s.place)), pc = { ...c, p, w: Math.max(1, w - (workspace || chatPage(c) ? 0 : 2 + gutter)), h: Math.max(1, pageH) }, rects: Rect[] = [];
+	const p = painter(t, !s.modal || !!dropdown && !dropdown.returnSetup && !dropdown.returnSettings, pageColour(s.place)), pc = { ...c, p, viewportWidth: w, w: Math.max(1, w - (workspace || chatPage(c) ? 0 : 2 + gutter)), h: Math.max(1, pageH) }, rects: Rect[] = [];
 	if (h < 12 || w < 38) {
 		const entry = helpEntry(c, Math.max(0, h - 1)); entry.rect.act = nav.help;
 		actual.rects = [entry.rect]; actual.navRects = [];
@@ -123,7 +125,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	// The last level is where you are, so it stands out; a note replaces the item's title until the next move.
 	const levels = trail(s, s.place === "learn" ? !!atPage(pc).task : s.place !== "work" || hasTaskWorkflow(pc), s.place === "learn" && showsItem(pc) && !!nativeLessonOf(ownsView(pc) ? pc : presentWork(pc)).path), path = levels.map((level, i) => i === levels.length - 1 ? p.bold(p.fg("text", level)) : p.fg("muted", level)).join(p.fg("dim", " → "));
 	// A page's key hint sits at the trail row's right, and is left out when it doesn't fit.
-	const keyHint = !pending.length && sheet.hint && W(path) + 4 + W(sheet.hint) <= contextW ? p.fg("dim", sheet.hint) : "";
+	const keyHint = !pending.length && sheet.hint && W(path) + 4 + W(sheet.hint) <= contextW ? sheet.hint : "";
 	const crumbs = ` ${keyHint ? spread(path, keyHint, contextW) : fitTo(path, contextW)}`;
 	const context = s.note ? p.bold(p.fg("pageHeading", s.note)) : `${p.bold(p.fg("pageHeading", title.name))}${title.detail ? `  ${p.fg("dim", title.detail)}` : ""}`;
 	const third = s.place === "talk" ? ` ${fitTo(p.bold(p.fg("pageHeading", "Pi chat")), contextW)}  ` : ` ${fitTo(context, contextW)}  `;
@@ -138,12 +140,14 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	else if (s.listFocus || !sheet.side?.chat || s.chatFocus === "main") s.chatFocus = undefined;
 	// Share the page bar's last row when Help fits. A crowded bar keeps every control and gains a separate footer row.
 	const entry = helpEntry(c, h - 1), lastBar = sheet.fixed?.lines[Math.min(sheet.fixed.lines.length, pageBarRoom(pageH)) - 1];
-	const separateHelp = lastBar !== undefined && W(stripTerminalSequences(lastBar).trimEnd()) + 2 > entry.rect.x;
+	const count = sheet.homeLibraryCount ?? 0, pulling = s.place === "home" && !!s.homeWelcome?.pull;
+	const toggleW = count || pulling ? W(" * Welcome ") : 0, utilityX = entry.rect.x - toggleW;
+	const separateHelp = lastBar !== undefined && W(stripTerminalSequences(lastBar).trimEnd()) + 2 > utilityX;
 	if (separateHelp) { pageH--; pc.h = Math.max(1, pageH); }
 	// Take the extra row from content, not from controls that were already visible.
 	const fixedH = Math.min(sheet.fixed?.lines.length ?? 0, pageBarRoom(pageH + (separateHelp ? 1 : 0))), bodyH = pageH - Math.max(0, fixedH - 1);
 	// Chats and a folded conversation's rail reclaim the outer right padding and scrollbar column; ordinary lanes keep their gutters.
-	const inset = workspace || sheet.chat ? 0 : gutter, mainW = sheet.side ? sheet.split : workspace || sheet.chat ? w : Math.max(1, w - 2 - inset);
+	const inset = workspace || sheet.chat || sheet.fullWidth ? 0 : gutter, mainW = sheet.side ? sheet.split : workspace || sheet.chat || sheet.fullWidth ? w : Math.max(1, w - 2 - inset);
 	if (!workspace && (!s.previewProject || foreignWork(pc)) && showsItem(pc)) {
 		const work = subject?.kind === "work" && (s.place === "work" || s.place === "learn");
 		sheet.head = [...projectSummary({ p, w: mainW }, foreignWork(pc) ? subject?.project?.root ?? ctx.cwd : activeProject(ctx.cwd)?.project.root ?? ctx.cwd,
@@ -204,7 +208,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const activityRects = (sheet.activityRects ?? []).filter((r) => r.y >= 0 && r.y < activityH).map((r) => ({ ...r,
 		x: r.x + (wideLeft ?? inset + railOff), y: r.y + headerH + mainBodyH, w: Math.min(r.w, activityW - r.x) }));
 	const selectable = [...fullRects, ...activityRects, ...aboveFooterRects, ...fixedRects].filter((r) => r.w > 0 && !r.mouseOnly);
-	if ((!wideTalk || s.listFocus) && selectable.length && !selectable.some((r) => r.id === s.sel[s.place])) {
+	if (sheet.homePullFooter === undefined && (!wideTalk || s.listFocus) && selectable.length && !selectable.some((r) => r.id === s.sel[s.place])) {
 		const order = [...selectable].sort((a, b) => a.y - b.y || a.x - b.x);
 		// Index pages start on a result, not a filter; Up still reaches the filter rows.
 		s.sel[s.place] = (sheet.bottom ? order.filter((r) => r.y === order.at(-1)!.y)[0] : listy(pc) ? order.find((r) => !r.row) ?? order[0] : order[0]).id;
@@ -214,7 +218,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const navRects: Rect[] = header.cue ? [header.cue] : [];
 	const lane = (part: Sheet, name: "main" | "side", left: number, width: number, rows = bodyH, top = headerH, area: string = name) => {
 		// A chat, and a folded conversation's rail, run to the screen's edge without the lane's gutter.
-		const key = part.scrollKey ?? scrollKey(pc, part.scrollAs ?? area), overlay = workspace || part.chat || name === "side" && (!!sheet.side?.chat || sheet.side?.area === "talkrail");
+		const key = part.scrollKey ?? scrollKey(pc, part.scrollAs ?? area), overlay = workspace || sheet.fullWidth || part.chat || name === "side" && (!!sheet.side?.chat || sheet.side?.area === "talkrail");
 		// Small terminals lose heading spacing before content, and retain the final status row.
 		const tail = rows >= 2 ? part.tailAction : undefined;
 		const tailGap = tail ? Math.min(part.tailGap, rows - 2) : 0;
@@ -378,7 +382,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	} else body = lane(sheet.stepReader?.text ?? sheet, "main", inset + railOff, mainW - railOff, lanesH, lanesTop, sheet.area ?? "main");
 	if (!wideTalk && workspace) body = body.map((line) => fitTo(line, mainW - railOff));
 	if (!wideTalk) body.push(...activity.map((line) => fitTo(line, mainW - railOff) + (workspace || sheet.chat ? "" : " ")),
-		...(sheet.aboveFooter?.lines.slice(aboveCut) ?? []).map((line) => fitTo(line, mainW - railOff) + (workspace || sheet.chat ? "" : " ")));
+		...(sheet.aboveFooter?.lines.slice(aboveCut) ?? []).map((line) => fitTo(line, mainW - railOff) + (workspace || sheet.chat || sheet.fullWidth ? "" : " ")));
 	if (!wideTalk && sheet.more) {
 		// While a list scrolls, "↑ more" and "↓ more" sit on the blank rows just outside it, at its right.
 		const key = scrollKey(pc, sheet.area ?? "main"), first = s.scroll[key] ?? 0, last = s.scroll[`${key}:end`] ?? 0;
@@ -455,7 +459,7 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	actual.rects = rects; actual.navRects = navRects; actual.reveal = false; actual.userScroll = false;
 	if (actual.error) { actual.error.top = s.scroll.modal ?? 0; actual.error.end = s.scroll["modal:end"] ?? 0; }
 	const hint = !s.prompt && !s.modal && filterOf(s).typing ? [["type", "Filter"], ["enter", "Keep filter"], ["esc", "Clear filter"]].map(([key, value]) => `${t.fg("accent", key)} ${t.fg("muted", value)}`).join("  ") : "";
-	const footer = hint ? ` ${hint}` : "";
+	const footer = hint ? ` ${hint}` : sheet.homePullFooter ?? "";
 	if (!fixedH || separateHelp) out.push(footer);
 	else if (hint && s.place !== "home") out[out.length - 1] = footer;
 	out = height(out, h);
@@ -463,8 +467,27 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	if (bottom >= 0) {
 		// Only the typing hint may shorten; page actions have their own row if needed.
 		if (hint && W(stripTerminalSequences(out[bottom]).trimEnd()) > entry.rect.x) out[bottom] = fitTo(footer, entry.rect.x);
-		out[bottom] = compositeTuiLine(fitTo(out[bottom], w), entry.text, entry.rect.x, entry.rect.w, w);
+		const pageBar = out[bottom]; // The library snapshot must never include the live utility labels.
+		out[bottom] = compositeTuiLine(fitTo(pageBar, w), entry.text, entry.rect.x, entry.rect.w, w);
 		entry.rect.act = nav.help; actual.rects.push(entry.rect);
+		if (toggleW && !s.modal && !s.prompt && !filterOf(s).typing) {
+			const fade = pulling && s.homeMotion ? Math.min(1, Math.max(0, (s.homeMotion.opening - PULL_START) / PULL_SECONDS)) : 0;
+			const palette = paletteFor(t);
+			const key = fade ? t.style("*", { fg: mixColors(palette.key, palette.surface, fade, "srgb") }) : p.fg("key", "*");
+			const label = fade ? t.style("Welcome", { fg: mixColors(t.colors.accent, palette.surface, fade, "srgb") }) : p.fg("accent", "Welcome");
+			const text = ` ${p.bold(key)} ${label} `;
+			out[bottom] = compositeTuiLine(out[bottom], fitTo(text, toggleW), utilityX, toggleW, w);
+			const act = pulling ? () => leaveWelcome(s) : () => {
+				// These are final viewport rows, after both section and whole-page scrolling.
+				const top = rects.find(r => r.id === "filter")?.y;
+				if (top === undefined || top >= bottom) return enterWelcome(s, count);
+				const fields = new Map(rects.filter(r => r.tree).map(r => [r.y - top, r.x + homeFieldsStart(pc.w)]));
+				for (const r of fixedRects) fields.set(r.y - top, 0); // Include the red shortcuts on each visible action row.
+				enterWelcome(s, count, captureLibrary([...out.slice(top, bottom), pageBar], w, pageH + Number(separateHelp),
+					{ theme: t, ring: homePalette(t)[2], fields }));
+			};
+			actual.rects.push({ id: "utility:home-toggle", x: utilityX, y: bottom, w: toggleW, h: 1, key: "*", region: "place", mouseOnly: true, act });
+		}
 	}
 	return out.map((line) => fitTo(line, w));
 }

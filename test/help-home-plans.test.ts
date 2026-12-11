@@ -142,6 +142,7 @@ test("Plan and task status cues use the displayed Plan, including empty, draftin
 	assert.equal(ready.plan?.ready, true); assert.equal(ready.plan?.acceptedCount, 2); assert.equal(ready.plan?.linkedWorks, 1);
 	assert.equal(context(h, { place: "task" }).topic, "page:task");
 	assert.match(article(ready, "plan"), /Every task in this Plan is Accepted/);
+	assert.match(article(ready, "plan"), /⇧W New work[\s\S]*s still opens Settings/);
 	assert.match(article(ready, "plan-task"), /Accepted means you agreed.*does not mean the task is done in a Work/);
 	assert.doesNotMatch(article(ready, "plan-task"), /A draft is/);
 	const empty = (await h.edit(storage => storage.createPlan({ title: "Empty", goal: "Begin here" }))).value;
@@ -149,7 +150,7 @@ test("Plan and task status cues use the displayed Plan, including empty, draftin
 	assert.equal(c.item?.id, empty.id); assert.equal(c.plan?.taskCount, 0);
 	assert.match(article(c, "plan"), /This Plan has no tasks yet/);
 	const draft = (await h.edit(storage => storage.createPlan({ title: "Drafting", goal: "Wait for tasks", initialOutline: "drafting", tasks: [{ id: "1", name: "Draft", text: "", questions: [] }] }))).value;
-	assert.match(article(context(h, { routes: { plan: { kind: "plan", planId: draft.id } } }), "plan"), /still drafting the first task list/);
+	assert.match(article(context(h, { routes: { plan: { kind: "plan", planId: draft.id } } }), "plan"), /first task list is not ready[\s\S]*Turn idea into task/);
 	const needsBrief = { ...task(), brief: "" }; delete needsBrief.approved;
 	const unready = (await h.edit(storage => storage.createPlan({ title: "Review", goal: "Review it", tasks: [needsBrief] }))).value;
 	const unreadyState = { routes: { plan: { kind: "plan" as const, planId: unready.id } } };

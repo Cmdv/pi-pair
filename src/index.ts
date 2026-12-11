@@ -42,7 +42,7 @@ export default function (pi: ExtensionAPI) {
 	const view = createView(pi, shell, sync, permissions, startPair, switchProject, () => activity);
 	permissions.connect({ input: view.promptInput, preview: (_ctx, proposal, task, signal) => previewProposal(shell.editor, proposal, task, signal), maxHeight: view.dialogHeight });
 	registerCommand(pi, view, stopPair);
-	let otherPermissions = false;
+	let otherPermissions = false, launchHintShown = false;
 	/** The profile a request runs under: a switch to You drive applies at once, a switch to Model drives from the next request. */
 	const settingsFor = (ctx: ExtensionContext, run: Run) => { const live = shell.settings(ctx.cwd); return { ...live, driver: live.driver === "user" ? "user" as const : run.settings.driver }; };
 	/** A Work conversation (Work or Learn, per task) the session already holds from an earlier brief, unless Pi compacted it away. */
@@ -125,7 +125,11 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx) => {
 		startingUser = undefined; permissions.reset();
 		await shell.restore(ctx); view.attach(ctx);
-		if (ctx.mode === "tui" && pi.getFlag("pair") === true) await view.show();
+		if (ctx.mode === "tui") {
+			if (pi.getFlag("pair") === true) await view.show();
+			else if (!launchHintShown) ctx.ui.notify("Pair available: /pair:start · Plan to decide; Work to start. Pi chat stays separate.", "info");
+			launchHintShown = true;
+		}
 		sync(ctx);
 	});
 	pi.on("session_tree", async (_event, ctx) => { startingUser = undefined; permissions.reset(false); shell.editor.reset(); await shell.restore(ctx); enableTools(false); view.attach(ctx); sync(ctx); });

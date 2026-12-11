@@ -52,6 +52,7 @@ test("Ctrl+C copies a fullscreen selection instead of stopping the model", async
 
 test("Ctrl+C leaves a Pair filter for the prompt without bypassing a modal", async (t) => {
 	const h = await harness(t, { seed: false });
+	await h.edit(storage => storage.createPlan({ title: "Filter fixture", goal: "Browse the saved list" })); h.draw();
 	h.key("h"); h.key("f"); h.key("x");
 	h.state.editorText = "retained draft";
 	assert.equal(h.key("\x03"), true);

@@ -34,12 +34,61 @@ tests after each change. Permissions are separate from these preferences.
 
 ## Make a Plan first
 
+Fresh interactive Pi advertises `/pair:start`; Pair stays opt-in.
+On a truly empty Home, **Plan to decide; Work to start** explains the routes.
+The borderless animation uses the approved **Mixed** symbol study.
+Its welcome canvas reclaims the list's right padding and scrollbar gutter, without
+changing the image's proportions or the populated Home list. Directly below
+it, **What would you like to work on?**, the route explanation and the Plan/Work
+buttons are centered together, without duplicate header or footer actions.
+**New plan** is focused: Enter or ⇧P opens the existing Plan form for your goal;
+⇧W opens **New work** to start directly.
+Nothing is sent until **Create plan** or the Work's final start action. Pi chat
+(`i` on Home) stays separate and does not create a Plan. There is no task-finder step.
+
+There is no pause control. Decoration stops advancing behind dialogs, help,
+the Pi composer, hidden Pair or other pages, using the existing UI clock.
+While a Pair dialog is open, the artwork uses the theme's dim text colour.
+Closing the dialog restores the colours without replaying the opening.
+A one-shot 0.45-second opening reveals the thin ring and full disc, followed by
+a quiet beat before small infalling particles appear. The UI clock targets 40
+frames per second during the opening and 20 afterward, advancing scene time from
+actual elapsed time. Animation-only ticks queue paint without running the full
+interaction refresh. Resizing and returning from Help do not replay the opening.
+Braille, ASCII and dot glyphs use foreground colors only. Dark themes use deep
+teal shadows, bright teal midtones and white-hot highlights. Light themes keep
+the original warm palette. Switching appearance updates the colors without
+restarting the scene. There are no background fills, edge fades or terminal-color
+queries. The terminal's existing background, palette and opacity stay unchanged.
+Animation progress is ephemeral; it creates no model requests or saved workspace
+changes.
+Small panes omit the picture before hiding the actions; geometry is cached and
+bounded to 160 columns × 32 rows. A populated Home opens on the library. Press
+or click **\* Welcome** beside Help to pull the visible Filter/View, list rows,
+selected-item details and **New plan / New work** buttons into the opening ring.
+The Welcome shortcut fades in place without changing its label. The project
+chooser and Help stay put. Press `*` again or choose **Browse plans & works**
+to return immediately to the same filter, selection and scroll position. While
+typing in Filter, `*` is ordinary text.
+The original `examples/gargantua.mjs` study shares the packaged renderer, so Home
+does not depend on the examples directory or fetch any assets.
+
 1. On Home, choose **New plan** (`Shift+P`) and describe your goal.
 2. Read the proposed tasks. Answer their saved questions and choose **Submit answers**
    once it turns green. Saving an answer does not submit it.
 3. Review each task's description, research and implementation brief. Discuss
    changes in the Plan conversation, then **Accept** each ready task.
-4. Once the Plan's tasks are accepted, choose **New work** to use it.
+4. Once the Plan's tasks are accepted, use **⇧W New work** (`Shift+W`) to use it.
+   `s` still opens Settings.
+
+A model may need more than one turn. If a choice produces no saved task, **Turn
+idea into task** (`t`) explicitly continues from the saved conversation and choice.
+Stopped partial outlines keep **Try again** (`t`). Neither action invents a choice,
+accepts a task, marks a partial outline ready, or starts implementation. Existing
+drafts and task IDs are preserved.
+
+At 80 columns, Plan chat folds before task names. **[** still folds or opens Tasks
+manually; **]** reads folded Plan chat. Resizing and browsing do not change a Plan.
 
 Accepting a Plan task agrees to its definition; it does not implement or complete
 it. Plan edits affect every linked Work, while each Work keeps its own progress.

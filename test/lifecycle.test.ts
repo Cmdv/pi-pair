@@ -55,7 +55,7 @@ test("Pair is fully opt-in: no policy, editor connection, prompt replacement or 
 	assert.equal(h.read("a.txt"), "edited\n");
 	assert.equal(h.shown(), false); assert.equal(h.dialogText(), "");
 	assert.deepEqual(h.state.contracts, []); assert.deepEqual(h.state.focus, []); assert.deepEqual(h.state.views, []);
-	assert.deepEqual(h.notices, []); assert.deepEqual(h.errors, []);
+	assert.equal(h.notices.length, 1); assert.match(h.notices[0], /Pair available: \/pair:start/); assert.deepEqual(h.errors, []);
 	assert.ok(!h.session.sessionManager.getBranch().some((entry) => entry.type === "custom" && entry.customType === "pair-permission"));
 });
 

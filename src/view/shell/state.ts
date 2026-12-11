@@ -64,6 +64,10 @@ export type State = {
 	/** Presentation scope only; absent means the current project. */
 	projectScope?: string;
 	homeView?: HomeView;
+	/** Present only on an explicit visit from the library. The library keeps its own scroll keys. */
+	homeWelcome?: { selected?: string; count: number; pull?: import("../pages/home/pull.ts").LibraryPull };
+	/** Ephemeral decorative welcome; never workspace data, request activity or execution authority. */
+	homeMotion?: { time: number; opening: number; visible: boolean };
 	/** Home's rows in display order, including rows a section has scrolled out of view; arrows move through this. */
 	homeTree?: { id: string; parent?: string }[];
 	/** Disposable inline question controller, not saved answers or request authority. */
@@ -121,7 +125,7 @@ export type State = {
 	permissionScope?: import("../../permissions/config/store.ts").ConfigScope;
 	ask?: Ask;
 };
-export type Ctx = { visibleFrame?: boolean; openDropdown?: string; dropdownPreview?: number; controlFocus?: string; displayedDetail?(card: string): void; redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
+export type Ctx = { viewportWidth?: number; visibleFrame?: boolean; openDropdown?: string; dropdownPreview?: number; controlFocus?: string; displayedDetail?(card: string): void; redraw(): void; repaint?(): void; switchForeignWork?(workId: string, projectId: string): void; p: Paint; t: Theme; s: State; w: number; h?: number; shell: Shell; ctx: ExtensionContext; permissions: import("../../permissions/index.ts").Permissions };
 export type TalkPanel = "planChat" | "learnChat" | "readerChat";
 export type Nav = {
 	go(place: Place, resume?: boolean, preserveScroll?: boolean): void; visit(place: Place): void; back(): void; returnReply(target?: Home): void; retryOutline?(): void; retryPlanTask(id: string, revision: number): void; newInput(): Editor; type(label: string, submit: (text: string) => unknown, initial?: string): void; filter(): void;

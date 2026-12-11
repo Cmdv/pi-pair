@@ -808,7 +808,7 @@ export class Shell {
 		const entry = this.entry(ctx.cwd), plan = entry?.kind === "plan" && this.load(ctx.cwd, entry.id);
 		if (!entry?.open || !plan || plan.revision !== revision || initialOutlineReady(plan)) throw new Error("The Plan outline changed. Review its saved drafts before trying again.");
 		const home: Home = { key: "plan", place: "plan", label: `Plan · ${plan.title}`, subject: entry.id };
-		const run = await this.newRun(ctx.cwd, `Continue the unfinished Plan outline from its saved goal, task drafts, research and recorded answers. Preserve those answers and existing task IDs. Finish drafting the initial task set; do not start Work or implementation.\n\nGoal: ${plan.goal}`, home, "plan", { subject: entry.id, planId: entry.id, step: "outline" });
+		const run = await this.newRun(ctx.cwd, `Continue the unfinished Plan outline from its saved goal, task drafts, research and recorded answers. Preserve those answers and existing task IDs. Finish drafting the initial task set; do not start Work or implementation. Do not duplicate saved tasks or invent an answer. Read the recorded conversation and choices first.${!plan.tasks.length ? " Turn the chosen idea into one named draft task for review and Accept. If no idea was chosen, ask the user rather than selecting one. Mark the outline ready only after saving the actual task draft." : ""}\n\nGoal: ${plan.goal}`, home, "plan", { subject: entry.id, planId: entry.id, step: "outline" });
 		try { this.send(run, "Try again · Plan outline"); this.changed(); }
 		catch (error) { run.close(); throw error; }
 	}

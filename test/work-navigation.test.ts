@@ -10,7 +10,7 @@ const report = { status: "implemented", summary: "Delivery is implemented, not a
 
 test("linked Learning Work creation retains canonical Plan identity and starts learning on the first task", async (t) => {
 	const h = await harness(t, { place: "plan" }), original = h.plan();
-	h.state.editorText = "Keep this unsent draft"; h.click("New work");
+	h.state.editorText = "Keep this unsent draft"; h.click("New work", true);
 	assert.match(h.text(), /New work/); assert.match(h.text(), /Work name/); await h.pick("Continue to profile");
 	for (const label of ["Code writer", "Learning", "Model pauses", "Tests"]) assert.match(h.text(), new RegExp(label));
 	for (const [current, next] of [["Model", "Human"], ["Off", "On"]]) { h.click(`[ ${current}`); h.click(`○ ${next}`); }

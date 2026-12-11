@@ -114,6 +114,8 @@ function homeColumns(w: number) {
 	const full = w >= 66;
 	return { full, name: full ? Math.max(13, Math.min(26, w - 60)) : Math.max(6, Math.min(26, Math.floor((w - 4) * .45))) };
 }
+/** Both top-level and child rows finish the name at the same column. */
+export const homeFieldsStart = (w: number) => 6 + homeColumns(w).name;
 /** The filter's words, underlined in amber where they appear in TEXT; the rest keeps STYLE. */
 function marked(p: Paint, text: string, query: string, style: (text: string) => string): string {
 	const words = query.toLowerCase().split(/\s+/).filter(Boolean), lower = text.toLowerCase();

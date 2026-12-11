@@ -82,6 +82,21 @@ for (const expectation of ["answer", "code"] as const) test(`every page's actual
 	}
 });
 
+test("accepted Plan instruction and footer share the red Shift-W binding and plain-text label", async t => {
+	const h = await harness(t, { place: "plan" }), { c, s, draw } = context(t, h, h.planId);
+	s.place = "task"; s.task = "1";
+	for (const width of [80, 100]) {
+		const rows = draw(width), hint = rows.find(row => stripTerminalSequences(row).includes("None yet:"))!;
+		assert.ok(hint); assert.match(stripTerminalSequences(hint), /None yet: ⇧W New work/);
+		assert.ok(hint.includes(c.p.fg("key", "W")), "the instruction highlights W in the key colour");
+		const footer = rows.find(row => stripTerminalSequences(row).includes("Manage Plan"))!;
+		assert.ok(footer.includes(c.p.fg("key", "⇧W")), "the footer highlights the same shifted key");
+		assert.equal(s.navRects.find(rect => rect.label === "New work")?.key, "W");
+		assert.equal(s.rects.find(rect => rect.id === "utility:settings")?.key, "s");
+	}
+	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+});
+
 test("the top Begin button stays mouse-only while the page bar owns its shortcut", async (t) => {
 	const h = await harness(t), { c, s, nav } = context(t, h); s.workTask = true;
 	const sheet = taskView(c, nav, "work", { title: "", lines: [], labels: ["Start task"], keys: { "Start task": "b" }, act() {} }, { labels: ["See cards"], keys: { "See cards": "o" }, act() {} });

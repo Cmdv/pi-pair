@@ -123,7 +123,7 @@ test("saved unused Plan overview opens its own file and closes, reopens and dele
 test("an eligible displayed Plan creates linked Work only after explicit setup", async (t) => {
 	const { h, plan } = await readyPreview(t), original = h.plan(), previous = h.record(), session = h.session;
 	h.state.editorText = "Keep this draft";
-	h.click("New work"); assert.match(h.text(), /New work/); assert.match(h.text(), /Work name/);
+	h.click("New work", true); assert.match(h.text(), /New work/); assert.match(h.text(), /Work name/);
 	assert.equal(owner(h), h.workId); assert.equal(h.session, session); assert.equal(Object.keys(h.snapshot().works).length, 1);
 	await h.pick("Continue to profile"); await h.pick("Continue to start"); await h.pick("Start work"); assert.match(h.text(), /Which Pi session/); await h.pick("Cancel"); await h.turn();
 	const linked = Object.values(h.snapshot().works).filter((work) => work.planId === plan.id);

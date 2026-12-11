@@ -1,8 +1,10 @@
 /** Retrying failed planning is deliberate, fresh and scoped to the saved destination. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { planTalk } from "../src/app/workspace/queries.ts";
 import { approved, writeTask } from "../src/core/plans/plan.ts";
 import { savePlan } from "./fixtures/records.ts";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
 
 const finished = { type: "text", text: "Saved the continuation." };
@@ -88,4 +90,62 @@ test("Manage Plan Leave returns Home without changing saved work or sending a re
 	h.key("m"); h.click("Leave Plan"); await h.turn();
 	assert.match(h.text(), /⇧P New plan\s+⇧W New work/); assert.match(h.nativeDock(), /Send to Pi/);
 	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, requests); assert.deepEqual(h.errors, []);
+});
+
+for (const [width, height] of [[80, 24], [100, 30]]) for (const outcome of ["ready", "zero", "stopped"] as const) test(`first idea → ${outcome} outline → Accept → displayed Work shortcut (${width}×${height})`, async t => {
+	let h = await harness(t, { seed: false });
+	const view = () => h.draw(width).map(stripTerminalSequences).join("\n");
+	const click = (label: string) => {
+		const rows = h.draw(width).map(stripTerminalSequences), y = rows.findLastIndex((row, i) => i >= 3 && row.includes(label));
+		assert.ok(y >= 0, `${label}:\n${rows.join("\n")}`);
+		h.mouse({ type: "click", button: "left", x: rows[y].indexOf(label) + 2, y, width, height });
+	};
+	const tasks = () => [[call("first-name", "pair_plan_write", { kind: "tasks", names: ["Coin flip"] })],
+		[call("first-draft", "pair_plan_write", { kind: "task", id: "1", text: "Print heads or tails for one coin flip.", brief: "## Done when\n\nPrint heads or tails once.", research: "Chosen in the idea picker." })],
+		[call("first-ready", "pair_plan_write", { kind: "ready" })]];
+	h.resize(height); view(); h.key(KEY.enter); assert.match(view(), /Create plan/);
+	h.key("Getting started"); h.key(KEY.tab);
+	h.key("Help me choose a small terminal utility, then draft one task for review. Do not implement it."); view();
+	const block = h.block("abort");
+	h.state.script = [[call("first-idea", "pair_ask", { questions: [{ label: "Idea", question: "Which idea?", options: ["Coin flip", "Word counter"] }] })],
+		...(outcome === "ready" ? tasks() : outcome === "zero" ? [[{ type: "text", text: "You chose Coin flip." }]] : [block.step])];
+	click("Create plan");
+	await until(() => /Which Pi session|Clarification waiting/.test(view()), "Plan session choice or idea picker");
+	if (view().includes("Which Pi session")) click("Keep current session");
+	await until(() => /Clarification waiting|Which idea\?/.test(view()), "the native idea picker").catch(error => { throw new Error(`${error.message}\n${view()}\n${JSON.stringify(h.errors)}`); }); h.key("?"); view();
+	click("Coin flip"); click("Submit answers");
+	if (outcome === "stopped") { await block.entered; await h.session.abort(); }
+	await until(() => !!h.result("first-idea") && !h.session.isStreaming, "idea response and outline outcome"); await h.turn();
+	const id = Object.keys(h.snapshot().plans)[0], record = () => h.snapshot().plans[id];
+	assert.match(planTalk(h.cwd, id).map(item => item.text).join("\n"), /Which idea\?[\s\S]*→ Coin flip/);
+	if (outcome !== "ready") {
+		assert.equal(record().initialOutline, "drafting"); assert.equal(record().tasks.length, 0);
+		assert.match(view(), /Turn idea into task/); assert.doesNotMatch(view(), /Ready to accept/);
+		const saved = structuredClone(record()); await h.close();
+		h = await harness(t, { reopen: { cwd: h.cwd, planId: id } }); h.resize(height); await h.command(`/pair:start ${id}`); view();
+		assert.deepEqual(record(), saved, "reading an unfinished outline neither retries nor changes the choice");
+		assert.equal(h.state.contracts.length, 0); h.state.script = tasks();
+		const retry = h.settledRequest("one explicit continuation", () => h.key("t"));
+		await h.turn(); if (view().includes("Which Pi session")) click("Keep current session");
+		await retry; await h.turn();
+		assert.equal(new Set(h.state.contracts.map(text => text.match(/^Pair request \d+/)?.[0])).size, 1);
+		assert.match(h.state.contracts[0], /Turn the chosen idea into one named draft task/);
+		assert.match(h.state.contracts[0], /→ Coin flip/); assert.match(h.state.contracts[0], /do not.*invent an answer/i);
+	}
+	assert.equal(record().initialOutline, "ready"); assert.deepEqual(record().tasks.map(task => task.name), ["Coin flip"]);
+	view(); click("1 Coin flip"); assert.match(view(), /Print heads or tails/); assert.equal(approved(record().tasks[0]), false);
+	h.key("a"); await h.turn(); assert.equal(approved(record().tasks[0]), true);
+	// Read the accepted instruction, scrolling only its centre pane if necessary.
+	for (let i = 0; i < 20 && !view().includes("None yet:"); i++) { h.key("\x1b[6~"); view(); }
+	assert.match(view(), /None yet: ⇧W New work/); assert.doesNotMatch(view(), /s starts a Work/);
+	h.key("s"); assert.match(view(), /Settings/); h.key(KEY.esc); view(); h.key("W");
+	assert.match(view(), /New work/); assert.match(view(), /Getting started/);
+	click("Continue to profile"); view(); click("Continue to start"); view();
+	h.state.script = [[{ type: "text", text: "We will build the selected coin flip." }]];
+	const started = h.settledRequest("start the chosen Work", () => click("Start work"));
+	await h.turn(); if (view().includes("Which Pi session")) click("Keep current session"); await started; await h.turn();
+	const work = Object.values(h.snapshot().works)[0]; assert.equal(work.planId, id);
+	assert.match(view(), /Work/); assert.match(h.state.contracts.at(-1)!, /Coin flip/);
+	for (const row of h.draw(width)) assert.equal(visibleWidth(row), width);
+	assert.deepEqual(h.errors, []);
 });

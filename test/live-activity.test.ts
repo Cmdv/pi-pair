@@ -365,9 +365,9 @@ test("real Pi retains whole-Plan failures alongside the native prompt loader bef
 		assert.equal(h.state.editorText, "Keep this unsent draft"); assert.equal(h.state.contracts.length, requests + 3, "reading details creates no model request");
 	} finally { gate.release(); finish.release(); await running; }
 	assert.equal(h.state.workingMessage, undefined); await until(() => !h.text().includes("read a.txt"), "activity closing");
-	assert.match(h.text(), /Details\s+Try again/); assert.doesNotMatch(h.text(), /╌╌ Activity/);
+	assert.match(h.text(), /Details\s+Turn idea into task/); assert.doesNotMatch(h.text(), /╌╌ Activity/);
 	h.key("d"); assert.match(h.text(), /ERROR line 0/, "the unfinished outline keeps its recovery details, not a stale tool banner"); h.click("Dismiss", true);
-	assert.doesNotMatch(h.text(), /Details\s+Try again/, "dismissing the latest error cannot reveal earlier errors");
+	assert.doesNotMatch(h.text(), /Details\s+Turn idea into task/, "dismissing the latest error cannot reveal earlier errors");
 	await until(() => !h.draw().map(stripTerminalSequences).join("\n").includes("╌"), "idle Activity borders fully disappear");
 	assert.equal(Object.keys(h.snapshot().works).length, 0, "Plan-only activity creates no Work or semantic history");
 	if (!h.text().includes("Context checked")) h.key("]"); // Pair Off resets the conversation fold.

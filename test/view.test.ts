@@ -24,7 +24,8 @@ test("the native prompt owns focus and destination cues, not the Pair footer", a
 			assert.ok(!h.draw(width).join("\n").includes(cue), "Pair does not duplicate prompt hints");
 		}
 	}
-	h.key("h"); h.key("f"); assert.match(h.text(), /Filter/); assert.match(h.text(), /New plan.*New work/);
+	h.key("h"); assert.match(h.text(), /Plan to decide; Work to start/); assert.match(h.text(), /New plan.*New work/);
+	h.key("P"); assert.match(h.text(), /Create plan/);
 	h.key(KEY.esc); h.key("s"); assert.match(h.text(), /Sections/);
 	assert.deepEqual(h.errors, []);
 });

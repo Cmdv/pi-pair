@@ -6,7 +6,7 @@ import { SPIN, W, fitTo, wrap, safeText, type Status } from "../../theme/paint.t
 import { paletteFor } from "../../theme/palette.ts";
 import { taskLabel } from "../../../app/requests/task-status.ts";
 import type { ActionPanel } from "../../components/action-panel.ts";
-import { Sheet, chips, section, statusText } from "../../components/sheet.ts";
+import { Sheet, chips, hot, section, statusText, NEW_WORK_KEY, NEW_WORK_HINT } from "../../components/sheet.ts";
 import { isOn, ownsView, planOf, subjectOf, showsItem, viewSnapshot, type Ctx, type Nav } from "../../shell/state.ts";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { openTalk } from "../../components/task-layout.ts";
@@ -136,7 +136,7 @@ function planFooter(c: Ctx, nav: Nav, sheet: Sheet): void {
 		"Manage Plan",
 	];
 	chips(left, sheet.fixed, labels, (label) => label === "Edit plan" ? (nav.go("plan", true, true), nav.openItem(entry)) : label === "Manage Plan" ? manage() : label === "New task" ? addTask() : label === "Change order" ? changeOrder(c, nav, plan) : nav.work(label),
-		{ pageBar: true, keys: { [create]: "W", "Edit plan": "e", "New task": "n", "Change order": "c", "Manage Plan": "m" }, plain: true });
+		{ pageBar: true, keys: { [create]: NEW_WORK_KEY, "Edit plan": "e", "New task": "n", "Change order": "c", "Manage Plan": "m" }, plain: true });
 }
 export const planTalk = (c: Pick<Ctx, "s">) => c.s.planChat ?? true;
 /** Project saved Plan discussion into a read-only conversation; this never changes the Pi session owner. */
@@ -215,7 +215,7 @@ function linkedWorks(c: Ctx, nav: Nav, sheet: Sheet, plan: Plan, task: Task, wid
 	const linked = (entry.project ? projectEntries(c.ctx.cwd, entry.project.id) : entries(c.ctx.cwd)).filter((work) => work.kind === "work" && work.planId === entry.id);
 	sheet.add(["", ` ${ruledHeading(c, "Works doing this task", Math.max(1, width - 1))}`]);
 	if (!linked.length) {
-		const text = plan.closed ? "None." : workable(plan) ? "None yet: s starts a Work from this Plan." : "None yet. A Work can start from this Plan once every task is accepted.";
+		const text = plan.closed ? "None." : workable(plan) ? `None yet: ${hot(c, NEW_WORK_HINT, 1, "dim")} starts a Work from this Plan.` : "None yet. A Work can start from this Plan once every task is accepted.";
 		sheet.add(wrap(p.fg("dim", text), Math.max(1, width - 2)).map((line) => ` ${line}`));
 		return;
 	}

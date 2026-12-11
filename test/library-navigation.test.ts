@@ -12,6 +12,8 @@ test("Home owns project choice and filtering; empty Plan/Work tabs do not open l
 	const h = await harness(t, { seed: false });
 	assert.doesNotMatch(h.text(), /Choose project/);
 	for (const key of ["p", "w"]) { h.key(key); assert.match(h.text().split("\n")[0], /\[Home\]/); assert.doesNotMatch(h.text(), /Status:|Learning:.*Any/); }
+	assert.match(h.text(), /Plan to decide; Work to start/);
+	await h.edit(storage => storage.createPlan({ title: "Filter fixture", goal: "Browse the saved list" })); h.draw();
 	h.key("f"); h.key("z"); assert.match(h.text(), /Filter/); assert.match(h.text(), /z/); assert.match(h.text(), /New plan.*New work/); h.key(KEY.esc);
 	h.click("New work"); assert.match(h.text(), /New work/); h.key(KEY.esc);
 	assert.deepEqual(h.errors, []); assert.equal(h.state.contracts.length, 0);
@@ -123,7 +125,7 @@ test("Home Manage changes a captured Work without adopting it; Shift+W opens New
 
 test("Home offers New plan (Shift+P), New work (Shift+W) and Settings (s) without creating anything", async (t) => {
 	const h = await harness(t); h.key("h");
-	assert.match(h.text(), /⇧P New plan\s+⇧W New work\s+\+ Help\s*\n/); assert.doesNotMatch(h.text(), /Leave Pair/);
+	assert.match(h.text(), /⇧P New plan\s+⇧W New work\s+\* Welcome\s+\+ Help\s*\n/); assert.doesNotMatch(h.text(), /Leave Pair/);
 	const before = h.snapshot();
 	for (const [key, title] of [["P", /╭─ New plan/], ["W", /╭─ New work/], ["\x1b[112;2u", /╭─ New plan/], ["\x1b[119;2u", /╭─ New work/], ["s", /╭─ Settings/]] as const) {
 		h.key(key); assert.match(h.text(), title); h.key(KEY.esc);

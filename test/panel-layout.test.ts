@@ -215,3 +215,73 @@ test("model interval scopes and the on-demand working-tree action stay bounded a
 	h.key(KEY.esc); await h.turn(); assert.deepEqual(h.record(), record); assert.deepEqual(h.snapshot().reviews, intervals);
 	assert.equal(h.state.contracts.length, turns); assert.deepEqual(h.errors, []);
 });
+
+test("empty Home centers its only action row under borderless art, omitting art on tiny screens", async t => {
+	const h = await harness(t, { seed: false }), before = structuredClone(h.snapshot());
+	for (const [width, height] of [[38, 12], [38, 24], [64, 22], [80, 24], [100, 30], [200, 40]]) {
+		h.resize(height); let rows = draw(h, width); bounded(rows, width, height);
+		const view = rows.join("\n"); assert.match(view, /⇧P New plan[\s\S]*⇧W New work/); assert.doesNotMatch(view, /Find a first task|Filter \[/);
+		assert.doesNotMatch(view, /Welcome to Pair|Pause motion|Resume motion|╭|╰/);
+		assert.equal((view.match(/⇧P New plan/g) ?? []).length, 1); assert.equal((view.match(/⇧W New work/g) ?? []).length, 1);
+		const question = rows.findIndex(row => row.includes("What would you like to work on?")); assert.ok(question >= 0);
+		const caption = rows[question].trim(), left = rows[question].indexOf(caption);
+		assert.ok(Math.abs(left - (width - caption.length) / 2) <= 0.5, "welcome centers in the whole viewport, not a narrower lane");
+		if (height >= 22 && width <= 160) {
+			const art = h.draw(width).slice(3, question); assert.ok(art.length > 0);
+			for (const row of art) assert.equal(visibleWidth(row), width, "the borderless canvas uses the full viewport");
+			assert.doesNotMatch(art.join(""), /\x1b\[48;/, "no painted art background");
+		}
+		assert.ok(rows.findIndex(row => row.includes("⇧W New work")) > question);
+		// A hit on the centered Work button still opens only the existing draft form.
+		const y = rows.findLastIndex(row => row.includes("⇧W New work"));
+		h.mouse({ type: "click", button: "left", x: rows[y].indexOf("⇧W New work") + 5, y, width, height });
+		rows = draw(h, width); assert.match(rows.join("\n"), /New work/); h.key(KEY.esc); h.draw(width);
+		assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0);
+	}
+	assert.deepEqual(h.errors, []);
+});
+
+test("the real Home plays the approved symbols without background queries, moving controls or hidden animation", async t => {
+	let queries = 0;
+	const h = await harness(t, { seed: false, extensions: [(pi) => { pi.on("session_start", (_event, ctx) => {
+		const setWidget = ctx.ui.setWidget.bind(ctx.ui);
+		ctx.ui.setWidget = (key, content, options) => {
+			if (typeof content !== "function") return setWidget(key, content, options);
+			if (key !== "pair-host") return setWidget(key, content, options);
+			return setWidget(key, (tui, theme) => {
+				tui.queryTerminalColors = () => { queries++; throw new Error("Home must not query terminal colors"); };
+				return content(tui, theme);
+			}, options);
+		};
+	}); }] });
+	h.resize(30); const before = structuredClone(h.snapshot()), first = h.draw(100);
+	const controls = first.findIndex(row => stripTerminalSequences(row).includes("⇧P New plan")); assert.ok(controls >= 0);
+	await new Promise(resolve => setTimeout(resolve, 600));
+	const shown = h.draw(100), question = shown.findIndex(row => stripTerminalSequences(row).includes("What would you like")), canvas = shown.slice(3, question);
+	bounded(shown, 100, 30); assert.equal(shown.findIndex(row => stripTerminalSequences(row).includes("⇧P New plan")), controls);
+	assert.match(canvas.join(""), /[⠂⠒⠲⠶⠷⠿⡿⣷⣿]/);
+	const colors = new Set(canvas.join("").match(/\x1b\[38;2;\d+;\d+;\d+m/g));
+	assert.equal(colors.size, 6); assert.ok(colors.has("\x1b[38;2;16;84;96m") && colors.has("\x1b[38;2;245;255;253m"), "the live dark Home spans deep teal to white highlights");
+	assert.doesNotMatch(canvas.join(""), /\x1b\[48;/);
+	h.key("+"); assert.match(draw(h, 100).join("\n"), /Help · Home/); await h.turn(); const quiet = h.state.renders;
+	await new Promise(resolve => setTimeout(resolve, 100)); assert.equal(h.state.renders, quiet, "help stops decorative repaint requests");
+	h.key(KEY.esc); const restored = h.draw(100);
+	assert.deepEqual(restored.slice(3, question), canvas, "returning from help continues the same scene, not a new opening");
+	for (const width of [80, 100, 200]) h.draw(width);
+	assert.equal(queries, 0, "no color query during first paint, animation or resize");
+	assert.deepEqual(h.snapshot(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+	await h.runtime.dispose(); const renders = h.state.renders;
+	await new Promise(resolve => setTimeout(resolve, 60)); assert.equal(h.state.renders, renders, "disposal stops animation requests");
+});
+
+for (const [width, height] of [[80, 24], [100, 30]]) test(`Plan keeps named tasks reachable before chat at ${width}×${height}`, async t => {
+	const h = await harness(t, { place: "plan" }), saved = structuredClone(h.snapshot()); h.resize(height);
+	const screen = () => draw(h, width).join("\n"), named = () => draw(h, width).map(row => row.split("┆")[0]).join("\n");
+	assert.match(named(), /Tasks/); assert.match(named(), /1 First/); assert.match(named(), /2 Second/);
+	h.key(KEY.down); assert.match(screen(), /Second/);
+	h.key("["); assert.doesNotMatch(named(), /Tasks/); assert.doesNotMatch(named(), /1 First/);
+	h.key("["); assert.match(named(), /1 First/); assert.match(named(), /2 Second/);
+	if (width === 80) { assert.ok(draw(h, width).some(row => row.trimEnd().endsWith("]"))); h.key("]"); assert.match(screen(), /Plan chat/); h.key(KEY.esc); }
+	for (const row of h.draw(width)) assert.equal(visibleWidth(row), width);
+	assert.deepEqual(h.snapshot(), saved); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
+});

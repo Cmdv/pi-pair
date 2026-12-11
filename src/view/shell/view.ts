@@ -16,6 +16,8 @@ import { contextTask } from "../../core/work/presentation.ts";
 import type { ProfileTarget } from "../pages/settings/profile.ts";
 import { planImpact } from "../../app/workspace-runtime.ts";
 import { reviewKey } from "../components/review/navigator.ts";
+import { leaveWelcome } from "../pages/home/pull.ts";
+import { advanceHomeMotion, homeFrameMs, releaseHomeArt } from "../pages/home/animation.ts";
 import { createPlanActions } from "../pages/plans/actions.ts";
 import { briefKey } from "../pages/plans/brief.ts";
 import { focusQuestions, planQuestionKey, questionsFocused } from "../pages/plans/questions.ts";
@@ -25,6 +27,7 @@ import type { PageActionHost } from "./action-host.ts";
 import { ENTRY, type PromptRequest, type Shell } from "../../app/session.ts";
 import { painter, safeText } from "../theme/paint.ts";
 import { isLabel, stateMark } from "../components/status.ts";
+import { NEW_WORK_KEY } from "../components/sheet.ts";
 import { pageColour } from "../theme/pages.ts";
 import { frame, atPage } from "./frame.ts";
 import { homeOf, unreadKey, TALK, type Home, type Place } from "../../app/requests/routing.ts";
@@ -49,7 +52,7 @@ import { readingOf, readingQuestion, readingTextKey, stepListKey, stepTextKey } 
 import { threadTitle } from "../pages/learning/reader.ts";
 import { referenceIds } from "../../core/learning/subjects.ts";
 import { findLesson, journeyFor, lessonOfCard, lessonsOf, stepOfCard } from "../../core/learning/lesson.ts";
-import { shortTaskName, workspaceColumns } from "../components/workspace-layout.ts";
+import { shortTaskName, workspaceColumns, tasksFoldedByDefault } from "../components/workspace-layout.ts";
 import { workPanel, workTaskRows } from "../components/task-layout.ts";
 import { cardsView, collectionFor, collectionOf, EARLIER, intervalPages, openReader, selectedPage } from "../pages/work/cards.ts";
 import { showTask, savedPlanConversation } from "../pages/plans/page.ts";
@@ -135,7 +138,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const view = c(), item = subjectOf(view);
 		if (!foreignWork(view) || s.previewProject?.projectId !== projectId || item?.kind !== "work" || item.id !== workId) throw new Error("The selected Work changed. Choose it again.");
 		openForeignWork(item);
-	}, repaint, p: painter(ctx!.ui.theme, !s.modal && !s.error, pageColour(s.place)), t: ctx!.ui.theme, s, w: width, h: s.place === "plan" ? last.h : undefined, shell, ctx: ctx!, permissions });
+	}, repaint, visibleFrame: false, p: painter(ctx!.ui.theme, !s.modal && !s.error, pageColour(s.place)), t: ctx!.ui.theme, s, w: width, h: s.place === "plan" ? last.h : undefined, shell, ctx: ctx!, permissions });
 	function redraw() {
 		try { return store.painting(redrawFrame); }
 		catch (error) { failed(error, false); try { tui?.requestRender(); } catch { /* Retired terminal. */ } }
@@ -229,6 +232,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			s.sel.settings = "section:1";
 			askModal({ kind: "settings", section: 1, controls: [], prompt: s.prompt, top: 0 }); toPrompt(false); return;
 		}
+		if (s.place === "home" && place !== "home") leaveWelcome(s);
 		if (place !== s.place) shell.unwatch();
 		if (place === "task" && !s.task) return;
 		if (s.previewProject?.kind !== (PARENT[place] ?? place)) s.previewProject = undefined;
@@ -1166,7 +1170,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				}
 				return askModal({ kind: "choice", helpTopic: plan ? undefined : "dialog:work-tasks", title: "Tasks", text: "", options: plan ? planOf(c()).tasks.map((task) => [`${task.id} · ${task.name}`, () => { showTask(c(), task.id); go("task"); }]) : workTaskRows(view, nav).map((row) => [row.name, row.act]) });
 			}
-			const key = steps ? "foldCards" : "foldTasks"; s[key] = !(s[key] ?? last.w < 96);
+			const key = steps ? "foldCards" : "foldTasks"; s[key] = !(s[key] ?? tasksFoldedByDefault(c()));
 		} else {
 			const key = plan ? "planChat" : s.place === "learn" ? "learnChat" : reading ? "readerChat" : "workPanel", cols = workspaceColumns(c(), true, s[key] ?? true, steps ? s.foldCards : s.foldTasks, listed);
 			if (!cols.side && !workspaceColumns(c(), true, true, steps ? s.foldCards : s.foldTasks, listed).side) {
@@ -1191,7 +1195,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function projectManager(project: GlobalProject, filter: string) {
 		const context = ctx!, active = store.activeProject(context.cwd), same = project.id === active?.projectId;
 		const back = () => chooseProjects("manage", filter, project.id);
-		const changed = (id: string) => { if (s.projectScope === id) s.projectScope = undefined; if (s.previewProject?.projectId === id) s.previewProject = undefined; redraw(); };
+		const changed = (id: string) => { if (s.projectScope === id) { leaveWelcome(s); s.projectScope = undefined; } if (s.previewProject?.projectId === id) s.previewProject = undefined; redraw(); };
 		askModal({ kind: "choice", title: `Manage ${project.root}`, text: `${project.plans} Plans · ${project.works} Work\n${same ? "This is the current project. Open Pair from another project to manage it." : "Editing keeps its saved data and ID. Deleting permanently removes its saved Plans and Work, not source files, Pi conversations or learning memory."}`,
 			options: [["Edit location", () => nav.type("New project directory", (path) => {
 				askModal({ kind: "choice", title: "Change project location?", text: `From: ${project.root}\nTo: ${path.trim()}\n\nThe project's saved Plans and Work keep their IDs. No source files are moved.`, options: [["Cancel", back], ["Save location", async () => {
@@ -1212,6 +1216,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		if (!items.some((item) => item.id === current)) items.unshift({ id: current, root: active?.project.root ?? ctx!.cwd, kind: active?.project.kind ?? "directory", plans: 0, works: 0 });
 		const visible = items.filter((item) => `${item.root}`.toLowerCase().includes(query.toLowerCase()));
 		askModal({ kind: "projects", title: "Choose project", items, current, tab, filter: { query, typing: false }, top: 0, rows: 10, done: (id) => {
+			leaveWelcome(s);
 			s.projectScope = id === current ? undefined : id; s.previewProject = undefined;
 			s.sel[s.place] = undefined; delete s.scroll[`${s.place}:main`];
 			go("home", true, true);
@@ -1365,6 +1370,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	};
 	function back(): boolean {
 		if (s.modal) { const modal = s.modal; if (modal.kind === "work-setup") { modal.cancel(); return true; } close(); return true; }
+		if (s.place === "home" && s.homeWelcome) { leaveWelcome(s); return true; }
 		shell.unwatch();
 		if (s.changes && !s.changes.passive && s.inPanel && !s.chatFocus) {
 			const { model } = s.changes;
@@ -1634,8 +1640,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			}
 			else if (matchesKey(data, Key.enter)) run(() => choose(s, nav, s.modalSel));
 		} else if (data === "a" && (s.place === "task" || s.place === "plan") && s.task && !wideTalkShown() && subjectOf(c())?.kind === "plan") run(approve);
-		else if ((data === "f" || data === "/") && listy(c())) nav.filter();
-		else if (s.place === "home" && data === "m") { const item = s.navRects.find((rect) => rect.id === s.sel.home)?.tree?.item; if (item) nav.manage(item); }
+		else if ((data === "f" || data === "/") && listy(c()) && s.navRects.some(rect => rect.id === "filter")) nav.filter();
+		else if (s.place === "home" && data === "m" && s.navRects.some(rect => rect.id === "filter")) { const item = s.navRects.find((rect) => rect.id === s.sel.home)?.tree?.item; if (item) nav.manage(item); }
+		// The pictured buttons have no hit targets during the pull, but explicit creation shortcuts still work.
+		else if (s.place === "home" && s.homeWelcome?.pull && key === "P") nav.newPlan();
+		else if (s.place === "home" && s.homeWelcome?.pull && key === NEW_WORK_KEY) nav.startWork();
 		else if (s.place === "talk" && data === "d") nav.toggle("pi-details");
 		else if (data === "k" && s.place === "learn" && readingOf(ownsView(c()) ? c() : presentWork(c())).selected?.kind === "try") nav.learningAction?.("Check my changes");
 		else if (data === "s") go("settings");
@@ -1674,7 +1683,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			// Each populated section is a Tab stop, using its first visible row after independent scrolling.
 			const sections = new Map<string | undefined, string>();
 			for (const rect of s.navRects) if (rect.tree && !sections.has(rect.scroll)) sections.set(rect.scroll, rect.id);
-			const areas = [...(s.navRects.some((rect) => rect.id === "project-scope") ? ["project-scope"] : []), "filter", "home:view", ...sections.values(), "a:New plan"], chosen = s.navRects.find((rect) => rect.id === s.sel.home);
+			const areas = [...["project-scope", "filter", "home:view"].filter(id => s.navRects.some(rect => rect.id === id)), ...sections.values(), ...(s.navRects.some(rect => rect.id === "a:New plan") ? ["a:New plan"] : [])], chosen = s.navRects.find((rect) => rect.id === s.sel.home);
 			const id = chosen?.tree ? sections.get(chosen.scroll) : chosen?.id.startsWith("a:") ? "a:New plan" : chosen?.id;
 			const at = Math.max(0, areas.indexOf(id ?? "")), by = matchesKey(data, "shift+tab") ? -1 : 1;
 			s.sel.home = areas[(at + by + areas.length) % areas.length]; s.reveal = true;
@@ -1689,6 +1698,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				: s.rects.find((r) => r.region === "page" && !r.mouseOnly && r.id === s.sel[s.place]);
 			if (rect?.reading && matchesKey(data, Key.tab)) move(s, "down", true);
 			else if (rect) run(() => activate(rect, matchesKey(data, Key.tab)));
+		}
+		else if (s.place === "home" && (matchesKey(data, "*") || matchesKey(data, "shift+*") || matchesKey(data, "shift+8"))) {
+			if (s.homeWelcome) leaveWelcome(s);
+			else run(() => activate(s.rects.find(r => r.id === "utility:home-toggle")));
 		}
 		else if (key.length === 1) {
 			const option = s.navRects.find((r) => r.key === key || key === "!" && r.id === "activity:error");
@@ -1904,6 +1917,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		}
 	}
 	function renderFrame(width: number) {
+		if (s.homeMotion) s.homeMotion.visible = false;
 		if (!ctx || !tui) return [];
 		if (!online()) return offlineFrame(width);
 		last = { w: width, h: rows() };
@@ -1959,7 +1973,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		return start(ctx!).then(reveal);
 	}
 	function hide() { s.help = undefined; shell.unwatch(); cancelSavedFiles?.(); ctx?.ui.setStatus("pair-return", "Pair hidden · Ctrl+Alt+/ returns to Pair"); closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); for (const controller of textInputs.keys()) controller.abort(); shell.on = false; s.learnChat = undefined; s.workPanel = undefined; s.readerChat = undefined; s.wideTalk = undefined; s.inPanel = false; s.foldCards = undefined; s.planChat = undefined; s.foldTasks = undefined; prompt?.native(); hideScrollbars(s); if (online()) shell.persist(); toPrompt(false); handle?.setHidden(true); sync(ctx!); redraw(); }
-	function dispose() { s.help = undefined; lastLines = []; shell.unwatch(); cancelSavedFiles?.(); afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (workingMessage) ctx?.ui.setWorkingMessage(undefined); workingMessage = undefined; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
+	function dispose() { releaseHomeArt(); s.help = undefined; lastLines = []; shell.unwatch(); cancelSavedFiles?.(); afterStop = undefined; closeChanges(); if (s.modal?.kind === "review" || s.modal?.kind === "choice" && s.modal.toolError !== undefined) close(false); rendered = undefined; if (workingMessage) ctx?.ui.setWorkingMessage(undefined); workingMessage = undefined; invalidateConversation(s); selection?.dispose(); selection = undefined; hideScrollbars(s); for (const controller of textInputs.keys()) controller.abort(); unsub?.(); unsub = undefined; restoreMouse?.(); restoreMouse = undefined; restoreLayout?.(); restoreLayout = undefined; restoreChat?.(); restoreChat = undefined; const themed = theme; theme = undefined; themed?.refresh(false); prompt?.dispose(); prompt = undefined; handle?.hide(); handle = undefined; if (timer) clearInterval(timer); timer = undefined; s.ask?.cancel?.(); tui = undefined; focusConnection = undefined; reportedNavigation = undefined; }
 	let cancelSavedFiles: (() => void) | undefined;
 	shell.confirmSavedFiles = (paths, signal, reported) => new Promise((resolve, reject) => {
 		if (!ctx || !shell.on || !online() || signal.aborted) { resolve(false); return; }
@@ -2083,15 +2097,24 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			return input(data) ? { consume: true } : undefined;
 		};
 		unsub = next.ui.onTerminalInput((data) => { try { return terminalInput(data); } catch (error) { failed(error); return { consume: true }; } });
-		let pulse = Date.now(), lastDriveCheck = pulse;
+		let pulse = Date.now(), lastDriveCheck = pulse, lastHomeTick = pulse, homeElapsed = 0;
+		let homeOwner: State["homeMotion"];
 		timer = setInterval(() => {
+			const now = Date.now(), elapsed = now - lastHomeTick; lastHomeTick = now;
 			// An idle page (or pending permission) still notices disconnect/reconnect without input.
-			if (Date.now() - lastDriveCheck >= 1000) { lastDriveCheck = Date.now(); online(); }
+			if (now - lastDriveCheck >= 1000) { lastDriveCheck = now; online(); }
 			// Pi's foreground dialog/loader owns repainting; don't invalidate its static underlay.
-			if (foreign) return;
-			const now = Date.now(), tick = now - pulse >= 120;
+			if (foreign) { homeElapsed = 0; return; }
+			const tick = now - pulse >= 120;
 			if (tick) { s.frame++; pulse = now; }
+			// Start after the first visible picture, excluding cold geometry preparation.
+			const homeAdvanced = s.homeMotion === homeOwner && !permissions.count && advanceHomeMotion(s, elapsed, foreground());
+			homeOwner = s.homeMotion;
+			homeElapsed = homeAdvanced ? homeElapsed + Math.min(200, Math.max(0, elapsed)) : 0;
+			const cadence = homeFrameMs(s), homeChanged = homeAdvanced && homeElapsed >= cadence;
+			if (homeChanged) homeElapsed %= cadence; // Keep the remainder; don't round both cadence and scene time.
 			if (shell.on && (activityAnimating(s) || tick && (shell.runs.serving?.open || shell.runs.pending.length))) redraw();
+			else if (shell.on && homeChanged) tui?.requestRender(); // No review validation/focus/theme work for decoration alone.
 		}, 16); timer.unref();
 		redraw();
 	}

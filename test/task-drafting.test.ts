@@ -139,9 +139,9 @@ test("an interrupted zero-task outline stays visibly pending and can resume", as
 	} finally { await h.session.abort(); await h.turn(); }
 	const id = Object.values(h.snapshot().plans).find((plan) => plan.title === "Zero plan")!.id;
 	assert.equal(h.snapshot().plans[id].initialOutline, "drafting"); assert.deepEqual(h.snapshot().plans[id].tasks, []);
-	await until(() => h.text().includes("Outline didn't finish"), "settled outline warning"); assert.match(h.text(), /Details\s+Try again/); assert.doesNotMatch(h.text(), /╌╌ Activity/);
+	await until(() => h.text().includes("No task saved yet"), "settled outline warning"); assert.match(h.text(), /Details\s+Turn idea into task/); assert.doesNotMatch(h.text(), /╌╌ Activity/);
 	h.key("d"); assert.match(h.text(), /stopped before it finished/); assert.match(h.text(), /Saved: 0 tasks/);
-	h.click("Dismiss", true); assert.doesNotMatch(h.text(), /Outline didn't finish/);
+	h.click("Dismiss", true); assert.doesNotMatch(h.text(), /No task saved yet/);
 	assert.equal(h.snapshot().plans[id].initialOutline, "drafting", "dismissing feedback cannot mark a Plan ready");
 	await h.say("Continue with tasks", [call("new-names", "pair_plan_write", { kind: "tasks", names: ["First"] })], [call("new-text", "pair_plan_write", { kind: "task", id: "1", text: "Build the first part" })], [call("finish-set", "pair_plan_write", { kind: "ready" })]);
 	assert.equal(h.result("finish-set")?.isError, false); assert.equal(h.snapshot().plans[id].initialOutline, "ready");

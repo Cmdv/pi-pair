@@ -64,7 +64,7 @@ test("Choose/Manage tabs share a project list; the standalone switch action is g
 	other.acquire(); try { await other.createWork({ title: "Other" }); } finally { await other.release(); }
 	await h.edit((storage) => storage.createWork({ title: "Here" }));
 	h.key("h"); assert.doesNotMatch(h.text(), /Switch project…/);
-	h.key(KEY.up); h.key(KEY.up); h.key(KEY.enter); assert.match(h.text(), /All projects/);
+	h.key(KEY.tab); h.key(KEY.enter); assert.match(h.text(), /All projects/);
 	h.click("Manage"); assert.doesNotMatch(h.text(), /All projects/);
 	h.click("○ Choose"); assert.match(h.text(), /All projects/);
 	h.key(KEY.right); assert.match(h.text(), /Manage/); assert.doesNotMatch(h.text(), /All projects/);
