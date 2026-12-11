@@ -103,7 +103,7 @@ export function modalCard(c: Ctx, width: number, maxH: number, nav: Nav): Sheet 
 		if (m.choices?.length) {
 			choiceCards({ ...c, w: width - 3 }, sheet, m.choices.map((choice, i) => ({ id: `opt:${i}`, label: choice.label, verbatim: choice.verbatim, selected: choice.selected, focused: s.modalSel === i })), 1);
 			sheet.add([""]);
-			sheet.fixed = dialogRow(c, m.options.map(([label]) => label), s.modalSel, width - 2, m.disabled, m.choices.length);
+			sheet.fixed = dialogRow(c, m.options.map(([label]) => label), s.modalSel, width - 2, m.disabled, m.choices.length, m.confirmSelection);
 		} else {
 			const labels = m.options.map(([label, , verbatim]) => verbatim ? { verbatim: label } : label), actions = dialogRow(c, labels, s.modalSel, width - 2, m.disabled);
 			if (actions.lines.length > Math.max(1, maxH - 5) && labels.at(-1) === "Cancel") {
@@ -125,7 +125,12 @@ export function choose(s: State, nav: Nav, i: number) {
 	if (m.kind === "settings") { const control = m.controls[i]; if (control) { s.sel.settings = control.id; s.modalSel = i; return control.act?.(); } return; }
 	if (m.kind === "choice") {
 		const choice = m.choices?.[i];
-		if (choice) { choice.selected = !choice.selected; choice.set(choice.selected); return; }
+		if (choice) {
+			choice.selected = !choice.selected; choice.set(choice.selected);
+			const confirm = choice.selected && m.confirmSelection && !m.disabled?.includes(m.confirmSelection) ? m.options.findIndex(([label]) => label === m.confirmSelection) : -1;
+			if (confirm >= 0) { s.modalSel = m.choices!.length + confirm; s.reveal = true; }
+			return;
+		}
 		const option = m.options[i - (m.choices?.length ?? 0)];
 		if (option && !m.disabled?.includes(option[0])) {
 			// Keep the menu alive while its confirmation captures Back/Cancel's exact parent.

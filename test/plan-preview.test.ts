@@ -160,6 +160,15 @@ test("used Plan overview actions act on the displayed Plan or explain unavailabl
 	assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 
+test("finishing the current Plan releases its session without discarding the draft or Plan", async t => {
+	const h = await harness(t, { place: "plan" }), tasks = h.plan().tasks, session = h.session;
+	assert.equal(owner(h), h.planId); h.state.editorText = "Keep this draft";
+	h.key("m"); h.click("Finish"); await h.pick("Finish Plan");
+	assert.equal(h.plan().closed, true); assert.deepEqual(h.plan().tasks, tasks); assert.equal(owner(h), undefined);
+	h.key("h"); assert.match(h.text(), /Finished/); assert.doesNotMatch(h.text(), /\[Current\]/);
+	assert.equal(h.session, session); assert.equal(h.state.editorText, "Keep this draft"); assert.deepEqual(h.errors, []);
+});
+
 test("Plan Manage shares lifecycle controls, preserves linked Works and refuses their deletion", async (t) => {
 	const h = await harness(t), session = h.session, original = h.record(), contracts = h.state.contracts.length;
 	const [other, finished] = await h.edit(async (storage) => {

@@ -11,6 +11,8 @@ import { filterOf, isOn, type Ctx, type Nav, type HomeView } from "../shell/stat
 import type { Place } from "../../app/requests/routing.ts";
 import { basename } from "node:path";
 
+/** Older sessions (or another Pi instance) may still point at an item that is no longer open. */
+export const currentItem = (item: Entry, subject: string | undefined, projectId: string | undefined) => item.open && item.id === subject && (!item.project || item.project.id === projectId);
 export const label = (item: Entry) => item.kind === "plan" ? "Plan" : "Work";
 export const learningBadge = (item: Entry) => item.kind !== "work" ? "" : item.learning ? "Learning" : item.hasPath ? "Learning off" : "";
 export const relationship = (item: Entry) => item.planId ? `Plan: ${item.planTitle}` : "No plan";
@@ -19,11 +21,11 @@ export const matching = (items: Entry[], query: string) => items.filter((item) =
 export const redKey = (c: Ctx, key: string) => c.p.active ? c.p.bold(c.p.fg("key", key)) : c.p.fg("dim", key);
 /** Home, collections and dialogs share aligned rows; their headings decide which labels are redundant. */
 export function itemRow(c: Ctx, item: Entry, w: number, indent = 0, options: { focused?: boolean; index?: number; showKind?: boolean; showProject?: boolean } = {}) {
-	const { p } = c, active = activeProject(c.ctx.cwd), foreign = !!item.project && item.project.id !== active?.projectId;
+	const { p } = c, active = activeProject(c.ctx.cwd);
 	const project = basename(item.project?.root ?? active?.project.root ?? c.ctx.cwd), width = Math.max(1, w - indent), room = Math.max(0, width - 3);
 	const focused = options.focused ?? isOn(c, item.project ? `${item.project.id}:${item.id}` : item.id);
 	const title = p.bold(p.fg("text", safeText(item.title)));
-	const badge = !foreign && item.id === c.shell.subject ? p.bold(p.fg("accent", "Current")) : "";
+	const badge = currentItem(item, c.shell.subject, active?.projectId) ? p.bold(p.fg("accent", "Current")) : "";
 	// Widths depend on the viewport and collection, never a row's title or whether its badge is empty.
 	const kindWidth = options.showKind !== false && width >= 48 ? 4 : 0;
 	const projectWidth = options.showProject !== false ? Math.min(16, Math.floor(room * (width < 62 ? .24 : .16))) : 0;
@@ -46,11 +48,11 @@ export function itemRow(c: Ctx, item: Entry, w: number, indent = 0, options: { f
 }
 export function addItem(c: Ctx, sheet: Sheet, nav: Nav, item: Entry, w: number, from?: Place) {
 	const key = item.project ? `${item.project.id}:${item.id}` : item.id;
-	const current = !item.project || item.project.id === activeProjectId(c);
+	const current = currentItem(item, c.shell.subject, item.project && activeProjectId(c));
 	const { p } = c, lines = (text: string, tone: "text" | "muted" | "accent" | "warning" = "muted") => wrap(p.fg(tone, safeText(text)), Math.max(1, w - 4)).map((line) => `   ${line}`);
 	if (item.kind === "work" && from === "work") {
 		const width = Math.max(1, w - 3), title = p.bold(p.fg(item.open ? "text" : "muted", safeText(item.title)));
-		const session = current && item.id === c.shell.subject ? p.bold(p.fg("accent", "Current")) : "";
+		const session = current ? p.bold(p.fg("accent", "Current")) : "";
 		const titleWidth = Math.min(W(title), Math.max(8, Math.floor(width / 2)));
 		const badge = session;
 		const detailWidth = Math.max(0, width - titleWidth - 2 - (badge ? W(badge) + 3 : 0));
@@ -63,7 +65,7 @@ export function addItem(c: Ctx, sheet: Sheet, nav: Nav, item: Entry, w: number, 
 	sheet.add([...wrap(p.bold(p.fg(item.open ? "text" : "muted", safeText(item.title))), Math.max(1, w - 4)).map((line, i) => `${i ? "  " : bar(c, key)} ${line}`),
 		...lines([item.project ? basename(item.project.root) : "", item.kind === "plan" ? `${item.open ? "" : "Finished · "}${item.note}` : [workStateWord(item.status ?? ""), learningBadge(item)].filter(Boolean).join(" · ")].filter(Boolean).join(" · ")),
 		...(item.kind === "work" ? lines(relationship(item)) : []),
-		...(current && item.id === c.shell.subject ? lines("Current", "accent").map((line) => p.bold(line)) : [])], key, () => nav.pick(item, from));
+		...(current ? lines("Current", "accent").map((line) => p.bold(line)) : [])], key, () => nav.pick(item, from));
 	sheet.add([""]);
 }
 const activeProjectId = (c: Ctx) => activeProject(c.ctx.cwd)?.projectId;
@@ -174,7 +176,7 @@ function progressCell(c: Ctx, item: Entry): string {
 function homeRow(c: Ctx, group: HomeGroup, w: number, all: Entry[], query: string, child?: { last: boolean }): string {
 	const { item } = group, { p } = c, cols = homeColumns(w), focused = isOn(c, entryKey(item)), mark = focused ? p.fg("controlFocus", "▌") : " ";
 	const inside = !child && group.children.some((work) => entryKey(work) === c.s.sel.home);
-	const current = (!item.project || item.project.id === activeProjectId(c)) && c.shell.subject === item.id;
+	const current = currentItem(item, c.shell.subject, item.project && activeProjectId(c));
 	const nameW = cols.name - (child ? 2 : 0), tone = !item.open || group.dim ? "muted" : "text";
 	const title = truncateToWidth(safeText(`${c.s.projectScope === "all" ? `${basename(item.project?.root ?? c.ctx.cwd)} · ` : ""}${item.title}`), nameW, "…");
 	const name = marked(p, title, query, (text) => focused ? p.bold(p.fg(tone, text)) : p.fg(tone, text));

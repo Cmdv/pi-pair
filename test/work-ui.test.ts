@@ -332,7 +332,7 @@ for (const kind of ["outlined", "linked"] as const) test(`${kind} Work offers pa
 	const turns = h.state.contracts.length; h.key("f"); await h.turn();
 	assert.equal(record().status, "finished"); assert.doesNotMatch(h.text(), /Finish anyway|Finish the work from Manage Work/);
 	if (kind === "linked") { assert.match(h.text(), /Finish anything else/); h.key(KEY.esc); }
-	h.key("m"); h.key(KEY.right); h.key(KEY.enter); await h.turn();
+	h.key("m"); assert.match(h.text(), /▏reopen\s+delete…/); h.key(KEY.enter); await h.turn();
 	assert.equal(record().status, "open"); assert.deepEqual(record().completedTasks, ["1", "2"]);
 	assert.match(footer(), /finish work/); assert.equal(h.state.contracts.length, turns); assert.deepEqual(h.errors, []);
 });

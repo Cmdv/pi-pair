@@ -52,7 +52,7 @@ export type Modal = (Ask
 	| { kind: "plan-brief"; planId: string; taskId: string; tab: 0 | 1 }
 	| import("../pages/work/setup.ts").WorkSetup
 	| import("../components/review/navigator.ts").Review
-	| { kind: "choice"; title: string; text: string; diff?: string; reading?: boolean; displayedReplies?: Home[]; toolError?: string; disabled?: string[]; choices?: { label: string; verbatim?: boolean; selected: boolean; set(selected: boolean): void }[]; options: [string, () => unknown, "verbatim"?][]; close?: () => void; closeOnChoose?: boolean; anchor?: string; selected?: number; dialog?: import("../components/scoped-dialog.ts").ScopedDialog; returnChoice?: { modal: Modal; selected: number; top: number } }
+	| { kind: "choice"; title: string; text: string; diff?: string; reading?: boolean; displayedReplies?: Home[]; toolError?: string; disabled?: string[]; confirmSelection?: string; choices?: { label: string; verbatim?: boolean; selected: boolean; set(selected: boolean): void }[]; options: [string, () => unknown, "verbatim"?][]; close?: () => void; closeOnChoose?: boolean; anchor?: string; selected?: number; dialog?: import("../components/scoped-dialog.ts").ScopedDialog; returnChoice?: { modal: Modal; selected: number; top: number } }
 	| { kind: "grade"; title: string; question: string; options: { id: string; text: string }[]; selected?: string; submit: (choice: string) => unknown }
 	| { kind: "list"; title: string; items: Entry[]; filter: Filter; top: number; rows: number; from?: Place }
 	| { kind: "rules"; title: string; items: import("../../permissions/config/store.ts").PermissionRule[]; filter: Filter; top: number; rows: number; done: (rule: import("../../permissions/config/store.ts").PermissionRule) => unknown }

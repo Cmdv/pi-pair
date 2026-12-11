@@ -8,7 +8,7 @@ import { homePlanHelp } from "./home-plans.ts";
 import { workFacts, type WorkFacts } from "./work-context.ts";
 import { workLearnHelp } from "./work-learn.ts";
 import type { WorkSetup } from "../pages/work/setup.ts";
-import { homeCount, homeGroups, HOME_VIEWS } from "../components/library.ts";
+import { currentItem, homeCount, homeGroups, HOME_VIEWS } from "../components/library.ts";
 import { dialogContext, type DialogFacts } from "./dialog-context.ts";
 import { dialogHelp } from "./dialogs.ts";
 import { helpExamples, type HelpExample } from "./examples.ts";
@@ -76,7 +76,7 @@ export function helpContext(c: Pick<Ctx, "s" | "ctx" | "shell"> & Partial<Pick<C
 		...(dialog?.kind === "plan-brief" ? { briefTab: dialog.tab } : {}),
 		...(homeItems && groups ? { home: { total: homeItems.length, shown: homeCount(groups), filter, views: HOME_VIEWS.filter(name => s.homeView?.[name] !== false),
 			plans: listed!.some(item => item.kind === "plan"), works: listed!.some(item => item.kind === "work"), linked: rows!.some(group => group.children.length > 0),
-			current: listed!.some(item => item.id === c.shell.entry(c.ctx.cwd)?.id && (!item.project || item.project.id === active?.projectId)),
+			current: listed!.some(item => currentItem(item, c.shell.entry(c.ctx.cwd)?.id, active?.projectId)),
 			chooseProject: globalProjects(c.ctx.cwd).some(project => project.root !== (active?.project.root ?? c.ctx.cwd)), otherProjects: s.projectScope === "all" || !!scope && scope.id !== active?.projectId } } : {}),
 		...(plan ? { plan: { taskCount: plan.tasks.length, acceptedCount: plan.tasks.filter(approved).length, ready: workable(plan), drafting: !initialOutlineReady(plan), closed: !!plan.closed,
 			linkedWorks: Object.values(data!.works).filter(work => work.planId === item!.id).length,

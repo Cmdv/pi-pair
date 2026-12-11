@@ -185,7 +185,10 @@ do not create a code-review interval.
 
 - Choose **Complete task** when you accept that task's work in this Work.
 - Choose **Finish Work** when you are done with the Work. It may offer separate
-  choices to finish its Plan or other Works; cancelling those leaves this Work finished.
+  choices to finish its Plan or other Works. Enter selects a choice and focuses the green
+  **finish** button. Press Enter again to confirm, or Esc to leave everything else unchanged.
+  Nothing is deleted. Finishing the current Work or Plan clears its **[Current]** badge
+  and releases it from this Pi session without closing the conversation.
 - Finishing a Plan does not finish its Works, and completing one Work does not
   complete another's tasks. Reopen finished Work before further implementation.
 

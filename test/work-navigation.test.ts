@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { backgroundAnsi, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { call, harness, KEY, until } from "./fixtures/shell.ts";
+import { paletteFor } from "../src/view/theme/palette.ts";
 import { freezeAppend } from "../src/core/plans/append.ts";
 import { move } from "../src/view/shell/navigation.ts";
 import type { Rect, State } from "../src/view/shell/state.ts";
@@ -94,8 +95,17 @@ for (const choice of ["keep", "escape", "close"] as const) test(`Finish work off
 	assert.doesNotMatch(text, /canonical|open · active|Close Plan|captured/); assert.ok(!text.includes(sibling.id)); assert.ok(!text.includes(h.workId));
 	assert.equal(h.record().status, "finished"); assert.equal(!!h.plan().closed, false);
 	if (choice === "keep") await h.pick("Cancel", true); else if (choice === "escape") h.key(KEY.esc);
-	else { await h.pick(`finish plan “${h.plan().title}”`); await h.pick("Finish", true); }
+	else {
+		const readyFill = backgroundAnsi(paletteFor(h.theme).ready.bg, h.theme.getColorMode());
+		const footer = () => h.draw().find(row => /finish\s+cancel/.test(stripTerminalSequences(row)))!;
+		assert.match(h.text(), /▏○ finish plan/); assert.ok(!footer().includes(readyFill)); h.key(KEY.enter);
+		assert.match(h.text(), /● finish plan/); assert.match(stripTerminalSequences(footer()), /▏finish\s+cancel/); assert.ok(footer().includes(readyFill));
+		assert.ok(!h.plan().closed, "selecting a row focuses Finish without confirming it"); h.key(KEY.enter);
+	}
 	await h.turn(); assert.equal(!!h.plan().closed, choice === "close"); assert.equal(h.record().status, "finished"); assert.deepEqual(h.snapshot().works[sibling.id], sibling);
+	const binding = h.session.sessionManager.getBranch().findLast(entry => entry.type === "custom" && entry.customType === "pi-pair");
+	assert.equal(binding?.type === "custom" && (binding.data as { subject?: string }).subject, undefined);
+	h.key("h"); assert.doesNotMatch(h.text(), /\[Current\]/);
 	assert.equal(h.record().completedTasks, undefined); assert.deepEqual(h.errors, []);
 });
 

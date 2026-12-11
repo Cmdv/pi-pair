@@ -222,6 +222,11 @@ for (const appearance of ["dark", "light"] as const) test(`Home rows use the rul
 		assert.equal(colourAt(row("Open plan"), "1 Work open"), pi("muted"));
 		// Finished keeps a quiet word beside a green tick.
 		for (const name of ["Closed plan", "Done work"]) { assert.equal(colourAt(row(name), "✓"), pi("success"), name); assert.equal(colourAt(row(name), "Finished"), pi("dim"), name); }
+		// A stale session pointer (e.g. another instance finished the item) must not put Current back on an archived row.
+		for (const kind of ["work", "plan"] as const) {
+			const closed = homeLibrary(c, {} as Nav, [item("current", { kind, open: false })], 120);
+			assert.doesNotMatch(stripTerminalSequences(closed.lines.join("\n")), /\[Current\]/);
+		}
 		// Pi's own Work shows its live state, in the task rows' words and colours, beside [Current]; other open Works are paused.
 		assert.equal(colourAt(row("Live work"), "Running"), fg(palette.pages.work)); assert.equal(colourAt(row("Live work"), "[Current]"), pi("accent"));
 		assert.equal(colourAt(row("Waiting work"), "● Paused"), fg(palette.paused), "Paused is a dim yellow, apart from white names and amber states");

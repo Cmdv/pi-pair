@@ -485,6 +485,16 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			}
 		} else if (goal) await send(goal, { key: "work", place: "work", label: `Work · ${record.title}` }, undefined, { subject: item.id });
 	}
+	/** Finish the captured items before releasing their owner. Browsing a finished item stays passive. */
+	async function finishItems(ids: readonly string[], save: () => Promise<unknown>) {
+		const current = ctx!, generation = shell.generation, owner = shell.subject;
+		const release = !!owner && ids.includes(owner);
+		if (release) shell.requireIdle(current);
+		await save();
+		if (ctx !== current || generation !== shell.generation || shell.subject !== owner) return false;
+		if (release) { await shell.retarget(current); sync(current); redraw(); }
+		return true;
+	}
 	function offerClosePlan(chosen?: string) {
 		const cwd = ctx!.cwd, generation = shell.generation, state = store.snapshot(cwd), subject = shell.subject;
 		const planId = chosen ?? (subject && (state?.plans[subject] ? subject : state?.works[subject]?.planId)), plan = planId && state?.plans[planId];
@@ -492,7 +502,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		const impact = planImpact(state!, plan.id), linked = Object.values(state!.works).filter((work) => work.planId === plan.id);
 		askModal({ kind: "choice", title: "Finish the Plan?", text: `Finish “${plan.title}” without finishing its Works. The Plan's tasks stay saved. Each Work keeps its completed tasks and learning progress and can carry on.\nLinked Works stay unchanged:\n${linked.map((work) => `- ${work.title}`).join("\n") || "None."}`, options: [["Cancel", () => {}], ["Finish", async () => {
 			if (ctx!.cwd !== cwd || generation !== shell.generation || subjectOf(c())?.id !== plan.id) throw new Error("The current item or displayed Plan changed during confirmation; ask again.");
-			await shell.runtime(cwd).closePlan({ planId: plan.id, revision: plan.revision }, true, impact);
+			await finishItems([plan.id], () => shell.runtime(cwd).closePlan({ planId: plan.id, revision: plan.revision }, true, impact));
 		}]] });
 	}
 	function offerFinishClosures(workId: string) {
@@ -508,7 +518,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			const apply = async () => {
 				if (ctx!.cwd !== cwd || shell.generation !== generation || subjectOf(c())?.id !== workId || foreignWork(c())) throw new Error("The current item or displayed Work changed; review a fresh choice.");
 				shell.requireIdle(ctx!);
-				await shell.runtime(cwd).closeLinked({ planId: plan.id, revision: plan.revision }, chosen.map((work) => ({ workId: work.id, revision: work.revision })), closePlan, impact);
+				await finishItems([...selected, ...(closePlan ? [plan.id] : [])], () => shell.runtime(cwd).closeLinked({ planId: plan.id, revision: plan.revision }, chosen.map((work) => ({ workId: work.id, revision: work.revision })), closePlan, impact));
 			};
 			if (!open.length) return apply();
 			const planChoice = `Plan “${plan.title}”: ${closePlan ? "finish" : "leave unchanged"}.`;
@@ -519,8 +529,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			return undefined;
 		};
 		const modal: Extract<Modal, { kind: "choice" }> = { kind: "choice", title: "Finish anything else?",
-			text: `“${current.title}” is finished. Optionally finish the Plan or other Works below. Choose any, then Finish. Other Works may still have tasks to do; you'll see their names before finishing. Finishing a Work stops model work running or waiting there. Cancel leaves everything else unchanged and keeps this Work finished.`,
-			choices: [], disabled: ["Finish"], options: [["Finish", finishSelected], ["Cancel", () => {}]] };
+			text: `“${current.title}” is finished. Nothing is deleted. Select any Plan or Works to finish, then confirm with Finish. Other Works may still have tasks to do; you'll see their names before finishing. Finishing a Work stops model work running or waiting there. Cancel leaves everything else unchanged and keeps this Work finished.`,
+			choices: [], confirmSelection: "Finish", disabled: ["Finish"], options: [["Finish", finishSelected], ["Cancel", () => {}]] };
 		const update = () => { modal.disabled = selected.size || closePlan ? [] : ["Finish"]; };
 		if (!plan.closed) modal.choices!.push({ label: `finish plan “${plan.title}”`, verbatim: true, selected: false, set(value) { closePlan = value; update(); } });
 		for (const work of linked.filter((work) => work.status !== "finished")) modal.choices!.push({ label: `finish work “${work.title}”`, verbatim: true, selected: false,
@@ -994,7 +1004,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		return answer(ids, at);
 	}
 	const { reviews, review, workingTree, refreshChanges, closeChanges, resetIntervalScroll } = createReviewActions(actionHost);
-	const { work, workCard, showPlanFile } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, offerFinishClosures, back, workOverview, openWorkTask, visit, review, async leaveWork(id) {
+	const { work, workCard, showPlanFile } = createWorkActions(actionHost, { pick, setupWork, deleteItem, offerClosePlan, finishItems, offerFinishClosures, back, workOverview, openWorkTask, visit, review, async leaveWork(id) {
 		if (shell.subject !== id) throw new Error("You can only leave the current item.");
 		await shell.retarget(ctx!);
 		closeChanges(); s = fresh(); go("home"); sync(ctx!);
@@ -1321,8 +1331,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			if (action === "Delete") return deleteItem(item);
 			const apply = async () => {
 				guard();
-				if (workRecord) await shell.runtime(cwd).controlWork({ workId: item.id, revision: record.revision }, { status: action === "Reopen" ? "open" : "finished" }, guard);
-				else await shell.runtime(cwd).closePlan({ planId: item.id, revision: record.revision }, action !== "Reopen", impact);
+				const save = () => workRecord ? shell.runtime(cwd).controlWork({ workId: item.id, revision: record.revision }, { status: action === "Reopen" ? "open" : "finished" }, guard)
+					: shell.runtime(cwd).closePlan({ planId: item.id, revision: record.revision }, action !== "Reopen", impact);
+				if (action === "Finish") await finishItems([item.id], save); else await save();
 			};
 			if (action === "Finish" && warning) askModal({ kind: "choice", title: `Finish “${item.title}”?`, text: `${warning}\nFinish anyway?`, options: [["Finish", apply], ["Cancel", () => {}]] });
 			else await apply();
