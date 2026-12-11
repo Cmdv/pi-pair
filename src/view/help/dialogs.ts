@@ -13,7 +13,7 @@ function profile(c: HelpContext): string[] {
 	const p = c.profile;
 	if (!p) return ["**No current Work.** There is no Work profile to show here. Choose a Work, or choose a profile when you start a new Work. Settings for another Work are not substituted."];
 	return [`**${c.dialog?.profileSource === "draft" ? "Draft choices" : "Saved settings"}: Code writer: ${p.driver === "user" ? "Human" : "Model"} · Learning ${p.learning.enabled ? "on" : "off"}.** ${c.setup ? commit(c) : c.dialog?.foreignProfile ? "These belong to the Work in this project preview. Switch to its project to change them." : "Choosing a value saves it to this Work straight away. Moving through a menu does not."}`,
-		list("**Code writer** chooses who writes code. `Human`: you write and save it; Pair guides you. `Model`: Pair implements your requests; you review the result.",
+		list("**Code writer** chooses who writes code. `Human`: the user writes and saves the code; Pair provides guidance. `Model`: Pair implements your requests; you review the result.",
 			`**Learning: ${p.learning.enabled ? "On" : "Off"}.** On adds lessons without changing who writes code. Off works without a lesson path.`,
 			`**${p.learning.enabled ? "Approach" : "Saved approach"}: ${approachLabel(p.learning.approach)}.** Explanations have no required exercises. Practice uses questions or saved code changes for checks and feedback. A changed preference does not remove a saved lesson's checks.`),
 		list(...(p.driver === "user" ? [`**Help level: ${{ hints: "Hints", examples: "Examples", solution: "Solution" }[p.help]}.** Hints point you in the right direction; Examples show a small example; Solution shows and explains code you can write. Switching to Model keeps this preference without using it.`] : []),

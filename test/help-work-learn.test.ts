@@ -78,11 +78,11 @@ test("Cards and local help follow driver × Plan × Learning, with both learning
 		const saved = h.snapshot(), c = context(h, view), text = first(h, view), sections = rail(h, view);
 		assert.deepEqual(c.profile, profile); assert.equal(c.work?.linked, linked); assert.equal(c.work?.focus, "learn"); assert.equal(c.preview, true);
 		assert.match(text, /card holds an explanation or guidance.*does not always need highlighted code/);
-		assert.match(text, /Here in Work → Interval → Cards.*Code explains it, Change describes an edit, and You write gives you guidance/);
+		assert.match(text, /Here in Work → Interval → Cards.*Code explains it, Change describes an edit, and User writes gives you guidance/);
 		assert.match(text, new RegExp(`${driver === "user" ? "You drive" : "Model drives"} · Learning ${enabled ? "on" : "off"}`));
 		assert.match(text, linked ? /With a Plan.*Plan does not choose those settings/ : /Without a Plan.*task list belongs to this Work/);
 		assert.match(text, driver === "user" ? /expect guidance for code you write and save/ : /expect Change notes and Code explanations/);
-		assert.match(text, /Saved cards keep their meaning when settings change.*You write.*Check my changes/);
+		assert.match(text, /Saved cards keep their meaning when settings change.*User writes.*Check my changes/);
 		if (!enabled) { assert.match(text, /Learning off: these are Work notes, not a lesson path/); assert.doesNotMatch(text, /Explain with examples|Practice with feedback/); }
 		else assert.match(text, approach === "explain" ? /Explain with examples.*Read explanations, which need no file.*no required quiz/ : driver === "user" ? /Practice with feedback.*Exercise Steps where you write code/ : /Practice with feedback.*Questions about code Pair wrote.*explicitly choose to write code yourself/);
 		assert.match(sections["work-role"], linked ? /With a Plan/ : /Without a Plan/);

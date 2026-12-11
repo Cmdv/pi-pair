@@ -174,7 +174,7 @@ export function chips(c: Ctx, sheet: Sheet, labels: string[], act: (label: strin
 		Object.assign(sheet.rects.at(-1)!, { key: item.key, label: item.label, mouseOnly: !focusable, row: `${opts.id ?? "a"}:${labels[0]}` });
 	});
 }
-export type ChoiceCard = { id: string; label: string; description?: string; selected?: boolean; focused?: boolean; key?: string; act?: () => void };
+export type ChoiceCard = { id: string; label: string; description?: string; selected?: boolean; focused?: boolean; disabled?: boolean; key?: string; act?: () => void };
 /** Responsive choices share selection/focus colours, wrapping and full-card hit targets. */
 export function choiceCards(c: Ctx, sheet: Sheet, choices: ChoiceCard[], columns = 3) {
 	const cols = Math.min(choices.length, columns, Math.max(1, Math.floor(c.w / 23))), ws = widths(c.w - 1, Math.max(1, cols)), xs = lefts(ws);
@@ -182,8 +182,10 @@ export function choiceCards(c: Ctx, sheet: Sheet, choices: ChoiceCard[], columns
 		const row = choices.slice(i, i + cols), y = sheet.lines.length;
 		const boxes = row.map((choice, j) => {
 			const lines = filledChip(c.p, { ...choice, prefixKey: choice.key, selected: !!choice.selected, focused: choice.focused ?? isOn(c, choice.id) }, ws[j], 2);
-			sheet.place(choice.id, y, xs[j], W(lines[0]), lines.length, choice.act);
-			Object.assign(sheet.rects.at(-1)!, { key: choice.key, ...(choice.key ? { label: choice.label } : {}), row: `choices:${row[0].id}` });
+			if (!choice.disabled) {
+				sheet.place(choice.id, y, xs[j], W(lines[0]), lines.length, choice.act);
+				Object.assign(sheet.rects.at(-1)!, { key: choice.key, ...(choice.key ? { label: choice.label } : {}), row: `choices:${row[0].id}` });
+			}
 			return [...lines, ...(choice.description ? wrap(c.p.fg("controlDescription", safeText(choice.description)), ws[j] - 2).map((line) => `  ${line}`) : [])];
 		});
 		sheet.add(Array.from({ length: Math.max(...boxes.map((box) => box.length)) }, (_, r) => ` ${boxes.map((box, j) => fitTo(box[r] ?? "", ws[j])).join(" ")}`));

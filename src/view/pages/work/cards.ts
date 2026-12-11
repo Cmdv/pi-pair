@@ -1,5 +1,5 @@
 /** Work's cards: each Build interval lists the cards it made, and one Cards reader shows a collection of them — numbered
- * titles beside the chosen card, with that card's own chat on the right. Learning's own You write cards stay in Learning. */
+ * titles beside the chosen card, with that card's own chat on the right. Learning's own User writes cards stay in Learning. */
 import { getLanguageFromPath, highlightCode } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import type { Card, Chunk } from "../../../core/work/cards.ts";
@@ -26,7 +26,7 @@ export function savedCode(c: Ctx, code: Chunk, width: number): string[] {
 		: highlightCode(safeText(code.text), getLanguageFromPath(code.path)).flatMap((line, i) => wrap(`${c.p.fg("dim", `${code.start_line + i} `)}${tone(line)}`, inner)))];
 }
 
-export type WorkCardName = "Code" | "You write" | "Change";
+export type WorkCardName = "Code" | "User writes" | "Change";
 /** N is the card's place in the collection being shown, newest first. */
 export type WorkCard = { id: string; n: number; name: WorkCardName; title: string; pinned: Card; done: boolean; time?: number; learning?: boolean };
 /** The cards one request left, for the conversation's note of what that request made. */
@@ -37,11 +37,11 @@ export type IntervalPage = { id: string; group?: ReviewGroup; cards?: WorkCard[]
 /** The Interval panel's page for cards no recorded interval lists. */
 export const EARLIER = "earlier";
 
-const NAME: Record<Card["kind"], WorkCardName> = { explain: "Code", guidance: "You write", change: "Change" };
+const NAME: Record<Card["kind"], WorkCardName> = { explain: "Code", guidance: "User writes", change: "Change" };
 export const clock = (time: number) => new Date(time).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const firstLine = (text: string) => safeText(text).split("\n").map((line) => line.replace(/^[#>*\-\s]+/, "").trim()).find(Boolean) ?? "";
 
-/** A card is done once read, except You write, which is done when you mark it or its check passes. */
+/** A card is done once read, except User writes, which is done when you mark it or its check passes. */
 export const cardDone = (card: Card, read: Set<string>) => !!card.done || card.kind !== "guidance" && read.has(card.id);
 
 /** The open task's Work cards by id, with when each was made. A lesson's code cards stay in Learning. */
@@ -141,7 +141,7 @@ export function cardsView(c: Ctx, nav: Nav): { step: Step; content: Content; foo
 	const open = openReader(c); if (!open) return undefined;
 	const { p, ctx } = c, { id, cards, card } = open, at = cards.indexOf(card);
 	const range = { path: card.pinned.path, start_line: card.pinned.start_line, end_line: card.pinned.end_line };
-	const [notes, labels]: [string[], string[]] = card.name === "You write"
+	const [notes, labels]: [string[], string[]] = card.pinned.kind === "guidance"
 		? card.pinned.done ? [["Continue writing if there is more to do here."], ["Reopen"]]
 			: [["Write and save the code, then choose Check my changes or Done writing. Ask in this card's chat if you are stuck."], ["Check my changes", "Mark done"]]
 		: [[], []];
@@ -155,7 +155,7 @@ export function cardsView(c: Ctx, nav: Nav): { step: Step; content: Content; foo
 		body: (left, sheet) => readerBody(left, nav, sheet, id, cards, card, notes.map((line) => p.fg("text", line))) };
 	// Only a card linked to a file offers Edit file.
 	const linked = !!card.pinned.path;
-	const footer: Actions = { labels: linked ? ["Edit file"] : [], reserve: [...(cards.some((item) => item.name === "You write") ? ["Check my changes", "Mark done", "Reopen"] : []), ...(linked ? ["Edit file"] : [])],
+	const footer: Actions = { labels: linked ? ["Edit file"] : [], reserve: [...(cards.some((item) => item.pinned.kind === "guidance") ? ["Check my changes", "Mark done", "Reopen"] : []), ...(linked ? ["Edit file"] : [])],
 		keys: { "Edit file": "enter" }, act: () => void c.shell.editAt(range).catch(nav.error) };
 	return { step, content, footer };
 }

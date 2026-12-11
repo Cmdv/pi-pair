@@ -96,7 +96,7 @@ test("a goal-led Build Work goes straight to its conversation, with no Tasks lis
 	const before = h.snapshot(), session = h.session.sessionFile;
 	for (const [width, height] of [[130, 40], [50, 20]]) {
 		h.resize(height); const rows = draw(h, width), view = rows.join("\n"); bounded(rows, width, height);
-		assert.match(view, /Solo build  Build Work · no plan/); assert.match(view, /Write your first prompt to begin\./);
+		assert.match(view, /Solo build  Build Work · Model writes · no plan/); assert.match(view, /Write your first prompt to begin\./);
 		assert.match(rows.find(row => row.includes("Work chat"))!, /Work chat.*Not started/);
 		assert.doesNotMatch(view, /Tasks|begin this task|Choose task/, view);
 		h.key("["); h.key(KEY.left); assert.equal(draw(h, width).join("\n"), view, `[ and ← find no list at ${width} columns`);
@@ -128,7 +128,7 @@ test("task browsing and keyboard focus stay separate from the session's saved ta
 
 test("navigation identifies the viewed Work, Plan and Home even in a short terminal", async (t) => {
 	const h = await harness(t), before = h.snapshot();
-	assert.match(h.text(), /Work → Task[\s\S]*Delivery A  Build Work · from Plan Flow/);
+	assert.match(h.text(), /Work → Task[\s\S]*Delivery A  Build Work · Model writes · from Plan Flow/);
 	h.key("p"); assert.match(h.text(), /Plan → Task[\s\S]*Flow  Plan · 2 of 2 tasks accepted/);
 	h.key("h"); assert.match(h.text(), /Home[\s\S]*Filter \[ name, goal or task/);
 	h.resize(14); h.key("w"); assert.match(h.text(), /Work → Task[\s\S]*Delivery A  Build Work/);

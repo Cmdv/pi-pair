@@ -8,6 +8,9 @@ import { chipRow } from "../../components/chip.ts";
 import { dropdownField, dropdownState, focusMark } from "../../components/dropdown.ts";
 export type ProfileTarget = { kind: "work"; workId: string; revision: number };
 export { approachLabel };
+const createLabels = { asked: "Only when asked", with: "With changes", tdd: "Tests first (TDD)" } as const;
+const runLabels = { asked: "Only when asked", handback: "Before task hand-back", each: "After each change" } as const;
+const helpLabels = { hints: "Hints", examples: "Examples", solution: "Solution" } as const;
 export function profileSections(c: Ctx, profile: Profile, update: (change: Partial<Profile>) => void, nav: Nav): { pairing: Sheet; tests: Sheet } {
 	const pairing = new Sheet(), tests = new Sheet();
 	const row = (sheet: Sheet, label: string, id: string, values: string[], chosen: number, set: (i: number) => void, unavailable?: string) => dropdownSetting(c, nav, sheet, label, id, values, chosen, set, undefined, unavailable);
@@ -15,20 +18,20 @@ export function profileSections(c: Ctx, profile: Profile, update: (change: Parti
 	row(pairing, "Learning", "learning", ["Off", "On"], profile.learning.enabled ? 1 : 0, (i) => update({ learning: { ...profile.learning, enabled: !!i } }));
 	if (profile.learning.enabled) row(pairing, "Approach", "approach", [approachLabel("explain"), approachLabel("checked")], profile.learning.approach === "checked" ? 1 : 0, (i) => update({ learning: { ...profile.learning, approach: i ? "checked" : "explain" } }));
 	const helps: Profile["help"][] = ["hints", "examples", "solution"], creates: Profile["create"][] = ["asked", "with", "tdd"], runs: Profile["run"][] = ["asked", "handback", "each"];
-	if (profile.driver === "user") row(pairing, "Help level", "help", ["Hints", "Examples", "Solution"], helps.indexOf(profile.help), (i) => update({ help: helps[i] }));
+	if (profile.driver === "user") row(pairing, "Help level", "help", helps.map(help => helpLabels[help]), helps.indexOf(profile.help), (i) => update({ help: helps[i] }));
 	row(pairing, "Model pauses", "pauses", ["After a small change", "After the task"], profile.pauses === "small" ? 0 : 1, (i) => update({ pauses: i ? "task" : "small" }));
-	row(tests, "Test style", "create", ["Only when asked", "With changes", "Tests first (TDD)"], creates.indexOf(profile.create), (i) => update({ create: creates[i] }));
-	row(tests, "Run tests", "run", ["Only when asked", "Before task hand-back", "After each change"], runs.indexOf(effectiveRun(profile)), (i) => update({ run: runs[i] }), profile.create === "tdd" ? "Fixed by Tests first (TDD)." : undefined);
+	row(tests, "Test style", "create", creates.map(style => createLabels[style]), creates.indexOf(profile.create), (i) => update({ create: creates[i] }));
+	row(tests, "Run tests", "run", runs.map(run => runLabels[run]), runs.indexOf(effectiveRun(profile)), (i) => update({ run: runs[i] }), profile.create === "tdd" ? "Fixed by Tests first (TDD)." : undefined);
 	return { pairing, tests };
 }
 /** Explain the focused value; previewing a menu item never changes the profile. */
 export function profileExplanation(profile: Profile, id?: string, preview?: number): string {
 	const entries: Record<string, { selected: number; text: string[] }> = {
-		who: { selected: profile.driver === "user" ? 0 : 1, text: ["You write the code; the model guides you.", "The model implements requested changes; you review them."] },
+		who: { selected: profile.driver === "user" ? 0 : 1, text: ["The user writes the code; the model provides guidance.", "The model implements requested changes; you review them."] },
 		learning: { selected: profile.learning.enabled ? 1 : 0, text: ["Work without a structured learning path.", "Add a structured learning path alongside the chosen driver."] },
 		approach: { selected: profile.learning.approach === "checked" ? 1 : 0, text: ["Explore explanations and examples without required checks.", "Learn with practice, checks and feedback."] },
 		help: { selected: ["hints", "examples", "solution"].indexOf(profile.help), text: ["Start with hints when guiding your work.", "Use examples when guiding your work.", "Give a solution when guiding your work."] },
-		pauses: { selected: profile.pauses === "small" ? 0 : 1, text: ["The model stops after a small, reviewable change.", "The model stops after completing the task."] },
+		pauses: { selected: profile.pauses === "small" ? 0 : 1, text: ["The model stops after a small, reviewable change, not after each file.", "The model stops after completing the task."] },
 		create: { selected: ["asked", "with", "tdd"].indexOf(profile.create), text: ["Write tests only when asked.", "Write tests alongside relevant code changes.", "Write tests first; run them after each change."] },
 		run: { selected: ["asked", "handback", "each"].indexOf(effectiveRun(profile)), text: ["Run relevant tests only when asked.", "Run relevant tests before task hand-back.", "Run relevant tests after each change."] },
 	};
@@ -64,8 +67,9 @@ export function pickSetting(c: Ctx, sheet: Sheet, label: string, id: string, val
 	sheet.add(row.lines); row.places.forEach((r, i) => { sheet.place(`${id}:${i}`, y + r.y, r.x, r.w, r.h, () => set(i)); sheet.rects.at(-1)!.row = id; });
 	const preview = items.findIndex((item) => item.focused); noteBelow(c, sheet, at, typeof note === "string" ? note : note?.[preview < 0 ? chosen : preview]);
 }
-export function profileSummary(profile: Profile): string[] {
-	return [profile.driver === "user" ? `Code writer: Human · Help level: ${profile.help}` : `Code writer: Model · pauses after ${profile.pauses === "small" ? "a small change" : "the task"}`,
-		`Learning: ${profile.learning.enabled ? approachLabel(profile.learning.approach) : "Off"}`, ...(!profile.learning.enabled ? [`Saved approach: ${approachLabel(profile.learning.approach)}`] : []), `Test style: ${profile.create === "asked" ? "only when asked" : profile.create === "with" ? "with changes" : "Tests first (TDD)"}`,
-		`Run tests: ${effectiveRun(profile) === "asked" ? "only when asked" : effectiveRun(profile) === "handback" ? "before task hand-back" : "after each change"}`];
+export function profileSummary(profile: Profile, includeSavedApproach = true): string[] {
+	return [profile.driver === "user" ? `Code writer: Human · Help level: ${helpLabels[profile.help]}` : "Code writer: Model",
+		`Learning: ${profile.learning.enabled ? approachLabel(profile.learning.approach) : "Off"}`, ...(includeSavedApproach && !profile.learning.enabled ? [`Saved approach: ${approachLabel(profile.learning.approach)}`] : []),
+		`Test style: ${createLabels[profile.create]}`, `Run tests: ${runLabels[effectiveRun(profile)]}`,
+		`Model pauses: after ${profile.pauses === "small" ? "one coherent, reviewable change" : "the task"}${profile.driver === "user" ? " (when implementing)" : ""}`];
 }

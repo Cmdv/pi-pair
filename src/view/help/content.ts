@@ -78,7 +78,7 @@ export function helpContext(c: Pick<Ctx, "s" | "ctx" | "shell"> & Partial<Pick<C
 			plans: listed!.some(item => item.kind === "plan"), works: listed!.some(item => item.kind === "work"), linked: rows!.some(group => group.children.length > 0),
 			current: listed!.some(item => item.id === c.shell.entry(c.ctx.cwd)?.id && (!item.project || item.project.id === active?.projectId)),
 			chooseProject: globalProjects(c.ctx.cwd).some(project => project.root !== (active?.project.root ?? c.ctx.cwd)), otherProjects: s.projectScope === "all" || !!scope && scope.id !== active?.projectId } } : {}),
-		...(plan ? { plan: { taskCount: plan.tasks.length, acceptedCount: plan.tasks.filter(approved).length, ready: workable({ ...plan, version: 1, closed: plan.closed ? true : undefined }), drafting: !initialOutlineReady(plan), closed: !!plan.closed,
+		...(plan ? { plan: { taskCount: plan.tasks.length, acceptedCount: plan.tasks.filter(approved).length, ready: workable(plan), drafting: !initialOutlineReady(plan), closed: !!plan.closed,
 			linkedWorks: Object.values(data!.works).filter(work => work.planId === item!.id).length,
 			...(task ? { task: { id: task.id, name: task.name, accepted: approved(task), drafted: !!task.text.trim(), brief: !!task.brief?.trim(), questions: task.questions.length,
 				unanswered: task.questions.filter(q => q.answer === undefined).length, unsent: Object.keys(task.pendingAnswers ?? {}).length } } : {}) } } : {}) };

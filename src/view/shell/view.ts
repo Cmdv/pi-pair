@@ -7,6 +7,7 @@ import { previousSession, sessionAvailable } from "../../integrations/pi/session
 import type { SessionReference } from "../../core/storage/global/sessions.ts";
 import type { GlobalProject } from "../../core/storage/global/catalog.ts";
 import { editProjectLocation, deleteSavedProject } from "../../app/projects/manage.ts";
+import type { PlanRecord } from "../../core/storage/model.ts";
 import { approved, findTask, initialOutlineReady, workable } from "../../core/plans/plan.ts";
 import * as store from "../../app/workspace/queries.ts";
 import { createPlan, createWork } from "../../app/workspace/commands.ts";
@@ -386,17 +387,20 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	function setupWork(entry?: store.Entry, linkedPlan?: store.Entry) {
 		const owner = shell.subject, generation = shell.generation, before = { place: s.place, prompt: s.prompt }, cwd = ctx!.cwd;
-		const saved = entry ? store.workRecord(cwd, entry.id) : undefined, initialPlan = linkedPlan ?? (saved?.planId ? store.entryOf(cwd, saved.planId) : undefined);
+		const state = store.snapshot(cwd), saved = entry ? store.workRecord(cwd, entry.id) : undefined;
+		const allPlans = Object.values(state?.plans ?? {}), eligible = (plan: PlanRecord) => !plan.closed && workable(plan);
+		const option = ({ id, title, revision, tasks }: PlanRecord) => ({ id, title, revision, firstTask: tasks[0]?.name });
+		const plans = allPlans.filter(eligible).map(option);
+		// Editing preserves the saved link even if the Plan can no longer start a new Work.
+		const initialPlan = saved?.planId ? option(state!.plans[saved.planId]) : plans.find(plan => plan.id === linkedPlan?.id);
 		const name = newInput(), intent = newInput();
 		const hasLinkedWorks = (planId: string) => Object.values(store.snapshot(cwd)?.works ?? {}).some((work) => work.planId === planId);
-		const suggestedName = (plan: store.Entry) => hasLinkedWorks(plan.id) ? "" : plan.title.slice(0, store.MAX_WORK_TITLE).replace(/[\uD800-\uDBFF]$/, "");
-		let prefilled = linkedPlan ? suggestedName(linkedPlan) : "";
+		const suggestedName = (plan: { id: string; title: string }) => hasLinkedWorks(plan.id) ? "" : plan.title.slice(0, store.MAX_WORK_TITLE).replace(/[\uD800-\uDBFF]$/, "");
+		let prefilled = !saved && initialPlan ? suggestedName(initialPlan) : "";
 		name.setText(saved?.title ?? prefilled); intent.setText(saved?.intent ?? "");
-		const plans = store.entries(cwd).filter((item) => item.kind === "plan" && item.open && workable(store.loadPlan(cwd, item.id)));
-		const revisions = new Map([...plans, ...(initialPlan ? [initialPlan] : [])].map((plan) => [plan.id, store.planRecord(cwd, plan.id).revision]));
 		const currentSession = () => { if (ctx!.cwd !== cwd || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The current item changed. Reopen setup."); };
-		const modal: WorkSetup = { kind: "work-setup", step: saved ? "profile" : "details", editing: !!saved, fromPlan: !!linkedPlan, name, intent,
-			mode: initialPlan ? "plan" : "none", plan: initialPlan, plans,
+		const modal: WorkSetup = { kind: "work-setup", step: saved ? "profile" : "details", editing: !!saved, name, intent,
+			mode: initialPlan ? "plan" : "none", plan: initialPlan, plans, hasPlans: !!allPlans.length,
 			profile: structuredClone(saved?.profile ?? defaultProfile()), goals: (saved?.learningGoals ?? []).map((goal) => goalDraft(goal, newInput())), newInput,
 			error: "", committed: false, controls: [], rects: [],
 			validate(title, plan) {
@@ -405,12 +409,11 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (saved && store.workRecord(cwd, saved.id).revision !== saved.revision) throw new Error("This Work changed; reopen its settings before saving.");
 				if (!saved && plan) {
 					const current = store.planRecord(cwd, plan.id);
-					if (current.revision !== revisions.get(plan.id)) throw new Error("The chosen Plan changed. Reopen setup and review its current context.");
-					if (current.closed || !workable(store.loadPlan(cwd, plan.id))) throw new Error("Accept every task in an open Plan before starting a linked Work.");
+					if (current.revision !== plan.revision) throw new Error("The chosen Plan changed. Reopen setup and review its current context.");
+					if (!eligible(current)) throw new Error("Accept every task in an open Plan before starting a linked Work.");
 				}
 			},
 			selectPlan(plan) {
-				revisions.set(plan.id, store.planRecord(cwd, plan.id).revision);
 				if (!name.getExpandedText().trim() || name.getExpandedText() === prefilled) { prefilled = suggestedName(plan); name.setText(prefilled); }
 			},
 			async done(draft, plan) {
@@ -420,7 +423,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 					close(); go(before.place); toPrompt(before.prompt); sync(ctx!); return;
 				}
 				const idle = () => { currentSession(); if (!ctx!.isIdle() || shell.runs.serving?.open || shell.runs.pending.length || shell.queue.length || shell.checking) throw new Error(busyMessage()); };
-				const created = await createWork(cwd, draft.title, { intent: draft.intent, profile: draft.profile, learningGoals: draft.learningGoals, ...(plan ? { plan: { planId: plan.id, revision: revisions.get(plan.id)! } } : {}) }, idle);
+				const created = await createWork(cwd, draft.title, { intent: draft.intent, profile: draft.profile, learningGoals: draft.learningGoals, ...(plan ? { plan: { planId: plan.id, revision: plan.revision } } : {}) }, idle);
 				if (shell.generation !== generation) {
 					ctx?.ui.notify(savedWorkError(created, new Error("The current item changed after saving the Work.")).message, "warning"); return;
 				}

@@ -102,7 +102,7 @@ export const changedSinceApproval = (task: Task) => !!task.approved && task.appr
 export type TaskState = "drafting" | "ready" | "accepted";
 export const stateOf = (task: Task): TaskState => approved(task) ? "accepted" : task.text.trim() ? "ready" : "drafting";
 /** Every task is accepted: the Plan can guide a new Work. Delivery is Work-local. */
-export const workable = (plan: Plan) => initialOutlineReady(plan) && plan.tasks.length > 0 && plan.tasks.every(approved);
+export const workable = (plan: Pick<Plan, "initialOutline" | "tasks">) => initialOutlineReady(plan) && plan.tasks.length > 0 && plan.tasks.every(approved);
 export const findTask = (plan: Pick<Plan, "tasks">, id: string) => plan.tasks.find((task) => task.id === id);
 function taskOf(plan: Pick<Plan, "tasks">, id: string) {
 	const task = findTask(plan, id);

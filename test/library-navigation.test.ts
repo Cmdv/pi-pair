@@ -221,7 +221,7 @@ for (const count of [0, 1, 2]) test(`w with ${count} linked Works keeps the chos
 	assert.match(dock, /Send to Task 2 · Second/);
 	h.key("w"); const text = h.text(), top = text.split("\n");
 	if (!count) { assert.match(top[0], /\[Plan\]/); assert.match(top[4], /Choose New work in the selected Plan to create one\./); }
-	else if (count === 1) { assert.match(top[0], /\[Work\]/); assert.equal(top[2].trim(), "Work → Task"); assert.match(top[4], /^ Linked 1  Build Work · from Plan Flow/); }
+	else if (count === 1) { assert.match(top[0], /\[Work\]/); assert.equal(top[2].trim(), "Work → Task"); assert.match(top[4], /^ Linked 1  Build Work · Model writes · from Plan Flow/); }
 	else {
 		const options = top.filter((line) => /· Build · open ·/.test(line)); assert.equal(options.length, 2, text);
 		assert.match(options[0], /Linked 2/, "newest open Work first"); assert.match(options[1], /Linked 1/);

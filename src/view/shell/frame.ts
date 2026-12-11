@@ -53,9 +53,15 @@ export function atPage(c: Pick<Ctx, "s" | "ctx" | "shell">): At {
 /** The chosen item's identity is separate from the stable, nameless tabs. */
 function itemTitle(c: Ctx): { name: string; detail: string } {
 	const item = subjectOf(c); if (!item || !showsItem(c)) return { name: c.s.place === "talk" ? "Pi chat" : "", detail: "" };
-	const detail = item.kind === "plan" ? `Plan · ${item.acceptedTotal ?? 0} of ${item.taskTotal ?? 0} tasks accepted · ${item.linkedCount ?? 0} Works · made ${homeWhen(item.created, new Date(), true)}`
-		: `${item.learning ? "Learning" : "Build"} Work · ${item.planTitle ? `from Plan ${item.planTitle}` : "no plan"} · ${item.open ? "updated" : "Finished"} ${homeWhen(item.changed)}`;
-	return { name: safeText(item.title), detail: safeText(detail) };
+	const title = safeText(item.title);
+	if (item.kind === "plan") return { name: title, detail: `Plan · ${item.acceptedTotal ?? 0} of ${item.taskTotal ?? 0} tasks accepted · ${item.linkedCount ?? 0} Works · made ${homeWhen(item.created, new Date(), true)}` };
+	const writer = !item.learning && item.profile ? ` · ${item.profile.driver === "user" ? "User writes" : "Model writes"}` : "";
+	const kind = `${item.learning ? "Learning" : "Build"} Work${writer}`, room = (c.viewportWidth ?? c.w) - 3;
+	// Preserve the code writer on narrow Build headers; the timestamp is secondary.
+	const name = writer && W(title) + 2 + W(kind) > room ? fitTo(title, Math.max(1, room - 2 - W(kind))) : title;
+	const link = item.planTitle ? `from Plan ${safeText(item.planTitle)}` : "no plan", detail = `${kind} · ${link}`;
+	const stamp = ` · ${item.open ? "updated" : "Finished"} ${homeWhen(item.changed)}`;
+	return { name, detail: writer && item.open && W(name + detail + stamp) + 2 > room ? detail : detail + stamp };
 }
 /** The generic trail names levels, never items, and shows only the levels that apply to the open page. */
 export function trail(s: Pick<Ctx["s"], "place" | "task" | "workTask" | "workCards" | "lesson">, tasks = true, native = false): string[] {

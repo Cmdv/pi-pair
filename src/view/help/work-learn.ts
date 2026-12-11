@@ -7,7 +7,7 @@ const chatWidth = "`}` — Expand or restore chat when it's open beside the page
 const mode = (p: Readonly<Profile>) => `**${p.driver === "user" ? "You drive" : "Model drives"} · Learning ${p.learning.enabled ? "on" : "off"}**`;
 function role(p: Readonly<Profile>) {
 	const help = { hints: "Pair points out where to look and what the code needs to do.", examples: "Pair explains with a small example.", solution: "Pair shows and explains code you can write." };
-	return [p.driver === "user" ? "**You drive:** you write and save the code. Pair guides you." : "**Model drives:** Pair makes the changes you request. You review the result.",
+	return [p.driver === "user" ? "**You drive:** the user writes and saves the code. Pair provides guidance." : "**Model drives:** Pair makes the changes you request. You review the result.",
 		p.driver === "user" ? `**Help level:** ${help[p.help]}` : `**Model pauses:** ${p.pauses === "small" ? "Pair stops after one small change so you can review it." : "Pair works through this task before stopping for review."}`,
 		list(`**Test style:** ${p.create === "asked" ? "write tests only when asked." : p.create === "with" ? "write tests alongside code changes." : "write tests before the code (TDD)."}`,
 			`**Run tests:** ${p.create === "tdd" ? "after each change while Tests first is selected. Your other run preference is kept." : effectiveRun(p) === "each" ? "after each change." : p.run === "handback" ? "before handing the result back to you." : "only when asked."}`),
@@ -55,15 +55,15 @@ export const workLearnHelp: HelpProvider = c => {
 		"On the Work page, **Review working tree** (`g`) captures current saved files vs HEAD on demand, including pre-existing changes. Tracked changes and untracked files are labelled separately. Ignored/private paths are omitted and preview limits are shown. This read-only view does not stage files, send them to the model, create an interval or supply a Learning exercise. Reopen it to refresh.",
 		"Viewing a change does not apply it or accept the result. In terminal-only sessions, review inline in Pair; PgUp/PgDn scroll the diff."]);
 	const cards = section("work-cards", "Work cards", ["A **card** holds an explanation or guidance. It does not always need highlighted code: Learning can also use plain reading, examples and practice.",
-		"**Here in Work → Interval → Cards**, cards are notes attached to code. **Code** explains it, **Change** describes an edit, and **You write** gives you guidance.",
+		"**Here in Work → Interval → Cards**, cards are notes attached to code. **Code** explains it, **Change** describes an edit, and **User writes** gives you guidance.",
 		...state,
-		profile.driver === "user" ? "**You drive:** expect guidance for code you write and save, often a **You write** card." : "**Model drives:** expect **Change** notes and **Code** explanations for the changes Pair makes.",
+		profile.driver === "user" ? "**You drive:** expect guidance for code you write and save, often a **User writes** card." : "**Model drives:** expect **Change** notes and **Code** explanations for the changes Pair makes.",
 		!profile.learning.enabled ? "**Learning off:** these are Work notes, not a lesson path. Saved lessons and their checks are not removed."
 			: build ?? (profile.learning.approach === "explain" ? "**Learning on · Explain with examples:** lessons use **Read** explanations, which need no file, and **Code** examples. A new walkthrough has no required quiz or exercise."
 				: profile.driver === "user" ? "**Learning on · Practice with feedback:** lessons can include **Read** and **Code** explanations, **Questions**, and **Exercise** Steps where you write code."
 				: "**Learning on · Practice with feedback:** lessons normally use **Questions** about code Pair wrote. An **Exercise** is for when you explicitly choose to write code yourself."),
 		"Open a card under **Interval** → **Cards**, or choose `See cards` when available. Use its chat for questions about it.", chatWidth,
-		"**Saved cards keep their meaning when settings change.** If a **You write** card offers a check, write and save your changes first, then use `Check my changes` when offered."]);
+		"**Saved cards keep their meaning when settings change.** If a **User writes** card offers a check, write and save your changes first, then use `Check my changes` when offered."]);
 	const lessons = section("learn-lessons", "Lessons", ["A **Lesson** teaches part of your goal. Its **Steps** are short explanations, examples or things to try. A **check** asks you to answer a question or show a change you saved.",
 		"Learning is not limited to highlighted code: **Read** can be plain text, **Code** shows a file example, **Question** asks for an answer, and **Exercise** asks you to write code.",
 		work.savedPath ? "Click a saved Lesson, or highlight it and press `Enter`, to open it. You can reread earlier lessons; opening one does not advance the current lesson."

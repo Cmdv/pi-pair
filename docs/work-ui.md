@@ -11,15 +11,19 @@ small change.
 
 1. Open Pair in your project with `pi --pair` or your editor's launcher.
 2. On **Home**, choose **New work** (`Shift+W`). Give it a name and choose
-   **Without a plan**, or select an accepted Plan.
+   **Without a plan**, or select an open Plan with every task accepted. An
+   eligible highlighted Plan is preselected; a draft or finished one is not.
 3. In **Work profile**, choose a **Code writer**: **Human** if you want to write
    the code with guidance, or **Model** if you want Pair to implement changes
    for you to review. **Help level** applies only to Human and is kept if you
-   switch back. **Model pauses** sets when Pair hands its work back.
+   switch back. **Model pauses** sets when Pair hands its work back. A small
+   change means one coherent piece you can review, not one file or tool call.
    Turn **Learning** on for **Explain with examples** or **Practice with feedback**.
    Choose **Tests** in the section list to change when tests are written or run.
    These are draft choices until you start the Work.
-4. For standalone Work, enter a Goal if you have one. Choose **Start work**.
+4. For standalone Work, enter a Goal if you have one. On **Start**, review the
+   code writer, Learning, test and pause settings and what Pair will do first.
+   Choose **Start work** to save.
 
 Start work saves the Work. With Learning on, it starts a walkthrough or practice
 on the first eligible Plan task or your standalone Goal. With Learning off, it
@@ -137,7 +141,7 @@ On narrow screens, use **]** to access the folded panel.
   says the counts are unavailable. A viewed tick is only a reading mark; it does
   not approve another edit or complete the task.
 - **Cards:** open a title or **See cards** to read it. **Code** explains source,
-  **Change** explains what the model changed, and **You write** guides your own
+  **Change** explains what the model changed, and **User writes** guides your own
   changes. A card can highlight source in the editor and has its own conversation.
 - **Checks:** read the model's report for commands actually run, their results
   and anything not checked. A proposed commit message does not create a commit.

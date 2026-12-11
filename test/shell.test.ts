@@ -368,7 +368,7 @@ test("when the answer list itself cannot fit, its focused option and Other edito
 	} finally { await h.session.abort(); await running; }
 });
 
-test("Work cards select real editor highlights; You write cards check, mark done and reopen with saved-code safeguards", async (t) => {
+test("Work cards select real editor highlights; User writes cards check, mark done and reopen with saved-code safeguards", async (t) => {
 	const h = await harness(t, { editor: true }); await h.setSettings({ driver: "user" });
 	await h.say("Guide me", [call("read", "read", { path: "a.txt" })], [call("note", "pair_card", { path: "a.txt", start_line: 1, text: "Change before to after.", kind: "guidance" })]);
 	const note = Object.values(h.work().cards)[0];
@@ -385,7 +385,7 @@ test("Work cards select real editor highlights; You write cards check, mark done
 	h.draw(); await shellAction(t, "markDone", () => h.key("d")); assert.ok(h.work().cards[note.id].done);
 	await shellAction(t, "markDone", () => h.click("Continue writing", true)); assert.ok(!h.work().cards[note.id].done);
 	await shellAction(t, "markDone", () => h.click("Done writing", true)); await shellAction(t, "clearHighlight", () => h.key(KEY.esc));
-	assert.match(h.text(), /✓ 1 card · all done[\s\S]*✓ You write · a\.txt:1/, "the request's box turns done once its last card is");
+	assert.match(h.text(), /✓ 1 card · all done[\s\S]*✓ User writes · a\.txt:1/, "the request's box turns done once its last card is");
 	assert.deepEqual(h.errors, []);
 });
 

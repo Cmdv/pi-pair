@@ -87,7 +87,7 @@ export function helpExamples(c: HelpContext, id: string): readonly HelpExample[]
 		case "work-tasks": return example([status("Not started"), status("Ready for review"), status("Done")]);
 		case "work-activity": return example([status("Running"), status("Interrupted"), button("View")]);
 		case "work-result": return example([status("Ready for review"), button(c.work?.taskId || c.work?.tasks ? "Complete task" : "Finish Work")]);
-		case "work-cards": return example([label("Code", undefined, "dim"), label("Change", undefined, "dim"), label("You write", undefined, "dim")], [button("See cards")]);
+		case "work-cards": return example([label("Code", undefined, "dim"), label("Change", undefined, "dim"), label("User writes", undefined, "dim")], [button("See cards")]);
 		case "work-role": return p ? example([dropdown("Code writer", p.driver === "user" ? "Human" : "Model"), dropdown("Learning", p.learning.enabled ? "On" : "Off")]) : [];
 		case "learn-lessons": return example(steps());
 		case "learn-step": return example(c.work?.lesson?.kind ? [{ kind: "step", step: c.work.lesson.kind }] : steps());

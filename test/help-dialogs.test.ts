@@ -103,8 +103,9 @@ test("Plan-linked drafts and Edit goals use draft rather than saved profile; Sta
 	const base = context(h), p = { ...defaultProfile(), driver: "user" as const, create: "tdd" as const, run: "asked" as const };
 	const empty = { kind: "work-setup", step: "start", mode: "none", profile: defaultProfile() } as Extract<Modal, { kind: "work-setup" }>;
 	assert.match(words(context(h, { modal: empty })), /empty Goal and Learning off, it does not send a request/);
+	const plan = store.planRecord(h.cwd, h.planId);
 	for (const step of ["details", "profile", "goal", "start"] as const) {
-		const modal = { kind: "work-setup", step, mode: "plan", plan: store.entryOf(h.cwd, h.planId), plans: [store.entryOf(h.cwd, h.planId)], editing: true, profile: p } as Extract<Modal, { kind: "work-setup" }>;
+		const modal = { ...empty, step, mode: "plan" as const, plan, plans: [plan], hasPlans: true, editing: true, profile: p };
 		const c = context(h, { modal }); assert.equal(c.dialog?.profileSource, "draft"); assert.deepEqual(c.profile, p); assert.notDeepEqual(c.profile, base.profile);
 		if (step === "profile") {
 			assert.match(words(c), /Save Work settings/);

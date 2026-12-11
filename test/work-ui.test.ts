@@ -10,6 +10,7 @@ import { call, harness, KEY, textOf, until } from "./fixtures/shell.ts";
 
 for (const driver of ["model", "user"] as const) test(`${driver} footer uses the saved Work profile and opening stays passive`, async (t) => {
 	const h = await harness(t); await h.setSettings({ driver });
+	assert.match(h.text(80).split("\n").find(line => line.includes("Build Work")) ?? "", driver === "user" ? /Build Work · User writes/ : /Build Work · Model writes/);
 	assert.match(h.text(), /Begin task/); assert.doesNotMatch(h.text(), /Write first prompt|Talk about this task here|collect on the right/); assert.equal(h.state.contracts.length, 0);
 	assert.ok(Object.values(h.record().contexts).every((context) => !context.participates));
 	await h.say("Discuss this task without implementation");
