@@ -57,7 +57,7 @@ import { shortTaskName, workspaceColumns, tasksFoldedByDefault } from "../compon
 import { workPanel, workTaskRows } from "../components/task-layout.ts";
 import { cardsView, collectionFor, collectionOf, EARLIER, intervalPages, openReader, selectedPage } from "../pages/work/cards.ts";
 import { showTask, savedPlanConversation } from "../pages/plans/page.ts";
-import { chooseSetup, goalDraft, setupKey, type WorkSetup } from "../pages/work/setup.ts";
+import { chooseSetup, goalDraft, setupBack, setupKey, type WorkSetup } from "../pages/work/setup.ts";
 import { textDialog, textEditor } from "../components/text-input.ts";
 import { viewportKey } from "../components/modal-frame.ts";
 import type { Run } from "../../app/requests/run.ts";
@@ -1261,7 +1261,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				const text = messages.map((item) => `${item.who}\n${item.text}`);
 				if (plan) text.push(...chatQueue(view, keys).map((item) => `◌ Queued ${item.label}`));
 				const shown = messages.length && !s.previewProject ? displayedReplies(s, home(), plan ? item.id : undefined) : [];
-				askModal({ kind: "choice", helpTopic: plan ? undefined : learn ? "dialog:lesson-chat" : reading ? "dialog:work-cards" : undefined, displayedReplies: shown, title: plan ? "Plan chat" : learn ? threadTitle(learn) : reading ? "Work card chat" : "Task chat", text: text.join("\n\n") || "No messages yet. Write in the prompt to begin.", reading: true, options: [["Back", () => {}]], ...(learn?.collection ? { close: () => restoreLesson(s.lesson?.back, s.lesson?.overview) } : {}) });
+				askModal({ kind: "choice", helpTopic: plan ? undefined : learn ? "dialog:lesson-chat" : reading ? "dialog:work-cards" : undefined, displayedReplies: shown, title: plan ? "Plan chat" : learn ? threadTitle(learn) : reading ? "Work card chat" : "Task chat", text: text.join("\n\n") || "No messages yet. Write in the prompt to begin.", reading: true, options: [], ...(learn?.collection ? { close: () => restoreLesson(s.lesson?.back, s.lesson?.overview) } : {}) });
 				return;
 			}
 			if (!show || !cols.side) s[key] = !cols.side;
@@ -1452,7 +1452,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		},
 	};
 	function back(): boolean {
-		if (s.modal) { const modal = s.modal; if (modal.kind === "work-setup") { modal.cancel(); return true; } close(); return true; }
+		if (s.modal) { const modal = s.modal; if (modal.kind === "work-setup") { setupBack(s, modal); return true; } close(); return true; }
 		if (s.place === "home" && s.homeWelcome) { leaveWelcome(s); return true; }
 		shell.unwatch();
 		if (s.changes && !s.changes.passive && s.inPanel && !s.chatFocus) {

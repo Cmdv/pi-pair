@@ -55,7 +55,7 @@ export const dialogHelp: HelpProvider = c => {
 		}
 	}
 	if (topic === "dialog:work-setup" && c.setup) {
-		const draft = "**Draft only.** Going back keeps your choices and typed text. `Cancel` leaves without creating a Work or saving these changes. Help does not move you to another step.";
+		const draft = "**Draft only.** `Esc` goes back one step and keeps your choices and typed text. On the first step, `Esc` cancels. `Cancel` discards the draft from any step. Help does not move you to another step.";
 		const p = c.profile;
 		switch (c.setup.step) {
 			case "details": return [section("setup-details", c.setup.editing ? "Work name and goal" : "New work", ["A **Work** keeps a goal, its conversation and its progress together.",
@@ -90,7 +90,7 @@ export const dialogHelp: HelpProvider = c => {
 	if (topic === "dialog:grade") return [section("assessment", "Answer a learning question", ["Read the question and choose one answer. In this dialog, choosing highlights an answer; only `Submit answer` sends it.", "**One attempt.** Check your selection before Submit answer. Afterwards, read the feedback. Right or wrong, answering does not advance the lesson or complete the task.", "Press Esc to leave this dialog without submitting. Help cannot choose an answer for you."])];
 	if (topic === "dialog:ask") return [section("questions", "Choose your answers", ["Pair needs your choices before continuing. Open each question and select an option. A star marks a recommendation, not a required answer.", "`Other…`, when offered, lets you type your own answer. Enter keeps it in this prompt; Esc keeps the earlier answer. `Submit answers` sends the choices after every question has an answer. `Cancel` leaves without submitting these local answers."])];
 	if (topic === "dialog:list") return [section("selection", "Choose an item", ["Filter by name to narrow the list, then select the item you want. The dialog's title tells you what the list is for.", "Choosing an item can open it. To leave this list instead, use Close or Esc. Opening Help does not select or open an item."])];
-	if ((topic === "general" && c.dialog) || topic === "dialog:action-panel") return [section("choice", c.dialog?.selection === "reading" ? "Read this prompt" : "This choice", ["Read the message and the labelled actions before choosing. A choice may save changes or start a request; Help does neither.", c.dialog?.selection === "multiple" ? "Marked boxes show the choices in this prompt. Review them before using its confirmation action." : "Use the prompt's Cancel, Back or Close action when offered if you do not want to continue.", "Choose Close to return from Help to this same prompt without choosing an action."])];
+	if ((topic === "general" && c.dialog) || topic === "dialog:action-panel") return [section("choice", c.dialog?.selection === "reading" ? "Read this prompt" : "This choice", ["Read the message and the labelled actions before choosing. A choice may save changes or start a request; Help does neither.", c.dialog?.selection === "multiple" ? "Marked boxes show the choices in this prompt. Review them before using its confirmation action." : "Use Esc to leave this prompt, or choose Cancel or Close when offered.", "Choose Close to return from Help to this same prompt without choosing an action."])];
 	return [];
 
 	function permissionPrompt() {

@@ -23,7 +23,8 @@ small change.
    These are draft choices until you start the Work.
 4. For standalone Work, enter a Goal if you have one. On **Start**, review the
    code writer, Learning, test and pause settings and what Pair will do first.
-   Choose **Start work** to save.
+   Choose **Start work** to save. **Esc** goes back one step without losing your
+   draft; on the first step it cancels. **Cancel** discards the draft from any step.
 
 Start work saves the Work. With Learning on, it starts a walkthrough or practice
 on the first eligible Plan task or your standalone Goal. With Learning off, it

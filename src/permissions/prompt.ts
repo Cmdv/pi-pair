@@ -175,7 +175,8 @@ export class PermissionPrompt implements Component {
           ...(!req.trusted ? wrap(p.fg("muted", "This project requires trust. Choose Everywhere explicitly to save a rule."), w) : []), " Pattern"];
       const actions = chipRow(p, [{ label: this.explaining ? "Submit reason" : `Save rule${this.destination ? ` · ${scopeName(this.destination)}` : ""}`,
         focused: !this.explaining && this.ruleFocus === "save", disabled: !this.explaining && (!this.destination || !this.pattern.getExpandedText().trim()) },
-        { label: this.explaining ? "Back" : "Cancel", focused: !this.explaining && this.ruleFocus === "cancel" }], width);
+        ...(this.explaining ? [] : [{ label: "Cancel", focused: this.ruleFocus === "cancel" }])], width);
+      if (this.explaining) actions.lines[0] = spread(actions.lines[0], p.fg("dim", "esc back"), width);
       const fieldRows = height - prefix.length - 1 - actions.lines.length;
       this.buttons = []; this.reviewable = width >= (this.editing ? 28 : 18) && fieldRows >= 3;
       this.reviewedRule = this.reviewable && this.editing ? this.ruleStamp() : undefined;
@@ -183,7 +184,7 @@ export class PermissionPrompt implements Component {
       const editor = this.explaining ? this.reason : this.pattern;
       const input = inputField(this.theme, editor, w, this.focused && (this.explaining || this.ruleFocus === "pattern"), "", { box: true, maxRows: fieldRows - 2 }).map((line) => ` ${line}`);
       this.buttons = actions.places.map((r, i) => ({ ...r, y: prefix.length + input.length + 1 + r.y, activate: () => {
-        if (this.explaining) this.handleInput(i ? "\x1b" : "\r");
+        if (this.explaining) this.handleInput("\r");
         else if (i) this.finish({ kind: "no" }); else this.saveRule();
       } }));
       if (!this.explaining) {

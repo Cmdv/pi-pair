@@ -18,7 +18,7 @@ export function reviewDeliverable(c: Ctx, nav: Nav) {
 	if (!task) return;
 	nav.modal({ kind: "choice", title: "Review deliverable", reading: true,
 		text: [task.name, task.text, task.brief, "Compare the saved deliverable and your check results with these requirements. Recorded changes cover model intervals only. Return to Task chat to discuss the result."].filter(Boolean).join("\n\n"),
-		options: [["View recorded changes", () => nav.work("Review changes")], ["Back", () => {}]] });
+		options: [["View recorded changes", () => nav.work("Review changes")]] });
 }
 export function manageTask(c: Ctx, nav: Nav) {
 	const work = c.shell.work(c.ctx.cwd), origin = work.origin!, task = c.shell.selectedTask(c.ctx.cwd);

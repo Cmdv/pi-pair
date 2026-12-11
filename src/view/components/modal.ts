@@ -40,8 +40,8 @@ function readingCard(c: Ctx, m: Choice, width: number, maxH: number): Sheet {
 		sheet.add(entry.body.render(tw).map((line) => ` ${line}`));
 	}
 	if (maxH >= 7) sheet.sticky = [""];
-	sheet.fixed = dialogRow(c, m.options.map(([label]) => label), c.s.modalSel, width - 2, m.disabled);
-	return modalBox(p, sheet, width, { title: ` ${p.bold(p.fg("pageHeading", safeText(m.title)))} `, right: dialogHint(c) });
+	if (m.options.length) sheet.fixed = dialogRow(c, m.options.map(([label]) => label), c.s.modalSel, width - 2, m.disabled);
+	return modalBox(p, sheet, width, { title: ` ${p.bold(p.fg("pageHeading", safeText(m.title)))} `, right: dialogHint(c, "back") });
 }
 const matchingRules = (m: Extract<Modal, { kind: "rules" }>) => m.items.filter((rule) => matchesText(ruleLabel(rule), m.filter.query));
 const matchingProjects = (m: Extract<Modal, { kind: "projects" }>) => m.items.filter((project) => matchesText(`${basename(project.root)} ${project.root}`, m.filter.query));

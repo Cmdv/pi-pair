@@ -30,6 +30,15 @@ export type WorkSetup = {
 	done: (draft: WorkDraft, plan?: SetupPlan) => void | Promise<void>; cancel: () => void;
 };
 export function setupStep(s: State, m: WorkSetup, step: Step) { m.step = step; m.error = ""; delete m.footerFromRail; s.modalSel = step === "profile" ? (m.section ?? 1) - 1 : 0; s.scroll.modal = 0; delete s.scroll.modalChoice; }
+export function setupBack(s: State, m: WorkSetup) {
+	if (m.committed) return;
+	switch (m.step) {
+		case "start": return setupStep(s, m, m.mode === "none" ? "goal" : "profile");
+		case "goal": return setupStep(s, m, "profile");
+		case "profile": return setupStep(s, m, "details");
+		case "details": return m.cancel();
+	}
+}
 function selectSetupSection(s: State, m: WorkSetup, n: number, edit = false) {
 	m.section = n; delete m.footerFromRail; s.modalSel = edit ? profileSectionsNav.length : n - 1; s.scroll.modal = 0; s.reveal = true;
 }
@@ -83,7 +92,6 @@ export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet 
 		const same = m.plans.filter(option => option.title === plan.title);
 		return same.length > 1 ? `${plan.title} (${same.findIndex(option => option.id === plan.id) + 1} of ${same.length})` : plan.title;
 	};
-	const beforeStart = () => setupStep(s, m, m.mode === "none" ? "goal" : "profile");
 	const continueStart = () => setupStep(s, m, "start");
 	const commit = async () => {
 		if (m.committed) return; const title = validate(); m.committed = true;
@@ -118,7 +126,7 @@ export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet 
 		}
 		actions(["Continue to profile", () => { validate(); setupStep(s, m, "profile"); }], cancel);
 	} else if (m.step === "goal") {
-		const buttons: Button[] = [["Continue to start", continueStart], ["Back to profile", () => setupStep(s, m, "profile")], cancel];
+		const buttons: Button[] = [["Continue to start", continueStart], cancel];
 		const footerRows = 2 + dialogRow(c, buttons.map(([label]) => label), 0, tw).lines.length;
 		// Keep the frame, stacked label, field rules and trailing gap outside the growing text area.
 		const maxRows = Math.max(1, maxH - 1 - footerRows - body.lines.length - (column ? 0 : 1) - 3);
@@ -136,7 +144,7 @@ export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet 
 		body.add([""]);
 		for (const line of profileSummary(m.profile, false)) lines(line);
 		if (goal) { body.add([""]); lines(`Goal: ${goal}`); }
-		actions(["Start work", commit], [m.mode === "none" ? "Back to goal" : "Back to profile", beforeStart], cancel);
+		actions(["Start work", commit], cancel);
 	} else {
 		register(layout!.rail);
 		const sections = profileSections({ ...c, w: formW, controlFocus: focused, openDropdown: open }, m.profile, (change) => { m.profile = { ...m.profile, ...change }; }, localNav);
@@ -158,7 +166,7 @@ export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet 
 			validate(); if (m.editing) return commit();
 			if (m.mode === "none") return setupStep(s, m, "goal");
 			continueStart();
-		}], [m.editing ? "Back to name and goal" : "Back to name and Plan", () => setupStep(s, m, "details")], cancel);
+		}], cancel);
 	}
 	s.modalSel = Math.max(0, Math.min(s.modalSel, m.controls.length - 1));
 	// Rebuild once when a step or conditional row changes the focused control's identity.
@@ -167,10 +175,10 @@ export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet 
 	// Reserve space for the largest profile without adding blank scrollable rows.
 	const referenceLayoutIsSplit = splitSections(width);
 	const reference = profileSections({ ...c, w: sectionWidth(width) }, { ...m.profile, driver: "user", learning: { ...m.profile.learning, enabled: true } }, () => {}, localNav);
-	const referenceActions = dialogRow(c, [m.editing ? "Save Work settings" : m.mode === "none" ? "Continue to goal" : "Continue to start", m.editing ? "Back to name and goal" : "Back to name and Plan", "Cancel"], 0, tw);
+	const referenceActions = dialogRow(c, [m.editing ? "Save Work settings" : m.mode === "none" ? "Continue to goal" : "Continue to start", "Cancel"], 0, tw);
 	const editorRows = 2 + Math.max(reference.pairing.lines.length, reference.tests.lines.length);
 	const content = layout ? layout.compose(body, Math.max(body.lines.length, editorRows)) : body;
-	const sheet = modalBox(p, content, width, { title: ` ${p.bold(p.fg("pageHeading", title))} `, right: dialogHint(c) });
+	const sheet = modalBox(p, content, width, { title: ` ${p.bold(p.fg("pageHeading", title))} `, right: dialogHint(c, m.step === "details" ? "cancels" : "back") });
 	const profileBodyRows = editorRows + (referenceLayoutIsSplit ? 2 : profileSectionsNav.length + 4);
 	// Context, divider, wrapped action row and bottom edge are pinned below that body.
 	const profileFooterRows = 3 + referenceActions.lines.length;
@@ -186,7 +194,7 @@ export function chooseSetup(s: State, i: number) {
 }
 export function setupKey(s: State, data: string) {
 	const m = s.modal; if (m?.kind !== "work-setup" || m.committed) return; s.reveal = true;
-	if (matchesKey(data, Key.escape)) return m.cancel();
+	if (matchesKey(data, Key.escape)) return setupBack(s, m);
 	if (matchesKey(data, Key.tab) || matchesKey(data, "shift+tab")) {
 		delete m.footerFromRail;
 		const stops = m.controls.map((_, i) => i).filter(i => m.step !== "profile" || i >= profileSectionsNav.length || i === (m.section ?? 1) - 1);

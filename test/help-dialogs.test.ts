@@ -94,7 +94,7 @@ test("New Work Help covers all four steps, nested draft choices, text/caret and 
 	h.click("Continue to start"); await readOnly(h, /used automatically/);
 	assert.doesNotMatch(h.text(), /Enable memory|Keep memory off/);
 	assert.deepEqual(env.memory.snapshot(), initialMemory); assert.equal(Object.keys(h.snapshot()?.works ?? {}).length, 0);
-	h.click("Back to goal"); assert.match(h.text(), /Second lin!e/); h.click("Cancel");
+	h.key(KEY.esc); assert.match(h.text(), /Second lin!e/); h.click("Cancel");
 	assert.deepEqual(env.memory.snapshot(), initialMemory); assert.equal(Object.keys(h.snapshot()?.works ?? {}).length, 0); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
 

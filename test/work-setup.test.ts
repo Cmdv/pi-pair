@@ -149,12 +149,12 @@ test("all profile preferences and multiline Goal survive backtracking without a 
 	const intent = Array.from({ length: 24 }, (_, i) => `Reasoning line ${i + 1}`).join("\n");
 	for (const [i, line] of intent.split("\n").entries()) { if (i) h.key(i % 3 === 0 ? "\x1b[13;3u" : i % 3 === 1 ? "\x1b[13;2u" : "\n"); type(h, line); }
 	h.resize(20); assert.match(h.text(50), /Reasoning line 24/); h.key(KEY.up); h.key(KEY.down); assert.match(h.text(50), /Reasoning line 24/);
-	h.resize(60); await pick(h, "Back to profile"); assert.match(h.text(), /Tests first/); await pick(h, "Continue to goal"); h.click("Reasoning line 1"); assert.match(h.text(), /Reasoning line 24/);
+	h.resize(60); h.key(KEY.esc); assert.match(h.text(), /Tests first/); await pick(h, "Continue to goal"); h.click("Reasoning line 1"); assert.match(h.text(), /Reasoning line 24/);
 	await pick(h, "Continue to start"); assert.match(h.text(), /New work · Start/);
 	assert.match(modalWords(h.text()), /Model pauses: after the task/);
 	const changed = await memory.forget(memory.snapshot());
 	assert.equal(Object.keys(store.snapshot(h.cwd)?.works ?? {}).length, 0);
-	await pick(h, "Back to goal"); await pick(h, "Continue to start"); await pick(h, "Start work"); await until(() => h.state.contracts.length === 1, "first request");
+	h.key(KEY.esc); await pick(h, "Continue to start"); await pick(h, "Start work"); await until(() => h.state.contracts.length === 1, "first request");
 	assert.deepEqual(memory.snapshot(), changed, "setup does not write memory preferences or notes");
 	assert.equal(memory.snapshot().enabled, true); const [work] = Object.values(h.snapshot().works); assert.equal(work.intent, intent);
 	assert.deepEqual(work.profile, { ...defaultProfile(), driver: "user", learning: { enabled: true, approach: "explain" }, help: "examples", pauses: "task", create: "tdd" });
@@ -178,7 +178,14 @@ for (const step of ["details", "start"]) for (const cancel of ["escape", "button
 	const { h, memory } = await setup(t), before = memory.snapshot();
 	h.state.editorText = "Keep my unsent intent"; details(h, "Discarded name");
 	if (step === "start") { h.click("Continue to profile"); dropdown(h, "[ Off", "On"); await start(h); }
-	if (cancel === "escape") h.key(KEY.esc); else reveal(h, "Cancel");
+	if (cancel === "escape") {
+		if (step === "start") {
+			h.key(KEY.esc); assert.match(h.text(), /New work · Goal/);
+			h.key(KEY.esc); assert.match(h.text(), /New work · Profile/);
+			h.key(KEY.esc); assert.match(h.text(), /Discarded name/);
+		}
+		h.key(KEY.esc);
+	} else reveal(h, "Cancel");
 	assert.equal(store.snapshot(h.cwd), undefined); assert.equal(h.state.contracts.length, 0); assert.equal(h.state.editorText, "Keep my unsent intent"); assert.deepEqual(memory.snapshot(), before);
 	h.click("New work"); assert.doesNotMatch(h.text(), /Discarded name|Compare deductive/); h.key(KEY.esc); assert.deepEqual(h.errors, []);
 });
@@ -230,7 +237,7 @@ test("an eligible highlighted Plan supplies the name and first task on Home", as
 	h.click("Continue to profile"); await start(h, true); h.resize(24);
 	const review = modalWords(h.text(80));
 	for (const line of ["Plan: Ready Plan", "begin task “Keep approval”", "Code writer: Model", "Learning: Off", "Test style:", "Run tests:", "Model pauses:", "Start work"]) assert.ok(review.includes(line), review);
-	h.key(KEY.esc); assert.equal(h.state.contracts.length, 0);
+	h.key(KEY.esc); assert.match(h.text(), /New work · Profile/); assert.equal(h.state.contracts.length, 0);
 });
 
 test("creation rechecks the selected Plan revision instead of adopting newer approval or reopening", async (t) => {

@@ -7,7 +7,7 @@ import { Sheet } from "./sheet.ts";
 type Choice = Extract<Modal, { kind: "choice" }>;
 export type Action = Choice["options"][number];
 const noop = () => {};
-export const dialogHint = (c: Ctx) => ` ${c.p.fg("dim", "esc cancels")} `;
+export const dialogHint = (c: Ctx, action: "back" | "cancels" = "cancels") => ` ${c.p.fg("dim", `esc ${action}`)} `;
 export function dialogOptions(options: Action[]): Action[] {
 	const cancel = options.find(([label]) => label === "Cancel" || label === "Back");
 	const main = options.filter((option) => option !== cancel);

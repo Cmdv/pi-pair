@@ -273,10 +273,12 @@ export function reviewCard(c: Ctx, m: Review, width: number, maxH: number, close
 	// If optional header rows cannot fit, keep an explicit local baseline in the frame itself.
 	const heading = h < 9 ? m.compactTitle ?? m.title : m.title;
 	const title = `${width < 60 ? heading.replace("Review changes · ", "") : heading}${m.handback ? ` · ${m.handback.index + 1}/${m.handback.total}` : ""}`;
-	const frame = () => modalBox(p, sheet, width, { title: ` ${p.bold(p.fg("pageHeading", truncateToWidth(title, width - 6)))} `, right: dialogHint(c) });
 	const back = m.reader || m.overview && m.showing;
-	sheet.fixed = dialogRow(c, [back ? "Back" : "Close"], -1, width - 2);
-	sheet.fixed.rects[0].act = () => { if (!back) close(); else if (m.overview) m.hide(); else m.reader = false; };
+	const frame = () => modalBox(p, sheet, width, { title: ` ${p.bold(p.fg("pageHeading", truncateToWidth(title, width - 6)))} `, right: dialogHint(c, back ? "back" : "cancels") });
+	if (!back) {
+		sheet.fixed = dialogRow(c, ["Close"], -1, width - 2);
+		sheet.fixed.rects[0].act = close;
+	}
 	const filterLabel = m.unreviewed ? m.overview ? "Not viewed yet" : "Unreviewed" : "All files";
 	const header = [line(p.fg("dim", m.query || m.typing ? `Filter: ${safeText(m.query)}${m.typing ? "█" : ""} · ${filterLabel}`
 			: `${safeText(m.scope)} · ${filterLabel}`)),
@@ -293,7 +295,7 @@ export function reviewCard(c: Ctx, m: Review, width: number, maxH: number, close
 		}
 		toolbar.lines = [line(text)];
 	}
-	const innerH = h - 4 - toolbar.lines.length; // two borders, divider, Close/Back
+	const innerH = h - 2 - (sheet.fixed ? 2 : 0) - toolbar.lines.length; // Borders, plus the divider and Close row when present.
 	const head = header.slice(0, Math.max(0, innerH - 3)), room = Math.max(1, innerH - head.length);
 	sheet.sticky = [...toolbar.lines, ...head]; sheet.stickyRects = toolbar.rects;
 	if (m.reader) {
