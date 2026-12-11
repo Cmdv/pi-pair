@@ -51,8 +51,10 @@ unassigned files, including when only one section is requested.
 
 The **CI** workflow runs on pull requests, pushes to `main`, and manual dispatch.
 Feature-branch pushes do not also start a duplicate push run. Type checks run
-first, followed by separately labelled test sections, with at most two section
-jobs running concurrently. All sections must pass the existing **checks** gate.
+first, followed by separately labelled test sections, with up to eight section
+jobs running concurrently on separate GitHub-hosted runners. Each section still
+uses two test-file workers; local runs remain sequential by section. All sections
+must pass the existing **checks** gate.
 
 CI uses Node **22.19.0** and explicitly selects **256-colour** terminal output.
 To reproduce that colour mode locally:

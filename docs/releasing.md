@@ -133,8 +133,9 @@ for tag releases, so there is only one tag pipeline. Node **22.19.0** is used
 throughout checks, packaging and Marketplace publication.
 
 PRs, `main` pushes and manual dispatch run backend/VS Code TypeScript checks
-and separately labelled test sections. At most two section jobs run concurrently;
-each uses two test-file workers. The existing **checks** gate requires every
+and separately labelled test sections. Up to eight section jobs run concurrently
+on separate GitHub-hosted runners; each uses two test-file workers. Local test
+sections still run sequentially. The existing **checks** gate requires every
 section and both type checks to pass. See [running tests](testing.md) for local
 section commands. These events do not build or upload release artifacts.
 
