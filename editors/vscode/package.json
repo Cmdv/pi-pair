@@ -3,34 +3,79 @@
   "displayName": "Pi Pair",
   "icon": "dist/pair-icon.png",
   "description": "Source-and-diff bridge for Pi Pair's terminal workflow",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "cmdv",
   "license": "GPL-3.0-or-later",
-  "repository": { "type": "git", "url": "https://github.com/Cmdv/pi-pair.git", "directory": "editors/vscode" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Cmdv/pi-pair.git",
+    "directory": "editors/vscode"
+  },
   "private": true,
   "type": "module",
-  "engines": { "vscode": "^1.140.0" },
-  "extensionKind": ["workspace"],
+  "engines": {
+    "vscode": "^1.140.0"
+  },
+  "extensionKind": [
+    "workspace"
+  ],
   "main": "./dist/editors/vscode/src/extension.js",
-  "activationEvents": ["onStartupFinished"],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "capabilities": {
-    "untrustedWorkspaces": { "supported": false },
-    "virtualWorkspaces": { "supported": false }
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
   },
   "contributes": {
     "commands": [
-      { "command": "piPair.start", "title": "Pi Pair: Start", "enablement": "isWorkspaceTrusted" },
-      { "command": "piPair.dismissShow", "title": "Pi Pair: Dismiss Temporary Highlights", "enablement": "editorTextFocus && piPair.hasShow" },
-      { "command": "piPair.focus", "title": "Pi Pair: Focus Pair", "enablement": "piPair.running" }
+      {
+        "command": "piPair.start",
+        "title": "Pi Pair: Start",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
+        "command": "piPair.dismissShow",
+        "title": "Pi Pair: Dismiss Temporary Highlights",
+        "enablement": "editorTextFocus && piPair.hasShow"
+      },
+      {
+        "command": "piPair.focus",
+        "title": "Pi Pair: Focus Pair",
+        "enablement": "piPair.running"
+      }
     ],
     "menus": {
-      "editor/context": [{ "command": "piPair.dismissShow", "when": "piPair.hasShow", "group": "navigation" }]
+      "editor/context": [
+        {
+          "command": "piPair.dismissShow",
+          "when": "piPair.hasShow",
+          "group": "navigation"
+        }
+      ]
     },
     "keybindings": [
-      { "command": "piPair.focus", "key": "ctrl+alt+p", "mac": "cmd+alt+p", "when": "piPair.running && !terminalFocus" },
-      { "command": "workbench.action.terminal.sendSequence", "key": "shift+escape", "args": { "text": "\u001b[27;2u" }, "when": "terminalFocus && piPair.terminal && !terminalFindVisible" },
       {
-        "command": "piPair.dismissShow", "key": "escape",
+        "command": "piPair.focus",
+        "key": "ctrl+alt+p",
+        "mac": "cmd+alt+p",
+        "when": "piPair.running && !terminalFocus"
+      },
+      {
+        "command": "workbench.action.terminal.sendSequence",
+        "key": "shift+escape",
+        "args": {
+          "text": "\u001b[27;2u"
+        },
+        "when": "terminalFocus && piPair.terminal && !terminalFindVisible"
+      },
+      {
+        "command": "piPair.dismissShow",
+        "key": "escape",
         "when": "editorTextFocus && piPair.hasShow && !suggestWidgetVisible && !findWidgetVisible && !inSnippetMode && !editorHasSelection && !renameInputVisible && !inlineSuggestionVisible && !editorHoverVisible"
       }
     ]

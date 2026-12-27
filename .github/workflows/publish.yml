@@ -18,10 +18,49 @@ jobs:
     with:
       build_artifacts: true
 
-  marketplace:
+  npm:
     # Recheck on publishing jobs too: a partial rerun may skip validate.
     if: github.repository == 'Cmdv/pi-pair' && github.actor == 'Cmdv' && github.triggering_actor == 'Cmdv'
     needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+      - run: npm install --global npm@11.17.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: pi-pair-packages
+          path: ${{ runner.temp }}/pair-release
+      - name: Publish checked backend using npm trusted publishing
+        env:
+          ARTIFACT_DIR: ${{ runner.temp }}/pair-release
+        run: |
+          version=$(node -p "require('./package.json').version")
+          backend="$ARTIFACT_DIR/cmdv-pi-pair-$version.tgz"
+          test -f "$backend"
+          # Accept a manual first publish or retry only for the exact checked bytes.
+          status=$(curl -sS -o "$RUNNER_TEMP/npm-version.json" -w '%{http_code}' \
+            "https://registry.npmjs.org/@cmdv%2fpi-pair/$version")
+          case "$status" in
+            404) npm publish "$backend" --access public ;;
+            200)
+              published=$(jq -er '.dist.integrity' "$RUNNER_TEMP/npm-version.json")
+              expected="sha512-$(openssl dgst -sha512 -binary "$backend" | openssl base64 -A)"
+              test "$published" = "$expected" || { echo 'Published tarball differs from checked artifact.' >&2; exit 1; }
+              ;;
+            *) echo "npm registry returned HTTP $status" >&2; exit 1 ;;
+          esac
+
+  marketplace:
+    if: github.repository == 'Cmdv/pi-pair' && github.actor == 'Cmdv' && github.triggering_actor == 'Cmdv'
+    needs: npm
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -75,7 +114,7 @@ jobs:
           ARTIFACT_DIR: ${{ runner.temp }}/pair-release
         run: |
           version=$(node -p "require('./package.json').version")
-          backend="$ARTIFACT_DIR/pi-pair-$version.tgz"
+          backend="$ARTIFACT_DIR/cmdv-pi-pair-$version.tgz"
           test -f "$backend"
           if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "$backend" --clobber

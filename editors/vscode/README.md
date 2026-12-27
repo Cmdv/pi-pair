@@ -38,7 +38,7 @@ So what is Pi-Pair, well you can plan, pair and learn all within pi-pair. It goe
 
 ### 1. Install Pi
 
-You need **Node.js 22.19+** and [Pi](https://pi.dev). This release targets **Pi 1.8.0**.
+You need **Node.js 22.19+** and [Pi](https://pi.dev). This release targets **Pi 1.12.0**.
 
 ```sh
 curl -fsSL https://pi.dev/install.sh | sh
@@ -65,12 +65,15 @@ no extra permissions package is needed.
 
 ### 3. Install pi-pair
 
-Install the backend directly from GitHub—no npm publisher account or manual
-checkout is needed.
+Install the published backend from npm:
 
 ```sh
-pi install git:github.com/Cmdv/pi-pair
+pi install npm:@cmdv/pi-pair
 ```
+
+Until the first npm release, use `pi install git:github.com/Cmdv/pi-pair`.
+If switching from GitHub, run `pi remove git:github.com/Cmdv/pi-pair` first to avoid loading Pair twice.
+
 **Do not use `npm:pi-pair`**: it is an unrelated package.
 
 ## Editor setup
@@ -196,7 +199,7 @@ See the [guide index](docs/README.md) for troubleshooting and editor-specific he
 ## Development and releases
 
 Maintainers: see [release preparation](docs/releasing.md) for development checks,
-packaging and automatic GitHub/Marketplace publication.
+packaging and automatic npm, Marketplace and GitHub publication.
 
 ## Licence
 

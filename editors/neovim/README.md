@@ -12,13 +12,13 @@ with the [Pair backend installed](../../README.md#install). The plugin and
 backend should be kept on matching versions. Windows is not supported by this
 companion yet.
 
-Install the backend directly from GitHub:
+Install the backend from npm:
 
 ```sh
-pi install git:github.com/Cmdv/pi-pair
+pi install npm:@cmdv/pi-pair
 ```
 
-Install the same repository through your Neovim plugin manager; no manual
+Install the companion from GitHub through your Neovim plugin manager; no manual
 checkout or local `runtimepath` is needed. With lazy.nvim:
 
 ```lua
@@ -31,9 +31,9 @@ Or, with Neovim 0.12's built-in package manager:
 vim.pack.add({ 'https://github.com/Cmdv/pi-pair' })
 ```
 
-The unpinned installs follow the default branch. To pin a published release,
-install the backend with `pi install git:github.com/Cmdv/pi-pair@vX.Y.Z` and
-use the same tag in lazy.nvim:
+The unpinned plugin follows the default branch. To pin a published release,
+install the backend with `pi install npm:@cmdv/pi-pair@X.Y.Z` and
+use the corresponding tag in lazy.nvim:
 
 ```lua
 { 'Cmdv/pi-pair', tag = 'vX.Y.Z', cmd = 'Pair' }
@@ -44,7 +44,7 @@ Replace `vX.Y.Z` with a tag listed in
 rather than `version = '*'` when matching a pinned backend.
 Installing the Neovim plugin does not install or configure the Pi backend.
 
-Update both installations: run `pi update git:github.com/Cmdv/pi-pair` for an
+Update both installations: run `pi update npm:@cmdv/pi-pair` for an
 unpinned backend, and update the plugin through your package manager. For a
 pinned release, explicitly change both to the new tag instead. Restart Neovim
 and launch a fresh `:Pair` session afterwards; `/reload` does not update the

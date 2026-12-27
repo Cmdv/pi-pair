@@ -18,7 +18,7 @@ bundled with pi-pair: no separate installation or runtime download is needed.
 Install the backend using the [root instructions](../../README.md#install):
 
 ```sh
-pi install git:github.com/Cmdv/pi-pair
+pi install npm:@cmdv/pi-pair
 ```
 
 Install the Emacs companion directly from GitHub with your package manager;
@@ -69,9 +69,9 @@ straight.el records commits in its [version lockfile](https://github.com/radian-
 not a `:tag` recipe key. Replace the placeholder with the actual release commit.
 
 Update the companion through Doom/straight.el and the backend through Pi.
-For a default-branch backend, run `pi update git:github.com/Cmdv/pi-pair`;
-for a pinned backend, explicitly install the new tag with
-`pi install git:github.com/Cmdv/pi-pair@vX.Y.Z` (substitute the new release tag).
+For an unpinned backend, run `pi update npm:@cmdv/pi-pair`;
+for a pinned backend, explicitly install the new version with
+`pi install npm:@cmdv/pi-pair@X.Y.Z` (substitute the new release version).
 Restart Emacs and launch a fresh Pair terminal after updating both. Updating
 only Pi or running `/reload` does not update the Lisp libraries.
 

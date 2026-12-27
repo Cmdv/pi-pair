@@ -1,17 +1,12 @@
 # Release preparation
 
-Pair ships without an npm publisher account: install the Pi backend, Emacs and
-Neovim companions from GitHub, and install the VS Code companion from the
-Marketplace. Backend and companions are separate installations; keep their
-versions matched. Users need no manual checkout or local build.
+Install the backend with `pi install npm:@cmdv/pi-pair`. The unscoped `pi-pair`
+is unrelated. Install the matching Emacs or Neovim companion from GitHub or
+VS Code companion from the Marketplace.
 
 Pushing a `v*` tag starts `.github/workflows/publish.yml`: shared checks and
-artifact inspection → Marketplace publication through OIDC → GitHub Release
-with release notes and the backend archive. Branch and pull-request builds never
-publish. No workflow publishes to npm: the backend name `pi-pair` belongs to an
-unrelated npm package. A future `@cmdv/pi-pair` publication needs separate npm
-access and a package/lockfile rename; it is not needed here. Installing public
-npm dependencies does not require npm publishing access.
+artifact inspection → npm → Marketplace → GitHub Release with release notes
+and the backend archive. Branch and pull-request builds never publish.
 
 ## Repository protections
 
@@ -23,9 +18,8 @@ pushes to `main`. No second-person approval is required, so Cmdv can merge their
 own PRs. Merge access follows repository write/admin permissions, currently held
 only by Cmdv; there is no additional owner-only branch-update restriction.
 
-All tags are restricted to Cmdv for creation, updates and deletion. That retains
-the one-time pre-publication tag replacement below; published tags must still
-never be moved. These rules are GitHub settings, not files applied by checkout.
+All tags are restricted to Cmdv for creation, updates and deletion. Published
+tags must never be moved. These rules are GitHub settings, not files applied by checkout.
 
 `publish.yml` additionally requires both the original actor and the actor
 requesting a rerun to be Cmdv, including on each publishing job. The automated
@@ -38,61 +32,33 @@ access also grants manual release permissions, even with protected tags. Keep
 contributors without repository write access if releases must remain exclusive
 to Cmdv; they can still submit PRs from forks.
 
-## Before the first public release
+## First npm release
 
-The first public version remains **0.1.0**. The old `v0.1.0` tag predates this
-preview; its one-time replacement has been agreed while the project is still
-unpublished. Do not use that old tag as the new release until the workflow below
-has published it. Once public, tags and Marketplace versions must be immutable.
+1. Follow [the release steps](#release-steps) for a **new** version. Check the
+   [Marketplace policy](#vs-code-account-checklist) before tagging. Without npm
+   trust the first npm job will fail after validation, before Marketplace upload.
+2. Download `pi-pair-packages` from that tag run and extract it. Verify the
+   version and contents. From the extracted directory, replacing `X.Y.Z`, run:
 
-1. **Configure the Marketplace publisher and Trusted Publishing policy** using
-   the [account checklist](#vs-code-account-checklist). The workflow filename must
-   be `publish.yml`, with no environment. No npm token, `VSCE_PAT` or Azure DevOps
-   PAT is needed.
-2. **Commit the complete release source.** Include these workflows, manifests
-   and lockfiles, plus all intended new source/test files, the Neovim plugin,
-   bundled Emacs `vendor/` libraries/licenses and README images. Untracked files
-   do not reach Actions or GitHub installs. Review staged and unstaged changes;
-   do not commit unrelated work just to make the checkout clean.
-3. **Push/merge to `main` and wait for that exact commit's checks.** Unversioned
-   Pi installs and editor recipes follow the default branch. Tagging a dirty
-   topic-branch `HEAD` does not include unsaved, untracked or uncommitted changes.
-   Release validation also refuses a commit that is not already on `main`.
-4. **Replace the old tag once**, using the guarded commands below. This is the
-   release trigger: configure the publishing policy before pushing the tag.
-5. Watch **Publish release** in Actions. It re-runs the checks, packages and
-   inspects both artifacts, publishes the checked VSIX without rebuilding it,
-   then creates the GitHub Release. A failed check prevents publication; a failed
-   Marketplace upload prevents the GitHub Release. Marketplace validation and
-   indexing can take a few minutes after upload.
-6. **Verify the public installation paths** in a clean Pi profile/editor setup:
-   tagged backend, Marketplace companion, and matching Emacs/Neovim recipes.
-   Exercise launch, prompts, source highlights, diffs, permissions, unsaved-buffer
-   handling and an upgrade. Record results; packaging smoke checks do not cover
-   this live walkthrough.
+   ```sh
+   npm login
+   npm whoami  # must be cmdv
+   npm publish ./cmdv-pi-pair-X.Y.Z.tgz --access public
+   ```
 
-### First release: v0.1.0
+3. Re-run failed jobs on the same tag. The npm job verifies the published
+   SHA-512 integrity against the checked tarball before continuing. Never
+   rebuild the archive locally for this step.
+4. Shortly before the **next** tag, configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
+   in `@cmdv/pi-pair` package settings: GitHub Actions, owner `Cmdv`, repository
+   `pi-pair`, workflow `publish.yml`, no environment, allow `npm publish`.
+   A new configuration expires if unused for two days. No npm token is needed.
 
-Only after the complete source is committed/merged and its branch checks pass,
-run from a maintainer checkout:
+The `pi-package` keyword makes the public npm package eligible for the
+[Pi gallery](https://pi.dev/packages). `pi.extensions` points to the packaged
+`src/index.ts`; `pi.image` and `pi.video` are optional previews.
 
-```sh
-git fetch origin main:refs/remotes/origin/main
-# Review this commit and its successful Actions run before tagging it.
-git show --stat origin/main
-git tag --force v0.1.0 origin/main
-git push --force-with-lease=refs/tags/v0.1.0:653c79e9e394102a9cd68a907ecff55dde774574 origin refs/tags/v0.1.0
-```
-
-The lease permits replacing only the old tag observed during preparation. If it
-fails, inspect the remote tag before doing anything else; do not replace it with
-an unrestricted force push. Do not delete the remote tag first. These commands
-are the **one-time, pre-publication exception**, not the normal release cycle.
-If anyone installed the obsolete tag already, they should remove that old Pi
-package registration/cache and install the published tag afresh, rather than
-expecting a pinned update to notice a moved tag.
-
-### Subsequent releases
+## Release steps
 
 Choose a new version and update all of:
 
@@ -120,9 +86,8 @@ handles a retry without creating a second release. If the 14-day build artifact
 has expired, rerun all jobs for that same commit.
 
 If a source/workflow correction is needed after publication, use a new version
-and tag. GitHub Release creation and Marketplace publication are separate
-services, not an atomic transaction: an interrupted run can leave the extension
-published while the GitHub Release is still pending.
+and tag. Publication is not atomic: npm may already be live when a later job
+fails. The npm job accepts an existing version only if its integrity matches.
 
 ## Checks and artifacts
 
@@ -130,7 +95,8 @@ The **CI** workflow (`.github/workflows/ci.yml`) runs on pushes to `main`,
 pull requests and manual dispatch. Feature-branch pushes do not start a second
 run alongside their PR. It is also a reusable workflow called by `publish.yml`
 for tag releases, so there is only one tag pipeline. Node **22.19.0** is used
-throughout checks, packaging and Marketplace publication.
+throughout checks, packaging and publication. The npm job installs npm 11.17.0
+for OIDC support.
 
 PRs, `main` pushes and manual dispatch run backend/VS Code TypeScript checks
 and separately labelled test sections. Up to eight section jobs run concurrently
@@ -148,7 +114,7 @@ WASM parser and starts the installed Neovim bridge. Artifacts are uploaded as
 
 For a tag release, the Marketplace job downloads that run's checked VSIX and
 uses pinned **vsce 4.1.1** with `--oidc --packagePath`; it does not rebuild or
-change the version. Only that job receives `id-token: write`. The following
+change the version. Only npm and Marketplace jobs receive `id-token: write`. The following
 GitHub Release job alone receives `contents: write`; it publishes the release notes from the tagged commit and
 attaches the backend tarball. VS Code user
 installation remains Marketplace-only. GitHub supplies source archives for the
@@ -172,14 +138,14 @@ artifact over a rebuild from a dirty checkout.
 
 The install smoke covers loading and bridge startup, not a live model, editor
 UI, permission flow or upgrading an installation. The runtime target and pinned
-development SDK/TUI are Pi **1.8.0**. Host-provided Pi packages have unrestricted
+development SDK/TUI are Pi **1.12.0**. Host-provided Pi packages have unrestricted
 peer dependencies, following Pi's package guide; this avoids another bundled Pi
 runtime, not a compatibility guarantee for other versions.
 
 ## Accounts and distribution
 
-- **Pi backend:** a public GitHub repository and pushed source/tag are enough:
-  `pi install git:github.com/Cmdv/pi-pair@vX.Y.Z`. Use a published release tag.
+- **Pi backend:** `pi install npm:@cmdv/pi-pair@X.Y.Z` pins an npm release.
+  The corresponding GitHub source is `git:github.com/Cmdv/pi-pair@vX.Y.Z`.
 - **VS Code:** Marketplace only for users; the companion does not install Pi or
   the backend. See the [VS Code guide](../editors/vscode/README.md).
 - **Neovim:** install this repository with a plugin manager, using the backend's
