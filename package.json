@@ -1,9 +1,14 @@
 {
   "name": "@cmdv/pi-pair",
-  "publishConfig": { "access": "public" },
-  "version": "0.1.1",
+  "publishConfig": {
+    "access": "public"
+  },
+  "version": "0.1.2",
   "description": "Pairing modes for Pi: choose who drives, and keep the working visible",
-  "keywords": ["pi-package", "pi"],
+  "keywords": [
+    "pi-package",
+    "pi"
+  ],
   "license": "GPL-3.0-or-later",
   "author": "Vincent Orr <vincent@cmdv.me>",
   "repository": {
@@ -12,7 +17,9 @@
   },
   "type": "module",
   "pi": {
-    "extensions": ["./src/index.ts"]
+    "extensions": [
+      "./src/index.ts"
+    ]
   },
   "files": [
     "src/",
