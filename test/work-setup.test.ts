@@ -114,7 +114,8 @@ test("dropdown focus and cancellation preserve the draft; setup and Settings sha
 
 test("profile dropdowns retain the dimmed page and explain focused and highlighted choices", async (t) => {
 	const { h } = await setup(t); h.resize(60); preview(h);
-	const pageLine = () => h.draw().find((line) => stripTerminalSequences(line).trim() === "Home");
+	// The Home breadcrumb can share its row with right-aligned animation controls.
+	const pageLine = () => h.draw().find((line) => /^\s*Home(?:\s|$)/.test(stripTerminalSequences(line)));
 	const before = pageLine(); assert.ok(before, "the underlying Home breadcrumb remains visible above the dialog");
 	assert.doesNotMatch(h.text(), /Approach/);
 	h.click("[ Off"); assert.equal(pageLine(), before, "opening a nested menu does not undim the page");

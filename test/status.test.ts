@@ -54,6 +54,7 @@ test("a running task and a queued sibling keep their own states, irrespective of
 });
 
 test("TDD fixes running to each change without replacing the saved run choice", () => {
+  const poo = 0
 	const defaults = defaultSettings();
 	assert.deepEqual(defaults, { driver: "model", learning: "off", help: "hints", pauses: "small", create: "asked", run: "handback" });
 	assert.equal(effectiveRun({ ...defaults, run: "handback" }), "handback");
