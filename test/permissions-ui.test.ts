@@ -11,7 +11,7 @@ import { painter } from "../src/view/theme/paint.ts";
 import { filledChip } from "../src/view/components/chip.ts";
 import { modalPlacement } from "../src/view/components/modal-frame.ts";
 import { filePatch } from "../src/integrations/pi/file-patch.ts";
-import { harness, call, KEY, until } from "./fixtures/shell.ts";
+import { harness, call, KEY, modalWords, until } from "./fixtures/shell.ts";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const said = (text: string) => ({ type: "text", text });
@@ -551,7 +551,8 @@ test("Settings (s) names and edits the viewed Work without adoption; scopes and 
 	h.key(KEY.enter); h.draw(); for (const scope of ["Until Pi closes", "This project", "Everywhere"]) assert.match(h.text(), new RegExp(scope));
 	h.click("○ Everywhere"); h.draw(); h.click("[ Never"); h.click("○ Use my rules"); await h.turn();
 	const policyPath = join(h.agentDir, "extensions/pi-pair/config.json"); assert.equal(JSON.parse(readFileSync(policyPath, "utf8")).askEdits, "rules");
-	h.click("Show files"); assert.match(h.text(), /config\.json/); assert.match(h.text(), /docs\/permissions\.md/); h.key(KEY.esc);
+	// The path wraps mid-name at a column the temp directory's length decides, so read the dialog with its wrapping undone.
+	h.click("Show files"); const files = modalWords(h.text()).replace(/\s/g, ""); assert.match(files, /config\.json/); assert.match(files, /docs\/permissions\.md/); h.key(KEY.esc);
 	assert.equal(h.session, session); const binding = h.session.sessionManager.getBranch().findLast((entry) => entry.type === "custom" && entry.customType === "pi-pair") as { data?: { subject?: string } } | undefined; assert.equal(binding?.data?.subject, owner);
 	assert.deepEqual(h.record(), before); assert.equal(h.state.contracts.length, 0); assert.deepEqual(h.errors, []);
 });
