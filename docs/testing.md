@@ -18,7 +18,7 @@ npm run test:permissions
 | `npm run test:plans` | Plan drafting, recovery, task guidance and navigation |
 | `npm run test:work` | Work setup, task delivery, reviews and completion |
 | `npm run test:learning` | Lessons, exercises, saved changes and learning memory |
-| `npm run test:ui` | Home, layout, controls, help and test-runner coverage |
+| `npm run test:ui` | Home, layout, controls, help, repaint memory and test-runner coverage |
 | `npm run test:sessions` | Pi conversations, prompts, routing and runtime lifecycle |
 | `npm run test:permissions` | Tool policy, approval dialogs and permission gates |
 | `npm run test:editors` | Editor companions, bridges, RPC and executable integration |

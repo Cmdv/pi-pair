@@ -21,7 +21,7 @@ export const suites = {
 	],
 	ui: [
 		"changed", "controls", "cursor-focus", "dropdown", "help-dialogs", "help-examples", "help-home-plans", "help-layout", "help-ui",
-		"help-work-learn", "home-list", "keys-help", "library-navigation", "library-rows", "paint", "panel-layout", "task-layout", "test-suites", "text-dialog",
+		"help-work-learn", "home-list", "keys-help", "library-navigation", "library-rows", "paint", "panel-layout", "repaint-memory", "task-layout", "test-suites", "text-dialog",
 	],
 	sessions: [
 		"adapter", "chat-keys", "conversation-activity", "conversation-fold", "conversation-restore", "conversation-selection", "conversation-view",

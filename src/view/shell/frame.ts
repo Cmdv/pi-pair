@@ -83,7 +83,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 	const areas: TextArea[] = actual.textAreas = [];
 	if (actual.error) {
 		const scroll = { ...actual.scroll }; delete scroll.modalTab;
-		c = { ...c, s: { ...actual, modal: { kind: "choice", title: "Pair error", text: actual.error.text, options: [["Close", () => {}]] }, modalSel: 0, scroll: { ...scroll, modal: actual.error.top, modalChoice: 0 } } };
+		// The page's click handlers keep this copy. It must not carry the last frame's click targets, or every frame keeps the one before it alive while the error is shown.
+		c = { ...c, s: { ...actual, rects: [], navRects: [], modal: { kind: "choice", title: "Pair error", text: actual.error.text, options: [["Close", () => {}]] }, modalSel: 0, scroll: { ...scroll, modal: actual.error.top, modalChoice: 0 } } };
 	}
 	// Below the two Pair bands: the trail, a spacing row (dropped first on short terminals), then the chosen item's title.
 	const { s, t, shell, ctx, w } = c, workspace = ["plan", "task", "work", "learn", "tasks"].includes(s.place), spaced = h >= 20;
@@ -424,7 +425,8 @@ function draw(c: Ctx, nav: Nav, h: number, native?: string[]): string[] {
 		if (dropdown?.returnSettings || dropdown?.returnSetup) {
 			// Rendering the Settings backdrop rebuilds controls. Keep the live parent's action callbacks bound to live state.
 			const setup = dropdown.returnSetup, form = setup?.draft ?? { ...dropdown.returnSettings! }, width = Math.max(20, Math.min(110, w - 6));
-			const parent = { ...pc, openDropdown: dropdown.anchor, dropdownPreview: s.modalSel, p: painter(t, true, "settings"), s: { ...s, sel: { ...s.sel }, modal: form, modalSel: setup?.selected ?? s.modalSel } };
+			// The form's click handlers keep this copy. It must not carry the last frame's click targets, or every frame keeps the one before it alive while the dropdown is open.
+			const parent = { ...pc, openDropdown: dropdown.anchor, dropdownPreview: s.modalSel, p: painter(t, true, "settings"), s: { ...s, rects: [], navRects: [], sel: { ...s.sel }, modal: form, modalSel: setup?.selected ?? s.modalSel } };
 			const owner = setup?.draft ?? dropdown.returnSettings!, placement = modalPlacement(owner, w, headerH, bodyH);
 			const card = modalCard(parent, width, placement.maxHeight, nav), state = { top: setup?.top ?? dropdown.returnSettings!.top, end: 0, rows: 0 };
 			const shown = modalViewport(parent.p, card, width, placement.maxHeight, state, { target: `opt:${parent.s.modalSel}`, reveal: true, owner });

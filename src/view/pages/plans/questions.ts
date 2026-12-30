@@ -13,7 +13,9 @@ function controller(c: Ctx, nav: Nav) {
 	const ask = nav.planQuestions?.(), state = c.s.planQuestions;
 	if (!ask || !state) return;
 	const selected = c.s.sel[c.s.place] ?? "";
-	const local = { ...c.s, modalSel: selected.startsWith(`${PREFIX}opt:`) ? Number(selected.slice(`${PREFIX}opt:`.length)) : state.index };
+	// The choices' click handlers keep this copy. It must not carry the last frame's click targets,
+	// or every frame keeps the one before it alive for as long as the questions stay on screen.
+	const local = { ...c.s, rects: [], navRects: [], modalSel: selected.startsWith(`${PREFIX}opt:`) ? Number(selected.slice(`${PREFIX}opt:`.length)) : state.index };
 	const sync = () => { state.index = local.modalSel; c.s.sel[c.s.place] = `${PREFIX}opt:${local.modalSel}`; c.s.reveal = true; };
 	// Saved questions stay open: nothing closes them, and Esc goes back through the page instead.
 	const navigation: Nav = { ...nav, close() {} };
