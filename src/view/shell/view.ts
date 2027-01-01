@@ -399,7 +399,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.browseTask = { workId: entry.id, id }; s.workTask = true; s.sel.work = s.sel.learn = undefined; s.lesson = undefined; s.workCards = undefined; s.stepRow = undefined; s.inPanel = false; s.listFocus = true;
 		const place = taskPlace(state.works[entry.id], id), key = taskBookmark(entry.id, id, place);
 		if (s.bookmarks?.[key]?.place === place && restoreView(key)) { s.browseTask = { workId: entry.id, id }; s.reveal = false; }
-		else { go(place); s.sel[s.place] = `work-task:${id}`; }
+		else go(place);
+		// A bookmark can contain the row clicked when leaving this task.
+		if (!s.lesson && !s.workCards) { s.listFocus = true; s.chatFocus = undefined; s.inPanel = false; }
+		if (s.listFocus) s.sel[s.place] = `work-task:${id}`;
 		toPrompt(false);
 	}
 	function setupWork(entry?: store.Entry, linkedPlan?: store.Entry) {
@@ -619,9 +622,13 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			throw new Error("That reply's Work context is no longer available.");
 		const work = store.workRecord(ctx!.cwd, item.id), context = work.contexts[target.contextId];
 		if (!context) throw new Error("That reply's Work context is no longer available.");
-		pick(item);
-		s.routes!.work!.contextId = target.contextId;
 		const taskId = contextTask(context);
+		// pick snapshots the saved selection for send-time validation. Browse the reply
+		// independently, just like a task-row click; never adopt it on navigation.
+		if (!taskId && work.selectedContextId !== context.id) throw new Error("That Work conversation is no longer active. Reopen the Work from Home.");
+		pick(item);
+		s.lesson = undefined; s.workCards = undefined; s.inPanel = false; s.listFocus = false;
+		s.sel.work = s.sel.learn = taskId ? `work-task:${taskId}` : undefined;
 		s.workTask = true;
 		s.browseTask = taskId ? { workId: item.id, id: taskId } : undefined;
 		if (target.key === "learn") {
@@ -1644,8 +1651,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		s.userScroll = !!dir || matchesKey(data, Key.pageUp) || matchesKey(data, Key.pageDown);
 		if (s.error) { if (matchesKey(data, Key.escape) || matchesKey(data, Key.enter)) dismissError(); else if (dir === "left" || dir === "right") scrollError((dir === "left" ? -1 : 1) * Math.max(1, last.h - 4)); redraw(); return true; }
 		// The visible header action is navigation, including from a foreign preview. Never intercept typed text.
-		if ((data === "r" || tab) && !modal && !filter.typing && !(questionsFocused({ s }) && s.planQuestions?.ask.input) && !(s.inPanel && s.changes?.model?.typing)) {
-			const reply = data === "r" ? s.navRects.find(rect => rect.id === "return:reply") : s.rects.find(rect => rect.id === `tab:${tab}` && rect.key === key);
+		if (data === "r" && !modal && !filter.typing && !(questionsFocused({ s }) && s.planQuestions?.ask.input) && !(s.inPanel && s.changes?.model?.typing)) {
+			const reply = s.navRects.find(rect => rect.id === "return:reply");
 			if (reply) { run(() => activate(reply)); redraw(); return true; }
 		}
 		// A foreign preview is presentation only: none of the owning session's keyboard actions apply.

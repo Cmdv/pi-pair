@@ -51,7 +51,7 @@ test("a Plan-task reply offers a return link, opens its conversation and leaves 
 	assert.deepEqual(h.errors, []);
 });
 
-test("a waiting question stays at its task; p opens it without sending or losing a draft", async (t) => {
+test("a waiting question stays at its task; r opens it without sending or losing a draft", async (t) => {
 	const h = await harness(t, { place: "plan", approved: [] }); h.click("1  First");
 	const gate = h.block("release", [call("awaiting", "pair_ask", { questions: [{ label: "Choice", question: "Which source?", options: ["Local", "Shared"] }] })]);
 	h.state.script = [gate.step]; const running = h.session.prompt("Clarify the source");
@@ -59,7 +59,7 @@ test("a waiting question stays at its task; p opens it without sending or losing
 		await gate.entered; h.key("h"); h.state.editorText = "Unsent draft"; gate.release();
 		await until(() => /New question — Plan › Flow › Task 1/.test(h.text()), "waiting question on another page");
 		assert.doesNotMatch(h.text(), /Which source\?/); const turns = h.state.contracts.length;
-		h.key("p"); await until(() => /0 of 1 answered/.test(h.text()), "question at its own destination");
+		h.key("r"); await until(() => /0 of 1 answered/.test(h.text()), "question at its own destination");
 		assert.match(h.text(), /Which source\?/); assert.equal(h.result("awaiting"), undefined); assert.equal(h.state.contracts.length, turns);
 		h.key(KEY.right); h.key(KEY.enter); h.key(KEY.enter); await running; await h.turn();
 		assert.ok(!h.result("awaiting").isError); assert.equal(h.state.editorText, "Unsent draft");
@@ -78,9 +78,10 @@ test("two unread Plan replies return to their distinct origins, newest first", a
 	}
 	assert.match(h.text(), /New reply — Plan › Flow › Task 1/);
 	const contracts = h.state.contracts.length, before = h.snapshot();
-	h.key("p"); assert.match(h.text(), /FIRST_TASK_REPLY/);
+	h.key("r"); assert.match(h.text(), /FIRST_TASK_REPLY/);
 	assert.match(h.text(), /New reply — Plan › Flow › Task 2/);
-	h.key("p"); assert.match(h.text(), /SECOND_TASK_REPLY/);
+	h.key("p"); assert.doesNotMatch(h.text(), /SECOND_TASK_REPLY/);
+	h.key("r"); assert.match(h.text(), /SECOND_TASK_REPLY/);
 	assert.doesNotMatch(h.text(), /New reply —/);
 	assert.deepEqual(h.snapshot(), before);
 	assert.equal(h.state.contracts.length, contracts);
@@ -92,7 +93,7 @@ test("narrow Plan chat clears only replies in the snapshot the reader opened", a
 	const first = h.block("release", [{ type: "text", text: "SNAPSHOT_ONE" }]);
 	h.state.script = [first.step]; const running = h.session.prompt("First question"); await first.entered;
 	h.key("h"); first.release(); await running; await h.turn();
-	assert.match(h.text(48), /New reply — Plan/); h.key("p");
+	assert.match(h.text(48), /New reply — Plan/); h.key("r");
 	assert.match(h.text(48), /Plan chat[\s\S]*SNAPSHOT_ONE/); h.key(KEY.esc);
 	assert.doesNotMatch(h.text(48), /New reply —/);
 	const second = h.block("release", [{ type: "text", text: "SNAPSHOT_TWO" }]);
@@ -132,11 +133,57 @@ test("Work reply return is explicit, keeps browsing passive and follows the capt
 	h.key("h"); gate.release(); await running; await h.turn();
 	assert.doesNotMatch(h.text(), /WORK_ORIGIN_REPLY/); assert.match(h.text(), /New reply — Work ›/);
 	const before = h.snapshot(), contracts = h.state.contracts.length;
-	h.key("w");
+	h.key("r");
 	assert.match(h.text(), /WORK_ORIGIN_REPLY/);
 	assert.doesNotMatch(h.text(), /New reply —/);
 	assert.deepEqual(h.snapshot(), before);
 	assert.equal(h.state.contracts.length, contracts);
+	assert.deepEqual(h.errors, []);
+});
+
+test("a Work question follows the notice, not the browsed task", async (t) => {
+	const h = await harness(t), gate = h.block("release", [call("waiting", "pair_ask", { questions: [{ label: "Choice", question: "Which direction?", options: ["Left", "Right"] }] })]);
+	h.state.script = [gate.step]; const running = h.session.prompt("Ask on first");
+	try {
+		await gate.entered; h.click("2  Second"); gate.release();
+		await until(() => /New question — Work › Delivery A › Task 1/.test(h.text()));
+		h.key("w"); assert.match(h.nativeDock(), /Second/); assert.equal(h.result("waiting"), undefined);
+		h.mouse({ type: "click", button: "left", x: h.text().split("\n")[2].indexOf("New question"), y: 2 });
+		assert.match(h.text(), /Which direction\?/); h.key(KEY.right); h.key(KEY.enter); h.key(KEY.enter);
+		await running; await h.turn();
+		assert.equal(h.work().history!.find(entry => entry.kind === "question")?.task, "1");
+		assert.deepEqual(h.errors, []);
+	} finally { gate.release(); await h.session.abort(); await running; }
+});
+
+test("a genuine external task change blocks sending with recovery instructions", async (t) => {
+	const h = await harness(t); h.draw();
+	await h.edit(storage => storage.selectTask({ workId: h.workId, revision: h.record().revision }, { planId: h.planId, revision: h.plan().revision }, "2"));
+	await h.say("Keep this unsent");
+	assert.match(h.text(), /Reopen the Work from Home/); assert.equal(h.state.editorText, "Keep this unsent");
+	assert.equal(h.state.contracts.length, 0);
+});
+
+test("Work tabs preserve browsing; returning to a different task leaves both conversations usable", async (t) => {
+	const h = await harness(t), gate = h.block("release", [{ type: "text", text: "FIRST_ONLY" }]);
+	h.state.script = [gate.step]; const running = h.session.prompt("Start first");
+	try { await gate.entered; h.click("2  Second"); }
+	finally { gate.release(); await running; await h.turn(); }
+	assert.match(h.text(90), /New reply — Work › Delivery A › Task 1/);
+	assert.doesNotMatch(h.text(90).split("\n")[1], /▎settings/);
+	h.key("h"); h.key("w"); assert.match(h.nativeDock(), /Send to Second/);
+	h.key("h"); const tabs = h.text().split("\n")[0];
+	h.mouse({ type: "click", button: "left", x: tabs.indexOf("work"), y: 0 });
+	assert.match(h.nativeDock(), /Send to Second/);
+	await h.say("Start second"); assert.equal(h.work().selection, "2");
+	h.draw(); h.key("r"); assert.match(h.text(), /FIRST_ONLY/); assert.equal(h.work().selection, "2");
+	await h.say("Follow up first");
+	assert.equal(h.work().history!.find(entry => entry.text === "Follow up first")?.task, "1");
+	h.click("2  Second"); assert.match(h.text(), /▌[^\n]*2 +Second/);
+	h.click("1  First"); assert.match(h.text(), /▌[^\n]*1 +First/);
+	h.key(KEY.down); assert.match(h.nativeDock(), /Send to Second/);
+	await h.say("Follow up second");
+	assert.equal(h.work().history!.find(entry => entry.text === "Follow up second")?.task, "2");
 	assert.deepEqual(h.errors, []);
 });
 
@@ -145,7 +192,7 @@ test("a Step reply is neither displayed nor acknowledged in its sibling's chat; 
 	const gate = h.block("release", [{ type: "text", text: "LEARNING_CARD_REPLY" }]);
 	h.state.script = [gate.step]; const running = h.session.prompt("Explain this card"); await gate.entered;
 	h.key("]"); h.key(">"); gate.release(); await running; await h.turn(); h.key("]");
-	assert.doesNotMatch(h.text(), /LEARNING_CARD_REPLY/); assert.match(h.text(), /Step 2 chat/); assert.match(h.text(), /New reply — Work ›/);
+	assert.doesNotMatch(h.text(), /LEARNING_CARD_REPLY/); assert.match(h.text(), /Step 2 chat/); assert.match(h.text(90), /New reply — Work › Delivery A › Task 1 › Lesson 1 › Step 1/);
 	const before = h.snapshot(), contracts = h.state.contracts.length;
 	h.key("r");
 	assert.match(h.text(), /Step 1 chat/); assert.match(h.text(), /LEARNING_CARD_REPLY/);

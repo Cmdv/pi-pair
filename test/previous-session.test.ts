@@ -115,7 +115,7 @@ test("Previous cannot follow a Work's newer selected task after confirmation", a
 	await h.command(`/pair:start ${h.workId}`); await h.say("Only the captured first task"); await previousOption(h);
 	await h.edit((storage) => storage.selectTask({ workId: h.workId, revision: h.record().revision }, { planId: h.planId, revision: h.plan().revision }, "2"));
 	await h.pick("Resume previous session");
-	assert.match(h.text(), /This changed while you were looking at it/); assert.equal(h.state.editorText, "Only the captured first task");
+	assert.match(h.text(), /Reopen the Work from Home/); assert.equal(h.state.editorText, "Only the captured first task");
 	assert.equal(h.session.sessionManager.getSessionId(), current); assert.equal(owner(h), h.planId);
 	assert.equal(h.state.contracts.length, 1); assert.deepEqual(h.errors, []);
 });
