@@ -6,6 +6,7 @@ import { retryWithOutput } from "../../../core/learning/saved-changes.ts";
 import { tryNeedsCompletion } from "../../../core/learning/lesson-gate.ts";
 import { savedChangesFor, savedTryChangesFor } from "../../components/saved-changes.ts";
 import { centreFocused } from "../../components/workspace-layout.ts";
+import { learningActive } from "../../../core/work/presentation.ts";
 import { taskCompleted } from "../../../core/work/status.ts";
 import { nextStepsAfter } from "../../../core/work/history.ts";
 import { actualShell, isPresentation, presentWork } from "../../shell/presentation.ts";
@@ -37,6 +38,21 @@ export function lessonView(c: Ctx, nav: Nav): { step: Step; content?: Content; c
 	const base = { title: "Learning", lines: [], keys: KEYS }, model = record.profile.driver === "model";
 	const run = actualShell(shell).runs.serving, writing = run?.open && run.scope.workId === record.id && run.scope.contextId === work.origin!.contextId && run.home.key === "learn" && !!(run.scope.write || !journey || run.lesson && !run.scope.card && !run.scope.lesson && !taught(current));
 	const native = nativeLessonOf(c);
+	if (!learningActive(work)) {
+		const enable = record.profile.learning.enabled ? LEARNING_ON : "Enable Work Learning";
+		const paused: Step = { ...base, labels: [enable, "Back to Build"], keys: { [enable]: "e", "Back to Build": "b" },
+			chatNote: "Learning is off. Saved Lessons are read-only.", disabled: record.status === "open" ? [] : [enable], act(label) {
+				if (label === "Back to Build") return nav.go("work");
+				if (enable === LEARNING_ON) return nav.work(LEARNING_ON);
+				nav.profile({ ...record.profile, learning: { ...record.profile.learning, enabled: true } }, { kind: "work", workId: record.id, revision: record.revision });
+			} };
+		if (native.lesson || step) return { step: paused, content: readerContent(c, nav, "", true) };
+		const overview = lessonOverview(work, task, shell.readCards(ctx.cwd));
+		return { step: paused, content: { title: "Lessons · Read-only", chat: task ? "Task chat" : "Goal chat", body(left, sheet) {
+			if (!overview.saved) { sheet.add([" Learning is off. No saved Lessons."]); return; }
+			overviewBody(left, sheet, overview, def?.text ?? record.intent, row => nav.lesson(row.id, undefined, overview.native ? { native: true } : undefined));
+		} } };
+	}
 	if (native.path && native.lesson) {
 		const { path, lesson } = native, current = native.index === path.position, reading = readingOf(c), question = readingQuestion(reading);
 		const target = { workId: path.workId, contextId: path.contextId, pathId: path.id, revision: path.revision, lesson: lesson.id };
@@ -146,17 +162,20 @@ export const LEARNING_OFF = "Turn learning off for this task", LEARNING_ON = "Tu
 export function taskFooter(c: Ctx, nav: Nav, mode: Mode): Actions {
 	const entry = subjectOf(c)!, task = mode === "learn" || c.s.workTask ? c.shell.selectedTask(c.ctx.cwd) : undefined;
 	if (mode === "learn") {
-		const reader = !!readingOf(c).lesson, labels = reader ? [...(!task ? ["Goal chat"] : []), "Manage lesson"] : [...(task ? ["Manage task"] : []), "Manage Work"];
-		return { labels, keys: { "Goal chat": "g", "Manage lesson": "m", "Manage task": "m", "Manage Work": "g" }, act(label) {
-			if (label === "Goal chat") nav.lesson(); else if (label === "Manage lesson") manageLesson(c, nav); else if (label === "Manage task") manageTask(c, nav); else manage(c, nav);
+		const open = readingOf(c), reader = !!open.lesson;
+		if (!learningActive(open.work)) return { labels: reader ? ["Lessons"] : [], keys: { Lessons: "l" }, act: () => nav.lesson() };
+		const labels = reader ? [...(!task ? ["Goal chat"] : []), "Manage lesson"] : [...(task ? ["Manage task", ...(entry.open ? [LEARNING_OFF] : [])] : []), "Manage Work"];
+		return { labels, disabled: workBusy({ ...c, shell: actualShell(c.shell) }) ? [LEARNING_OFF] : [], keys: { [LEARNING_OFF]: "e", "Goal chat": "g", "Manage lesson": "m", "Manage task": "m", "Manage Work": "g" }, act(label) {
+			if (label === LEARNING_OFF) nav.work(label); else if (label === "Goal chat") nav.lesson(); else if (label === "Manage lesson") manageLesson(c, nav); else if (label === "Manage task") manageTask(c, nav); else manage(c, nav);
 		} };
 	}
 	const local = c.shell.work(c.ctx.cwd).origin, off = local && local.record.contexts[local.contextId].focus === "build";
 	const toggle = task && entry.open && entry.profile?.learning.enabled ? [off ? LEARNING_ON : LEARNING_OFF] : [];
-	const labels = [...(entry.profile?.learning.enabled && !off ? ["Learning"] : []), ...(task ? ["Task info"] : []), ...toggle, "Manage Work"];
-	return { labels, keys: { "Task info": "t", [LEARNING_OFF]: "e", [LEARNING_ON]: "e", "Manage Work": "m" }, disabled: workBusy({ ...c, shell: actualShell(c.shell) }) ? toggle : [], act(label) {
+	const saved = local && (local.record.contexts[local.contextId].lessonPath || local.record.contexts[local.contextId].path);
+	const labels = [...(entry.profile?.learning.enabled && !off ? ["Learning"] : saved ? ["Read Lessons"] : []), ...(task ? ["Task info"] : []), ...toggle, "Manage Work"];
+	return { labels, keys: { "Read Lessons": "l", "Task info": "t", [LEARNING_OFF]: "e", [LEARNING_ON]: "e", "Manage Work": "m" }, disabled: workBusy({ ...c, shell: actualShell(c.shell) }) ? toggle : [], act(label) {
 		if (label === "Task info" && task) nav.modal({ kind: "choice", helpTopic: "dialog:work-tasks", title: `Task info · ${task.id}`, text: `${safeText(task.name)}\n\n${safeText(task.text) || "No description yet."}`, reading: true, options: [["Close", () => {}]] });
-		else if (label === "Learning") nav.go("learn"); else if (label === "Manage Work") manage(c, nav); else nav.work(label);
+		else if (label === "Learning" || label === "Read Lessons") nav.go("learn"); else if (label === "Manage Work") manage(c, nav); else nav.work(label);
 	} };
 }
 export const learningStartPrompt = (approach: "checked" | "explain") => approach === "checked"

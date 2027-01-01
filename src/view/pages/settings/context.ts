@@ -7,6 +7,6 @@ export function settingsWork(c: Pick<Ctx, "s" | "ctx" | "shell">) {
 		const selected = showsItem(c) ? subjectOf(c) : undefined;
 		return selected?.kind === "work" ? viewSnapshot(c)?.works[selected.id] : undefined;
 	}
-	if (c.s.previewProject) return undefined;
+	if (c.s.previewProject || c.s.place === "plan" || c.s.place === "task") return undefined;
 	return snapshot(c.ctx.cwd)?.works[c.shell.subject ?? ""];
 }

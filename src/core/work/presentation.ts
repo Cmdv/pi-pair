@@ -6,6 +6,23 @@ import type { LocalContext, PlanRecord, WorkRecord } from "../storage/model.ts";
 import type { LessonPath } from "../learning/lesson-model.ts";
 
 export const WORK_TASK = "work";
+/** Work Learning is a master switch, not a rewrite of saved task preferences. */
+export function learningEnabled(record: WorkRecord, context?: LocalContext) {
+	return record.profile.learning.enabled && context?.focus !== "build";
+}
+export function learningActive(work: WorkView) {
+	const origin = work.origin;
+	return !!origin && learningEnabled(origin.record, origin.record.contexts[origin.contextId]);
+}
+/** A paused Exercise is not an ordinary Build card, even for bulk checks. */
+export function pausedExerciseCards(work: WorkView) {
+	const ids = new Set<string>();
+	if (!learningActive(work)) {
+		for (const lesson of work.lessonPath?.lessons ?? []) for (const step of lesson.steps) if (step.kind === "try") ids.add(step.check.card);
+		for (const path of Object.values(work.lesson?.paths ?? {})) for (const step of path?.steps ?? []) if (step.code) ids.add(step.code.card);
+	}
+	return ids;
+}
 export const MAX_WORK_TITLE = 40;
 export type WorkView = Work & { origin?: { record: WorkRecord; contextId: string }; lessonPath?: LessonPath };
 export function settingsOf(profile: Profile): Settings { return { ...profile, learning: profile.learning.enabled ? profile.learning.approach === "checked" ? "lesson" : "explain" : "off" }; }

@@ -59,7 +59,7 @@ export const dialogHelp: HelpProvider = c => {
 		const p = c.profile;
 		switch (c.setup.step) {
 			case "details": return [section("setup-details", c.setup.editing ? "Work name and goal" : "New work", ["A **Work** keeps a goal, its conversation and its progress together.",
-				c.setup.editing ? "Edit `Work name` and `Goal`. The linked Plan, if any, stays the same. `Continue to profile` reviews the remaining settings."
+				c.setup.editing ? "Edit `Work name`, `Goal` and learning goals together. The linked Plan and profile stay the same. `Save Work settings` applies this draft."
 					: "Name your Work, then choose `Without a plan` to describe a goal, or `With a plan` to follow an agreed task list. Each Work keeps its own progress on that Plan.",
 				...(!c.setup.editing ? [c.setup.plansAvailable === false ? "**No eligible Plan yet.** With a plan is unavailable until a Plan has every task accepted. You can still start without one." : "Choose a Plan in the dropdown, then `Continue to profile`. A Plan is offered only after all its tasks are accepted."] : []), draft])];
 			case "profile": if (c.dialog?.settingsSection === 2) return [section("settings-tests", "Tests", [...tests(c), draft])];

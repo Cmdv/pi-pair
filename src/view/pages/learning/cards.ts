@@ -99,7 +99,7 @@ export function cardRange(c: Pick<Ctx, "s" | "shell" | "ctx">, id: string): Rang
 }
 
 /** An open card: its text, inline question or result, or the code you write and its checks. */
-export function cardBody(c: Ctx, sheet: Sheet, card: StepCard, cards: StepCard[], step: LessonStep, work: Work, nav: Nav) {
+export function cardBody(c: Ctx, sheet: Sheet, card: StepCard, cards: StepCard[], step: LessonStep, work: Work, nav: Nav, readOnly = false) {
 	const { p } = c, iw = Math.max(16, c.w - 2);
 	const text = (inner: Sheet, markdownText: string, style = (line: string) => line) => inner.add(markdown(markdownText, iw).map((line) => ` ${style(line)}`));
 	const gap = () => { if (sheet.lines.length && sheet.lines.at(-1) !== "") sheet.add([""]); };
@@ -111,7 +111,7 @@ export function cardBody(c: Ctx, sheet: Sheet, card: StepCard, cards: StepCard[]
 	if (card.reference) text(sheet, card.reference.text);
 	if (card.kind === "question" && step.check) {
 		gap();
-		const check = step.check, editable = step === journeyFor(work, work.selection)?.steps[journeyFor(work, work.selection)!.position];
+		const check = step.check, editable = !readOnly && step === journeyFor(work, work.selection)?.steps[journeyFor(work, work.selection)!.position];
 		const pane = gradedQuestionPane(c, check, c.w, (id) => nav.lessonChoice?.(id), editable, c.s.lessonSubmission?.question === check.id);
 		sheet.take(pane, 0, sheet.lines.length, c.w); sheet.add(pane.lines);
 	}

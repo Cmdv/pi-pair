@@ -13,7 +13,7 @@ import * as store from "../../app/workspace/queries.ts";
 import { createPlan, createWork } from "../../app/workspace/commands.ts";
 import { defaultProfile, type Profile } from "../../core/work/profile.ts";
 import { DRIVE_UNAVAILABLE } from "../../core/projects/directory.ts";
-import { contextTask } from "../../core/work/presentation.ts";
+import { contextTask, learningActive, learningEnabled } from "../../core/work/presentation.ts";
 import type { ProfileTarget } from "../pages/settings/profile.ts";
 import { planImpact } from "../../app/workspace-runtime.ts";
 import { reviewKey } from "../components/review/navigator.ts";
@@ -329,7 +329,8 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	function dock(): PromptDock {
 		if (s.help) return { label: "Help", hint: false };
 		if (s.error) return { label: "Pair error", hint: false };
-		if (s.modal?.kind === "work-setup") return { label: "Work setup", hint: false };
+		if (s.modal?.kind === "work-setup") return { label: s.modal.editing ? "Edit goals" : "Work setup", hint: false };
+		if (pausedLearning()) return { label: "Lessons · Read-only · Learning off", hint: false };
 		const busy = !!shell.runs.serving?.open || shell.runs.pending.length > 0 || !ctx!.isIdle(), text = ctx!.ui.getEditorText();
 		const at = atPage({ s, ctx: ctx!, shell }), displayed = at.subject;
 		// Only the dock uses the compact title; sending still captures the original home and task ID.
@@ -377,7 +378,22 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	};
 	function taskPlace(record: import("../../core/storage/model.ts").WorkRecord, id?: string) {
 		const local = id ? Object.values(record.contexts).find(c => contextTask(c) === id) : record.contexts[record.selectedContextId];
-		return record.profile.learning.enabled && local?.focus !== "build" ? "learn" : "work";
+		return learningEnabled(record, local) ? "learn" : "work";
+	}
+	function pausedLearning() {
+		if (s.place !== "learn") return false;
+		if (!showsItem(c()) || subjectOf(c())?.kind !== "work") return true;
+		return !learningActive((ownsView(c()) ? c() : presentWork(c())).shell.work(ctx!.cwd));
+	}
+	/** Keep an open reader (including a planless goal's implicit Lesson) and its draft in place. */
+	function refreshLearning() {
+		if (s.place !== "learn" && s.place !== "work" || s.workCards) return;
+		const view = ownsView(c()) ? c() : presentWork(c());
+		const place = learningActive(view.shell.work(ctx!.cwd)) ? "learn" : "work";
+		if (place === s.place || s.place === "learn" && (readingOf(view).lesson || ctx!.ui.getEditorText())) return;
+		shell.unwatch(); s.place = s.visited.work = place; s.chatFocus = undefined; s.inPanel = false;
+		s.sel[place] = s.listFocus && view.shell.selection ? `work-task:${view.shell.selection}` : undefined;
+		if (s.routes?.work) s.routes.work.panel = place === "learn" ? "learning" : "conversation";
 	}
 	function ready(focusPrompt = false) {
 		const item = subjectOf(c()), view = item?.kind === "work" ? presentWork(c()) : undefined;
@@ -419,7 +435,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 		let prefilled = !saved && initialPlan ? suggestedName(initialPlan) : "";
 		name.setText(saved?.title ?? prefilled); intent.setText(saved?.intent ?? "");
 		const currentSession = () => { if (ctx!.cwd !== cwd || shell.generation !== generation || shell.subject !== owner || !shell.active) throw new Error("The current item changed. Reopen setup."); };
-		const modal: WorkSetup = { kind: "work-setup", step: saved ? "profile" : "details", editing: !!saved, name, intent,
+		const modal: WorkSetup = { kind: "work-setup", step: "details", editing: !!saved, editingTitle: saved?.title, name, intent,
 			mode: initialPlan ? "plan" : "none", plan: initialPlan, plans, hasPlans: !!allPlans.length,
 			profile: structuredClone(saved?.profile ?? defaultProfile()), goals: (saved?.learningGoals ?? []).map((goal) => goalDraft(goal, newInput())), newInput,
 			error: "", committed: false, controls: [], rects: [],
@@ -438,7 +454,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			},
 			async done(draft, plan) {
 				if (saved) {
-					await shell.runtime(cwd).controlWork({ workId: saved.id, revision: saved.revision }, { title: draft.title, intent: draft.intent, profile: draft.profile, learningGoals: draft.learningGoals }, currentSession);
+					await shell.runtime(cwd).controlWork({ workId: saved.id, revision: saved.revision }, { title: draft.title, intent: draft.intent, learningGoals: draft.learningGoals }, currentSession);
 					if (shell.generation !== generation) return;
 					close(); go(before.place); toPrompt(before.prompt); sync(ctx!); return;
 				}
@@ -924,6 +940,10 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	/** Called before input admission: a preview cannot silently send into Pi or the old owner. */
 	function interact(input: Pick<InputEvent, "text" | "images">): boolean {
+		if (shell.on && pausedLearning()) {
+			if (!ctx!.ui.getEditorText()) ctx!.ui.setEditorText(input.text);
+			toPrompt(false); failed(new Error("Lessons are read-only. Enable Learning before sending. Nothing was sent.")); return true;
+		}
 		if (!shell.on || s.previewProject && !foreignWork(c()) || !["plan", "task", "work", "learn", "tasks"].includes(s.place) || ownsView(c())) return false;
 		const item = subjectOf(c());
 		// Browsing the already-current task needs no adoption or page reset. Pi still
@@ -1078,6 +1098,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 	}
 	/** An inline answer captures authority only after its Work/task is active, never while browsing. */
 	function chooseLesson(choice?: string) {
+		if (pausedLearning()) return;
 		if (!choice) {
 			const open = readingOf(ownsView(c()) ? c() : presentWork(c())), question = readingQuestion(open);
 			if (!question || question.attempt || open.index !== open.position || s.lessonSubmission) return;
@@ -1214,7 +1235,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				askModal({ kind: "choice", helpTopic: "dialog:work-tasks", title: "Tasks", text: "", options: workTaskRows(view, nav).filter(row => row.id.startsWith("work-task:")).map(row => [row.name, row.act, "verbatim"]) }); return true;
 			}
 		}
-		const selected = open.selected, question = readingQuestion(open), inText = /^(reading-|detail:|qopt:|qresult:)/.test(id), titles = id.startsWith("read-step:");
+		const selected = open.selected, question = learningActive(open.work) ? readingQuestion(open) : undefined, inText = /^(reading-|detail:|qopt:|qresult:)/.test(id), titles = id.startsWith("read-step:");
 		if (question && /^[0-9]$/.test(data)) return true;
 		if (id.startsWith("qopt:") && question && !question.attempt && open.index === open.position) {
 			if (dir === "up" || dir === "down") { const at = question.options.findIndex((option) => `qopt:${option.id}` === id), next = Math.max(0, Math.min(question.options.length - 1, at + (dir === "up" ? -1 : 1))); s.sel.learn = `qopt:${question.options[next].id}`; s.reveal = true; return true; }
@@ -1438,6 +1459,7 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 			const item = subjectOf(c()); if (item?.kind === "work" && item.id === target.workId) openItem(item, { action: { kind: "work", label: "Model implements task", taskHandoff: target } });
 		}); },
 		learningAction(action) { run(() => {
+			if (pausedLearning()) return;
 			if (ownsView(c()) || displaysCurrentContext(presentWork(c()))) {
 				const { step, continueGoal } = lessonView(c(), nav);
 				if (action === "Continue goal" && continueGoal) return continueGoal();
@@ -1464,7 +1486,9 @@ export function createView(pi: ExtensionAPI, shell: Shell, sync: (ctx: Extension
 				if (target.workId !== (selected?.kind === "work" ? selected.id : owner)) throw new Error("The Work changed; reopen Settings before saving.");
 				if (selected?.kind === "work" && foreignWork(c())) return openForeignWork(selected);
 				current();
+				const changed = selected?.kind === "work" && selected.profile?.learning.enabled !== profile.learning.enabled;
 				await shell.runtime(cwd).controlWork({ workId: target.workId, revision: target.revision }, { profile }, current);
+				if (changed && s === state && subjectOf(c())?.id === target.workId) refreshLearning();
 				sync(ctx!); redraw();
 			});
 		},

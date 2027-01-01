@@ -6,6 +6,7 @@ import { lessonOf, openCard } from "../pages/learning/cards.ts";
 import { nativeLessonOf } from "../pages/learning/overview.ts";
 import { readingOf } from "../pages/learning/steps.ts";
 import { filterOf, showsItem, listy, chatPage, hasTaskWorkflow, isListModal, subjectOf, ownsView, routeOf, foreignWork, textArea, type Ctx, type Nav, type Rect, type TextArea } from "./state.ts";
+import { learningActive } from "../../core/work/presentation.ts";
 import { presentWork } from "./presentation.ts";
 import { homeOf, unreadKey, type At } from "../../app/requests/routing.ts";
 import { acknowledgeReply, atQuestion, displayedReplies, pendingDestination } from "./unread.ts";
@@ -55,8 +56,10 @@ function itemTitle(c: Ctx): { name: string; detail: string } {
 	const item = subjectOf(c); if (!item || !showsItem(c)) return { name: c.s.place === "talk" ? "Pi chat" : "", detail: "" };
 	const title = safeText(item.title);
 	if (item.kind === "plan") return { name: title, detail: `Plan · ${item.acceptedTotal ?? 0} of ${item.taskTotal ?? 0} tasks accepted · ${item.linkedCount ?? 0} Works · made ${homeWhen(item.created, new Date(), true)}` };
-	const writer = !item.learning && item.profile ? ` · ${item.profile.driver === "user" ? "User writes" : "Model writes"}` : "";
-	const kind = `${item.learning ? "Learning" : "Build"} Work${writer}`, room = (c.viewportWidth ?? c.w) - 3;
+	const display = ownsView(c) ? c : presentWork(c);
+	const learning = learningActive(display.shell.work(c.ctx.cwd));
+	const writer = !learning && item.profile ? ` · ${item.profile.driver === "user" ? "User writes" : "Model writes"}` : "";
+	const kind = `${learning ? "Learning" : "Build"} Work${writer}${!learning && c.s.place === "learn" ? " · Read-only" : ""}`, room = (c.viewportWidth ?? c.w) - 3;
 	// Preserve the code writer on narrow Build headers; the timestamp is secondary.
 	const name = writer && W(title) + 2 + W(kind) > room ? fitTo(title, Math.max(1, room - 2 - W(kind))) : title;
 	const link = item.planTitle ? `from Plan ${safeText(item.planTitle)}` : "no plan", detail = `${kind} · ${link}`;

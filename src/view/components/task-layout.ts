@@ -124,7 +124,7 @@ export function taskView(c: Ctx, nav: Nav, mode: Mode, step: Step, footer: Actio
 		else sheet.add(wrap(p.fg("muted", "Start learning on the page bar, or send a prompt about this task."), cols.centre - 1).map((line) => ` ${line}`));
 	} else {
 		const empty = start ? "Begin this task with its brief, or write your own prompt." : task ? "No conversation for this task yet." : "Write your first prompt to begin.";
-		const chat = conversation(c, nav, homes, cols.centre, false, empty, true, { note: chatNote, warning, handback: step.handback });
+		const chat = conversation(c, nav, homes, cols.centre, false, empty, true, { thread: {}, note: chatNote, warning, handback: step.handback });
 		sheet.virtual = chat.virtual; sheet.add(chat.lines); sheet.take(chat, 0, 0, cols.centre); sheet.bottom = true; sheet.chat = true;
 	}
 	// Step content may supply its own heading; compact panel controls must remain visible.

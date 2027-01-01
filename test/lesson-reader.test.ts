@@ -74,6 +74,18 @@ test("Code selection and Enter explain missing editor support without fabricatin
 	assert.deepEqual(e.record(), before);
 });
 
+test("paused Lessons stay browsable from Build without Question, Exercise or advance actions", async t => {
+	const e = await reader(t), { h } = e, before = structuredClone(e.record().contexts);
+	h.key("s"); h.click("[ On "); await h.pick("○ Off"); h.key(KEY.esc);
+	for (let i = 0; i < 4; i++) h.key(">");
+	assert.match(h.text(), /Step 5 chat/);
+	assert.doesNotMatch(h.text(), /check my changes|attach output|approve step|next lesson/i);
+	h.key("k"); h.key(">"); assert.match(h.text(), /This saved Question is read-only/);
+	h.key(KEY.enter); h.key("n"); await h.pick("Back to Build", true);
+	assert.doesNotMatch(h.text(), /check my changes/i); await h.pick("Read Lessons", true);
+	assert.match(h.text(), /Read-only/); assert.deepEqual(e.record().contexts, before); assert.equal(h.state.seen.length, 0);
+});
+
 test("past Questions and Tries remain read-only and future Lessons cannot be entered", async (t) => {
 	const e = await reader(t, false, true), { h } = e, before = structuredClone(e.record());
 	h.key(">"); h.key(">"); assert.match(h.text(), /Exercise/); assert.doesNotMatch(h.text(), /check my changes/i);

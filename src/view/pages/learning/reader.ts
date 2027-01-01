@@ -24,11 +24,11 @@ export function stepsRail(c: Ctx, nav: Nav, folded: boolean) {
 	return workspaceList(c, nav, rows, folded, "Lessons");
 }
 export const threadTitle = (open: ReturnType<typeof lessonOf>) => open.card ? `Step ${open.card.n} chat` : "Lesson chat";
-export function readerContent(c: Ctx, nav: Nav, note: string): Content {
+export function readerContent(c: Ctx, nav: Nav, note: string, readOnly = false): Content {
 	const open = readingOf(c), { work, lesson, steps, selected, key, summary } = open;
 	const onList = c.s.lesson?.chat ? c.s.lesson.chat === "lesson" : c.s.listFocus, thread = onList || !selected ? open.native ? { lesson: lesson!.id } : { stepId: lesson!.id } : open.native ? { lesson: lesson!.id, stepId: selected.id } : open.legacy.thread;
 	const pick = (id: string) => nav.lesson(lesson!.id, id, open.native ? { native: true } : undefined);
-	const current = open.index === open.position;
+	const current = !readOnly && open.index === open.position;
 	return { title: "Steps", chat: onList || !selected ? "Lesson chat" : `Step ${steps.indexOf(selected) + 1} chat`, learningThread: thread,
 		list: (into, folded) => stepsRail(into, nav, folded), body(left, sheet) {
 			const { p, w, s } = left, list = new Sheet(), text = new Sheet(), focused = !s.listFocus && !s.chatFocus && !s.modal;
@@ -53,7 +53,7 @@ export function readerContent(c: Ctx, nav: Nav, note: string): Content {
 				const status = implemented ? p.fg("muted", "implemented") : approved ? p.fg("muted", "approved") : !current ? p.fg("dim", "Read-only") : shown ? p.fg("muted", "shown") : check ? p.fg(selected.done ? "success" : "warning", selected.done ? "done ✓" : "to do") : "";
 				text.sticky = [centreHeading(left, watching ? "‹› Worked example" : `${stepGlyph[selected.kind]} ${stepKind[selected.kind]}`, w, focused && !listFocus, status), ""];
 				text.stickyRects = [{ id: "reading-heading", x: 0, y: 0, w, h: 1, region: "page", act: () => {}, reading: true }];
-				if (selected.legacy) cardBody(left, text, selected.legacy, open.legacy.cards, open.legacy.step!, work, nav);
+				if (selected.legacy) cardBody(left, text, selected.legacy, open.legacy.cards, open.legacy.step!, work, nav, readOnly);
 				else if (selected.saved) {
 					const step = selected.saved;
 					if (step.kind === "question") {

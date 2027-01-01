@@ -24,6 +24,39 @@ async function learningWork(t: Parameters<typeof harness>[0], standalone: boolea
 	return h;
 }
 
+for (const goal of [true, false]) test(`Learning off keeps a ${goal ? "goal" : "task"} Lesson and draft read-only`, async t => {
+	const h = await learningWork(t, goal), workId = h.workId;
+	if (!goal) await h.edit(s => s.setTaskFocus({ workId, revision: h.record().revision }, "2", "build"));
+	await h.say("Show a field", [call("path", "pair_lesson", { action: "plan", evidence: [], basis: "Read a field", lessons: [{ title: "Read a field" }] })],
+		[call("teach", "pair_lesson", { action: "teach", content: [{ kind: "read", title: "Byte length", body: "Lengths count bytes." }] })], []);
+	assert.equal(h.result("teach")?.isError, false, JSON.stringify(h.result("path")));
+	if (!goal) h.click("1  Read a field");
+	assert.match(h.text(), /Lengths count bytes/);
+	const before = structuredClone(h.record().contexts), requests = h.state.seen.length;
+	h.state.editorText = "Why bytes?"; h.key("s"); h.click("[ On "); await h.pick("○ Off"); h.key(KEY.esc);
+	assert.match(h.text(), /Read-only/); assert.match(h.nativeDock(), /Learning off/);
+	assert.doesNotMatch(h.text(), /next lesson|return to task review|check my changes|manage lesson/i);
+	h.key("n"); h.key("k"); await h.session.prompt("Why bytes?"); await h.turn();
+	assert.equal(h.state.seen.length, requests); assert.equal(h.state.editorText, "Why bytes?");
+	assert.match(h.text(), /Nothing was sent/); h.key(KEY.esc);
+	await h.pick("Enable Work Learning", true);
+	assert.match(h.text(), /Learning Work/); assert.match(h.text(), /Lengths count bytes/);
+	assert.deepEqual(h.record().contexts, before); assert.equal(h.state.editorText, "Why bytes?");
+	if (!goal) {
+		h.state.editorText = ""; h.key("l"); h.click("2  Second"); assert.match(h.text(), /Build Work/);
+		h.click("1  First"); assert.match(h.text(), /Learning Work/);
+	}
+});
+
+test("Work settings immediately switch the task overview and never follow the owner onto a Plan", async t => {
+	const h = await learningWork(t, false);
+	h.key("s"); h.click("[ On "); await h.pick("○ Off"); h.key(KEY.esc);
+	assert.match(h.text(), /Build Work/); assert.doesNotMatch(h.text(), /start learning/i); assert.match(h.text(), /task info/i);
+	h.key("s"); h.click("[ Off "); await h.pick("○ On"); h.key(KEY.esc);
+	assert.match(h.text(), /Learning Work/); assert.match(h.text(), /start learning/i);
+	h.key("p"); h.key("s"); assert.match(h.text(), /No current Work/); assert.doesNotMatch(h.text(), /Edit goals|Code writer/);
+});
+
 // Preserved legacy multi-passage lessons still keep both conversation scopes through either entrance.
 for (const goal of [true, false]) test(`${goal ? "standalone goal" : "mixed Plan"}: read a lesson, follow replies, and reopen with exactly one new member`, async (t) => {
 	let h = await learningWork(t, goal);

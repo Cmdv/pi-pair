@@ -23,7 +23,7 @@ export const goalDraft = ({ text, ...goal }: Goal, input: Editor): GoalDraft => 
 export type WorkDraft = { title: string; intent: string; profile: Profile; learningGoals: Goal[] };
 type SetupPlan = Pick<PlanRecord, "title" | "id" | "revision"> & { firstTask?: string };
 export type WorkSetup = {
-	kind: "work-setup"; step: Step; section?: number; name: Editor; intent: Editor; mode?: "plan" | "none"; plan?: SetupPlan; plans: SetupPlan[]; hasPlans: boolean; profile: Profile; editing?: boolean;
+	kind: "work-setup"; step: Step; section?: number; name: Editor; intent: Editor; mode?: "plan" | "none"; plan?: SetupPlan; plans: SetupPlan[]; hasPlans: boolean; profile: Profile; editing?: boolean; editingTitle?: string;
 	goals: GoalDraft[]; error: string; committed: boolean; rowSel?: Record<string, string>; footerFromRail?: boolean; controls: { label: string; act: () => unknown; input?: Editor; changed?: () => void; footer?: boolean }[]; rects: Rect[];
 	validate: (name: string, plan?: SetupPlan) => void; selectPlan: (plan: SetupPlan) => void;
 	newInput: () => Editor;
@@ -102,8 +102,16 @@ export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet 
 	body.add([...errors, ...Array(Math.max(0, 2 - errors.length)).fill("")]);
 	if (m.step === "details") {
 		input("Work name", m.name);
-		if (m.editing) input("Goal", m.intent, undefined, true);
-		if (m.editing) lines(`Plan: ${m.plan?.title ?? "none"}`);
+		if (m.editing) {
+			lines(`Plan: ${m.plan?.title ?? "none"}`);
+			input("Goal", m.intent, undefined, true);
+			lines("Learning goals", "text");
+			for (const [i, goal] of m.goals.entries()) {
+				input(`Goal ${i + 1}`, goal.input, () => { goal.origin = "explicit"; });
+				actionRow(body, [`Remove goal ${i + 1}`, () => { m.goals.splice(i, 1); }]);
+			}
+			if (m.goals.length < MAX_SETUP_GOALS) actionRow(body, ["Add goal", () => { m.goals.push(goalDraft({ id: randomUUID(), text: "", origin: "explicit", status: "active", evidenceIds: [] }, m.newInput())); }]);
+		}
 		else {
 			choice("Without a plan", () => { m.mode = "none"; m.plan = undefined; }, m.mode === "none");
 			const planX = Math.min(column || 18, Math.max(2, tw - 12));
@@ -124,7 +132,8 @@ export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet 
 			if (!m.plans.length) lines(m.hasPlans ? "No Plan is ready. An open Plan needs at least one task and every task accepted." : "No Plans yet. You can start without one.", "dim");
 			body.add([""]);
 		}
-		actions(["Continue to profile", () => { validate(); setupStep(s, m, "profile"); }], cancel);
+		if (m.editing) actions(["Save Work settings", commit], cancel);
+		else actions(["Continue to profile", () => { validate(); setupStep(s, m, "profile"); }], cancel);
 	} else if (m.step === "goal") {
 		const buttons: Button[] = [["Continue to start", continueStart], cancel];
 		const footerRows = 2 + dialogRow(c, buttons.map(([label]) => label), 0, tw).lines.length;
@@ -150,20 +159,12 @@ export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet 
 		const sections = profileSections({ ...c, w: formW, controlFocus: focused, openDropdown: open }, m.profile, (change) => { m.profile = { ...m.profile, ...change }; }, localNav);
 		const fields = section === 1 ? sections.pairing : sections.tests;
 		register(fields); body.take(fields, 0, body.lines.length, formW); body.add(fields.lines);
-		if (m.editing && section === 1) {
-			lines("Learning goals", "text");
-			for (const [i, goal] of m.goals.entries()) {
-				input(`Goal ${i + 1}`, goal.input, () => { goal.origin = "explicit"; });
-				actionRow(body, [`Remove goal ${i + 1}`, () => { m.goals.splice(i, 1); }]);
-			}
-			if (m.goals.length < MAX_SETUP_GOALS) actionRow(body, ["Add goal", () => { m.goals.push(goalDraft({ id: randomUUID(), text: "", origin: "explicit", status: "active", evidenceIds: [] }, m.newInput())); }]);
-		}
 		// Keep the contextual explanation and actions visible even while the profile rows scroll.
 		body.aboveFooter = new Sheet();
 		const description = browsing ? "Choose a section, then move right to its settings." : profileExplanation(m.profile, focused, open === focused ? c.dropdownPreview : undefined);
 		body.aboveFooter.add([` ${p.fg("dim", fitTo(description, Math.max(0, tw - 1)))}`]);
-		actions([m.editing ? "Save Work settings" : m.mode === "none" ? "Continue to goal" : "Continue to start", () => {
-			validate(); if (m.editing) return commit();
+		actions([m.mode === "none" ? "Continue to goal" : "Continue to start", () => {
+			validate();
 			if (m.mode === "none") return setupStep(s, m, "goal");
 			continueStart();
 		}], cancel);
@@ -171,7 +172,7 @@ export function setupCard(c: Ctx, width: number, nav: Nav, maxH: number): Sheet 
 	s.modalSel = Math.max(0, Math.min(s.modalSel, m.controls.length - 1));
 	// Rebuild once when a step or conditional row changes the focused control's identity.
 	if (focused !== m.controls[s.modalSel]?.label) return setupCard(c, width, nav, maxH);
-	const title = m.editing ? "Work settings" : `New work${m.step === "details" ? "" : ` · ${m.step === "profile" ? "Profile" : m.step === "goal" ? "Goal" : "Start"}`}`;
+	const title = m.editing ? `Edit goals · ${safeText(m.editingTitle ?? m.name.getExpandedText())}` : `New work${m.step === "details" ? "" : ` · ${m.step === "profile" ? "Profile" : m.step === "goal" ? "Goal" : "Start"}`}`;
 	// Reserve space for the largest profile without adding blank scrollable rows.
 	const referenceLayoutIsSplit = splitSections(width);
 	const reference = profileSections({ ...c, w: sectionWidth(width) }, { ...m.profile, driver: "user", learning: { ...m.profile.learning, enabled: true } }, () => {}, localNav);

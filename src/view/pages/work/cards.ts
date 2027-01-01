@@ -3,6 +3,7 @@
 import { getLanguageFromPath, highlightCode } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import type { Card, Chunk } from "../../../core/work/cards.ts";
+import { pausedExerciseCards } from "../../../core/work/presentation.ts";
 import { historyFor } from "../../../core/work/history.ts";
 import { changeGroups, type ReviewGroup } from "../../../app/reviews.ts";
 import { safeText, wrap } from "../../theme/paint.ts";
@@ -18,7 +19,11 @@ import { subjectOf, type Ctx, type Nav } from "../../shell/state.ts";
 /** Where a card sits in the code. */
 export const cardAt = (card: Pick<Card, "path" | "start_line" | "end_line">) => `${safeText(card.path)}:${card.start_line}${card.end_line === card.start_line ? "" : `–${card.end_line}`}`;
 /** The open Work task's cards. */
-export const workCardsOf = (c: Pick<Ctx, "s" | "ctx" | "shell">) => c.shell.subject ? Object.values(c.shell.work(c.ctx.cwd).cards).filter((card) => !c.shell.selection || !subjectOf(c)?.onPlan || card.task === c.shell.selection) : [];
+export function workCardsOf(c: Pick<Ctx, "s" | "ctx" | "shell">) {
+	if (!c.shell.subject) return [];
+	const work = c.shell.work(c.ctx.cwd), paused = pausedExerciseCards(work);
+	return Object.values(work.cards).filter(card => !paused.has(card.id) && (!c.shell.selection || !subjectOf(c)?.onPlan || card.task === c.shell.selection));
+}
 /** The code a card was left on, as it was saved. */
 export function savedCode(c: Ctx, code: Chunk, width: number): string[] {
 	const tone = (line: string) => c.p.active ? line : c.p.fg("dim", stripTerminalSequences(line));

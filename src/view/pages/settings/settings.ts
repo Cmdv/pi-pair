@@ -56,7 +56,8 @@ export function settingsCard(c: Ctx, nav: Nav, width: number): Sheet {
 			const parts = profileSections(form, profile, change => nav.profile({ ...profile, ...change }, target), nav), fields = section === 1 ? parts.pairing : parts.tests;
 			editor.take(fields, 0, 0, form.w); editor.add(fields.lines);
 			if (section === 1) {
-				editor.add([subhead(c, "Goals", form.w), ""]);
+				editor.add(wrap(p.fg("muted", "Learning off makes all Lessons read-only and keeps task preferences."), form.w));
+				editor.add(["", subhead(c, "Goals", form.w), ""]);
 				for (const line of [work.intent ? `Goal: ${work.intent}` : "No Work goal set.", ...work.learningGoals.map(g => `${g.origin === "suggested" ? "Suggested" : "Your learning goal"}: ${g.text}`)]) editor.add(wrap(p.fg("muted", safeText(line)), form.w - 2).map(l => ` ${l}`));
 				chips(form, editor, ["Edit goals"], () => nav.editWork(), { keys: { "Edit goals": "e" } });
 			} else editor.add(wrap(p.fg("muted", "These choices apply when the Work involves code or tests."), form.w));

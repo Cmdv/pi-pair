@@ -30,6 +30,7 @@ import { LearningMemory } from "../core/memory/memory.ts";
 import { memoryEvidence } from "../core/memory/evidence.ts";
 import { beginCode, codeGuidance, finishCode, guidanceVersion, nextCode } from "../core/learning/code.ts";
 import type { Snapshot } from "../core/learning/precheck.ts";
+import { pausedExerciseCards } from "../core/work/presentation.ts";
 import { advanceBaselines, openGuidance, relevantFiles, setDone } from "../core/work/cards.ts";
 import { findTask, initialOutlineReady, stateOf, taskHash, taskText, type Plan } from "../core/plans/plan.ts";
 import { shouldAdvance } from "../core/learning/precheck.ts";
@@ -1108,7 +1109,9 @@ export class Shell {
 	async dismissCard(_ctx: ExtensionContext, _id: string, signal: AbortSignal) { signal.throwIfAborted(); throw new Error("Scoped card dismissal is not enabled yet; saved learning evidence must not be orphaned. You can mark the card done."); }
 	async checkCards(ctx: ExtensionContext, ids?: string[], signal = new AbortController().signal) {
 		if (this.checking || !ctx.isIdle() || !this.subject) throw new Error("Choose an idle Work before checking changes.");
-		const subject = this.subject, work = this.work(ctx.cwd), cards = (ids ?? openGuidance(Object.values(work.cards)).map((card) => card.id)).map((id) => { const card = work.cards[id]; if (!card || card.kind !== "guidance") throw new Error("There is no owned guidance card to check."); return card; });
+		const subject = this.subject, work = this.work(ctx.cwd), paused = pausedExerciseCards(work);
+		if (ids?.some(id => paused.has(id))) throw new Error("Enable Learning before checking an Exercise.");
+		const cards = (ids ?? openGuidance(Object.values(work.cards).filter(card => !paused.has(card.id))).map((card) => card.id)).map((id) => { const card = work.cards[id]; if (!card || card.kind !== "guidance") throw new Error("There is no owned guidance card to check."); return card; });
 		if (!cards.length) throw new Error("There is no open guidance to check."); const task = work.selection, journey = journeyFor(work, task), step = currentStep(journey);
 		if (cards.length === 1 && step?.code?.card === cards[0].id && this.lessonOpen(ctx.cwd, subject, task)) return this.lessonCode(ctx, this.lessonTarget(ctx.cwd, journey!.revision, step.id, cards[0].id), false, signal);
 		if (this.holdModelAction?.("Check changes", () => this.checkCards(ctx, cards.map(card => card.id), signal))) return;

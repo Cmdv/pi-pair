@@ -24,7 +24,8 @@ export function homeOf(at: At): Home {
 	const topic = at.task ? `Task ${at.task.id} · ${at.task.name}` : subject.title;
 	if (at.place === "tasks" && subject.kind === "work") return { key: "work", label: "Task-list changes", place: "tasks", ...owner };
 	if (at.place === "work" && subject.kind === "work") return { key: "work", label: at.card ? `Ask about ${at.card.label}` : `Work · ${topic}`, place: "work", ...owner, ...(at.card ? { card: at.card.id } : {}) };
-	if (at.place === "learn" && subject.kind === "work" && subject.learning) return { key: "learn", label: at.card?.label ?? at.lessonLabel ?? (at.step ? `Step ${at.step}` : `Learning · ${topic}`), place: "learn", ...owner, ...(at.step ? { step: at.step } : {}),
+	// A paused reader still owns its thread. Admission decides whether it can send.
+	if (at.place === "learn" && subject.kind === "work") return { key: "learn", label: at.card?.label ?? at.lessonLabel ?? (at.step ? `Step ${at.step}` : `Learning · ${topic}`), place: "learn", ...owner, ...(at.step ? { step: at.step } : {}),
 		...(!at.step ? { overview: true as const } : {}), ...(at.reference ? { reference: true as const } : {}), ...(at.stepId ? { stepId: at.stepId } : {}), ...(at.lesson ? { lesson: at.lesson } : {}), ...(at.card ? { card: at.card.id } : {}) };
 	if (at.place === "plan" && subject.onPlan && subject.kind === "plan") return { key: "plan", label: `Plan · ${subject.title}`, place: "plan", ...owner };
 	return TALK;
